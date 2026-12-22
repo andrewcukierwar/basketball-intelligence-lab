@@ -516,12 +516,12 @@ selection rule changed.
 
 | Part | Error | Fix |
 | --- | --- | --- |
-| LEBRON | archetypes and targets used to fit padding came from the whole season | both come from the first half |
-| LEBRON | the replacement padding was chosen on seasons its weights had been fitted to | each season is forecast by weights from the seasons before it |
+| LEBRON | memberships and targets used to fit padding came from the whole season | both come from the first half; the archetypes themselves are still fitted on whole ended seasons |
+| LEBRON | the replacement padding was chosen on seasons its weights had been fitted to | each season is forecast by weights from the seasons before it, still described with the served season's archetypes |
 | PIPM | on a possession split by a substitution, a player's own shot counted in full against his part of the possession | his shot is credited by the same share |
 | Ensemble | `stacking` stopped after 2,000 steps, short of the best weights when members are alike | a Newton solve that must converge |
 | Ensemble | `context` learned its early weights from every game on a day with any early game | early games only; dated ratings leave the shift out |
-| Ensemble | Core6 could be selected if named last on the command line | it never can |
+| Ensemble | Core6 could be selected by a command-line option | it never can |
 
 One finding was not adopted. OpenRAPM trains its box prior on older seasons using heights listed any time
 before the served season, not before each training row. Those heights are known before the ratings are

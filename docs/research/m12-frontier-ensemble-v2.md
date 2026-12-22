@@ -49,11 +49,12 @@ The selected blend's difference in RMSE from each reference:
 
 - **The members agree too much for weights to matter.** Their errors correlate 0.984 to 0.997. The
   selected blend and equal weights are a tie.
-- **Blending ratings before the game head fixed the scale.** The calibration slope is 1.072, against
-  1.152 for the first ensemble. A slope of 1 is ideal.
+- **Forecasts are better scaled.** The calibration slope is 1.072, against 1.152 for the first ensemble; 1
+  is ideal. Blending ratings before the game head was meant to do this, but the members changed too, so
+  the cause is not isolated.
 - **The four extra families help a little on stress.** All ten beat Core6 by 0.012 to 0.018, but Core6
   was better on development (13.0000 against 13.0110).
-- **Unconstrained weights are unstable.** `ridge` gives at least one family a negative weight in
+- **Unconstrained weights did not help.** `ridge` gives at least one family a negative weight in
   84% of weeks. `context` moved an early-season weight by as much as 0.45 and still did no better.
 - **Player ratings:** the selected blend is slightly worse than equal weights on player possessions,
   +0.0013 [+0.0003, +0.0024].
