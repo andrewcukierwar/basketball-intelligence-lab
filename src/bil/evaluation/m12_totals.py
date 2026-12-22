@@ -38,7 +38,7 @@ LAST_N = 10
 PENALTIES = (10.0, 100.0, 1000.0)
 HALF_LIFE_DAYS = 365.0
 MIN_TRAIN = 400
-SPREAD_DAYS = 3 * 365
+SPREAD_SEASONS = 3
 BLOWOUT = 20.0
 HOME_EDGE = 2.5
 GRID = tuple(itertools.product((0.005, 0.01, 0.02, 0.04), (0.02, 0.04, 0.06, 0.1), (0.3, 0.5, 0.7, 0.9)))  # noqa: E501  # fmt: skip
@@ -250,6 +250,8 @@ def player_sums(
     if days != sorted(days):
         raise ValueError("weekly ratings are out of order")
     out = {}
+    if games and games[0].day < days[0]:
+        raise ValueError("a game predates the first weekly ratings")
     for g in games:
         _, off, dfn, cold_off, cold_def = weeks[bisect_right(days, g.day) - 1][:5]
         sums = []
@@ -363,7 +365,7 @@ def spread(
     games: Sequence[Any], y: FloatArray, forecast: FloatArray, scored: NDArray[np.bool_],
     usable: NDArray[np.bool_], tail: float = BLOWOUT,
 ) -> Spread:  # fmt: skip
-    """Add matured errors from the last three years to each forecast.
+    """Add matured errors from this season and the two before it to each forecast.
 
     ``usable`` marks errors from the forecast's own source; until ``MIN_TRAIN`` of those have
     matured, every available error is used. ``tail`` is P(|outcome| >= tail).
@@ -372,10 +374,11 @@ def spread(
     n = len(games)
     q, pit, crps, far = (np.full((n, len(QUANTILES)), np.nan), *(np.full(n, np.nan) for _ in range(3)))  # noqa: E501  # fmt: skip
     ready = np.isfinite(forecast)
+    season = np.array([g.season for g in games])
     for idx in week_groups(games):
         first = games[idx[0]].day.toordinal()
         rows = [i for i in idx if scored[i]]
-        past = ready & (known < first) & (known >= first - SPREAD_DAYS)
+        past = ready & (known < first) & (season > games[idx[0]].season - SPREAD_SEASONS)
         if int((past & usable).sum()) >= MIN_TRAIN:
             past &= usable
         if not rows or int(past.sum()) < 200:
@@ -571,14 +574,15 @@ def run(cache: Path, suite_cache: Path, data: Path, sealed: Path, output: Path) 
         out.writerow(header)
         for i in np.flatnonzero(scored):
             g = games[i]
+            both, gap = round(float(t[i]), 4), round(float(margin[i]), 4)
             numbers = [
-                speed[i], margin[i], t[i], home[i], away[i], team["margin"].tail[i],
+                speed[i], gap, both, (both + gap) / 2, (both - gap) / 2, team["margin"].tail[i],
                 *spreads[chosen].quantiles[i], *team["home"].quantiles[i],
                 *team["away"].quantiles[i],
             ]  # fmt: skip
             out.writerow(
                 [g.game_id_str, g.season, g.day.isoformat(), g.home_team, g.away_team, "T-30"]
-                + [f"{v:.4f}" for v in numbers]
+                + [f"{v:.5f}" for v in numbers]
             )
     record = {
         "issue": 791,

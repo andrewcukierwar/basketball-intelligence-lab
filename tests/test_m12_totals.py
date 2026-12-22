@@ -19,7 +19,7 @@ def _games(n_days: int = 260, start: date = date(2018, 10, 16)) -> list[SimpleNa
             out.append(
                 SimpleNamespace(
                     game_id=i, game_id_str=f"{i:010d}", season=2018, day=day,
-                    known_ord=day.toordinal(), week_monday_ord=day.toordinal() - day.weekday(),
+                    known_ord=day.toordinal() + 1, week_monday_ord=day.toordinal() - day.weekday(),
                     home_team=teams[(d + k) % 8], away_team=teams[(d + k + 4) % 8],
                 )
             )  # fmt: skip
@@ -115,6 +115,16 @@ def test_box_scores_reconcile_and_scale_overtime() -> None:
     assert box.per100[0] == pytest.approx(114.0)
     with pytest.raises(ValueError, match="margin"):
         mt.box_scores([game], [replace(lines[0], pts=113), lines[1]])
+
+
+def test_ratings_must_cover_every_game() -> None:
+    game = SimpleNamespace(game_id=1, day=date(2018, 10, 16), home_team="1", away_team="2")
+    minutes = {(1, "1"): {7: 48.0}, (1, "2"): {8: 24.0}}
+    old = (date(2018, 10, 15), {7: 2.0}, {7: 1.0}, -1.0, -2.0)
+    later = (date(2018, 10, 22), {7: 9.0}, {7: 9.0}, 0.0, 0.0)
+    assert mt.player_sums([game], minutes, [old, later]) == {1: (2.0, 1.0, -0.5, -1.0)}
+    with pytest.raises(ValueError, match="predates"):
+        mt.player_sums([game], minutes, [later])
 
 
 def test_choice_needs_all_three_scores_and_ignores_ablations() -> None:

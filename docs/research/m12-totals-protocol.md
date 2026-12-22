@@ -67,4 +67,17 @@ MAE, RMSE and bias; CRPS; coverage of 50%, 80% and 90% intervals; PIT by tenths;
 past base rate. Paired differences use a week-clustered bootstrap (10,000 draws, seed 535). Reported for development,
 Gold (2023-24, 2024-25), Silver (2025-26) and stress.
 
+## Changes after the first scored run
+
+An independent review compared the code with this page. The arms, inputs, penalties and rule did not change.
+
+- **Error window:** the code used 1,095 days. It now uses this season and the two before it, as written above.
+- **Early v10 errors:** v10 has no forecasts before 2021-22. Until 400 of its errors are known, margin, team-total and
+  blowout ranges also use errors from a simple pre-2021 margin forecast built from the same ratings. This was not
+  written down before scoring.
+- **Daily inputs:** team states use yesterday's finished games, as written above. Weekly fits are stricter and wait one
+  more day.
+
+## Not used
+
 Closing totals are not used. #791 makes them conditional on #784, which has no decision yet.
