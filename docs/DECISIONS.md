@@ -1648,12 +1648,12 @@ V2 remains the event source of record.
 
 ## ADR-0093 — A separate store and contract for lagged closing spreads (#784)
 
-- **Proposed December 21, 2026, revised December 22. Status: Accepted only by the maintainer merging the #784 approval PR.** Until then ADR-0084 allows stored odds for evaluation only, with no exception.
+- **Proposed December 21, 2026, revised December 22. Status: Accepted.** The maintainer approved option A and merging #849 on December 22, 2026.
 - **Scope (maintainer, December 22, 2026).** Design only: this record, the contract and synthetic leakage tests. No real market-informed experiment.
 - **Question.** May a separate Market-Aware model learn from closing spreads of earlier, finished games?
 - **Decision.** Allow one source, the pinned Odds API consensus closing spread, for private noncommercial research in its own store. It is the only stored source with quote times and covers 97–100% of games in each scored season. Its publisher says the open license does not cover the odds, so merging accepts that rights position.
-- **Still closed after merging.** The code's source and forecast lists stay empty. The first real line needs a reviewed #785 PR.
-- **Guardrails.** Only lines their source labels as closing count, and only for games final before a refresh on the forecast day; doubtful times, revisions and values are rejected. Pure forecasts are sealed and read one way. Market-informed output is labelled and cannot be loaded as Pure. `bil.market_aware` ships with an empty approved list and synthetic tests only.
+- **First use.** #849 left the code's source and forecast lists empty. The reviewed #785 protocol PR registers one source, `oddsapi_consensus`, and one v10 forecast file. It takes tip-off from play-by-play clocks, because listed starts run about 11 minutes early.
+- **Guardrails.** Only lines their source labels as closing count, and only for games final before a refresh on the forecast day; doubtful times, revisions and values are rejected. Pure forecasts are sealed and read one way. Market-informed output is labelled and cannot be loaded as Pure. Callers cannot widen the approved lists.
 - **Alternatives.** All stored sources, a paid source, live capture only, or stop.
 - **ADR-0084** gains only this exception. Everything else in it stands.
 - **Unchanged:** ADR-0001, ADR-0051, the evaluation-only stores and their lineage tests, v10 and the trial pins.

@@ -1,9 +1,9 @@
 # Data contract for BIL Market-Aware (#784)
 
-**Status: proposal, awaiting the maintainer's review.** Design only. No real odds were used to build or test it, no market-informed experiment
-has run, and ADR-0084 is unchanged until the maintainer merges the approval PR (ADR-0093).
-**Original** design unless labelled. Code: `src/bil/market_aware/contract.py`. The approved source list
-in the code is empty and callers cannot widen it, so it rejects every real line today.
+**Status: approved by the maintainer on December 22, 2026 (option A, ADR-0093).** #785 then registered the source and v10's forecast file in the
+code and audited start times ([protocol](m12-implied-ratings-protocol.md)). The rest of this page is the design as approved.
+**Original** design unless labelled. Code: `src/bil/market_aware/contract.py`. Callers cannot widen the approved
+source list.
 
 ## What approving means
 

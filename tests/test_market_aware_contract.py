@@ -48,12 +48,13 @@ def _run(*lines: c.Line, games: dict[str, c.Game] = GAMES, tier: str = "witnesse
 
 
 @pytest.mark.parametrize("tier", c.TIERS)
-def test_nothing_real_is_approved_yet(tier: str) -> None:
-    assert not c.APPROVED_SOURCES and not c.REGISTERED_PURE
-    out = _run(_line(OLD, source_id="oddsapi_consensus"), tier=tier)
+def test_only_the_registered_source_and_snapshot_are_approved(tier: str) -> None:
+    assert c.APPROVED_SOURCES == {"oddsapi_consensus"}
+    assert len(c.REGISTERED_PURE) == 1
+    out = _run(_line(OLD, source_id="sbr_xlsx"), tier=tier)
     assert (dict(out.lines), out.rejected) == ({}, {"source_not_approved": 1})
     with pytest.raises(TypeError):
-        _run(_line(OLD), approved={"oddsapi_consensus"})
+        _run(_line(OLD), approved={"sbr_xlsx"})
 
 
 def test_a_finished_earlier_game_is_eligible() -> None:
@@ -283,7 +284,8 @@ def test_no_other_module_can_reach_the_package_or_its_store() -> None:
     assert offenders == []
 
 
-def test_the_package_imports_only_itself_and_the_standard_library() -> None:
+def test_the_package_imports_no_other_project_module() -> None:
+    """The contract stays standard library only; the study may add numpy and duckdb."""
     for path in PACKAGE.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(text)):
@@ -293,4 +295,6 @@ def test_the_package_imports_only_itself_and_the_standard_library() -> None:
             )  # fmt: skip
             for name in names:
                 own = name.startswith("bil.market_aware")
-                assert own or name.split(".")[0] in sys.stdlib_module_names, f"{path}: {name}"
+                extra = set() if path.name == "contract.py" else {"numpy", "duckdb"}
+                allowed = sys.stdlib_module_names | extra
+                assert own or name.split(".")[0] in allowed, f"{path}: {name}"
