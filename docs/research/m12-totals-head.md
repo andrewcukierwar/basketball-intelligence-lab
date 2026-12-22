@@ -7,6 +7,8 @@ error in #556, on development and on every later season. Nothing is promoted, in
 Rules were committed before scoring: [protocol](m12-totals-protocol.md). Code: `src/bil/evaluation/m12_totals.py`.
 No market line is used.
 
+**Update (#843):** [player scoring and learned minutes](m12-totals-v2.md) were tested and gave no reliable improvement. This head stays.
+
 ## Total points
 
 Final total, overtime included. Development is 2,460 games in 2021-22 and 2022-23 and is the only period that chose.
