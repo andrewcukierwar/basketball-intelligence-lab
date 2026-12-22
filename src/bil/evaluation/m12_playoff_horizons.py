@@ -119,12 +119,15 @@ def miss(g: TeamGame, forecast: FloatArray) -> float:
 
 
 def fit_rules(past: Sequence[TeamGame]) -> dict[str, Any]:
-    """Powers and blend with the lowest total error on earlier postseasons."""
-    table = np.array([[miss(g, rule(g, p)) for p in POWERS] for g in past])
+    """Powers and blend with the lowest average error on earlier postseasons."""
+    table = np.array([[miss(g, rule(g, p)) / g.real.size for p in POWERS] for g in past])
     stage = np.array([min(g.round, 4) for g in past])
     overall = float(POWERS[int(np.argmin(table.sum(0)))])
     by_round = {k: float(POWERS[int(np.argmin(table[stage == k].sum(0)))]) for k in range(1, 5)}
-    blends = [sum(miss(g, rule(g, by_round[min(g.round, 4)], b)) for g in past) for b in BLENDS]
+    blends = [
+        sum(miss(g, rule(g, by_round[min(g.round, 4)], b)) / g.real.size for g in past)
+        for b in BLENDS
+    ]
     return {"power": overall, "by_round": by_round, "blend": BLENDS[int(np.argmin(blends))]}
 
 

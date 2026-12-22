@@ -142,7 +142,7 @@ def build(data: Path, panel: Path, output: Path) -> None:
         combine: dict[int, tuple[int, list[float]]] = {}
         for path in sorted((data / "raw/m12-sdv").glob("draftcombinestats_*.parquet")):
             hashes[path.name] = digest(path)
-            year = int(path.stem.split("_")[1])
+            year = int(path.stem.split("_")[1]) - 1  # files are named for the season's end
             for pid, *values in query(f"SELECT player_id, {', '.join(COMBINE)} FROM read_parquet(?)", str(path.relative_to(data))):  # noqa: E501, S608  # fmt: skip
                 if pid is not None and int(pid) in index:
                     combine[index[int(pid)]] = (year, [float(v) if v not in (None, "") else np.nan for v in values])  # noqa: E501  # fmt: skip

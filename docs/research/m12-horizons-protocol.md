@@ -92,8 +92,22 @@ Score: CRPS. Check: 80% ranges cover 75–85%.
 
 ## Changes after the first run
 
-- The playoff power grid stopped at 2.0 and the best value sat on that edge. It now runs to 3.5. The choice moved from 2.0
-  to 2.0–2.1.
+- The playoff power grid stopped at 2.0 and the best value sat on that edge. It now runs to 3.5. The choice stayed
+  at 1.9–2.0.
 - Minutes over the last five games were added as a reported reference for part 5. It cannot be chosen.
 - Whole-game ranges for games played hold more than 80% by construction. The share they should hold is reported beside the
   actual one.
+
+## Changes after review
+
+The first results were seen before these changes. Each fixes an error against this protocol; no threshold moved.
+
+- Combine files are named for the season's end, so every measurement was dated a year late. This changed the combine result.
+- Skills and rookies are now chosen on mean RMSE ratios, as written above. The first version averaged squared errors.
+- Skill ranges use exposure known at the origin. The first version used the target season's own minutes and attempts.
+- Missed games: eligibility comes from the team's previous game, not from today's lists. The report arm reads only the previous
+  game's status and trains on the same rows as the arm it is compared with. This changed its result.
+- Games played: the schedule length is the known 82, and a traded player's extra games count as 82.
+- The rookie ridge is tuned with inputs scaled without the tuning cohort. Playoff powers minimise the same average that is scored.
+- Rookie impact is chosen step by step like every other part.
+- The `box` arm of part 1 uses part 2's decayed, league-relative skills, not raw last-season rates.

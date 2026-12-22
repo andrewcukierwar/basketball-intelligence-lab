@@ -16,7 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bil.evaluation.m12_horizon_inputs import Inputs
-from bil.evaluation.m12_skill_horizons import Rates, age_curve, clustered
+from bil.evaluation.m12_skill_horizons import Rates, age_curve
 from bil.evaluation.m12_totals import mean_difference
 from bil.evaluation.sub13_baseline import DEV, STRESS
 
@@ -24,7 +24,7 @@ FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 MISS_ARMS = ("recent", "workload", "player", "report")
 LAST, SEEN, USUAL = 10, 5, 15.0
-REPORT_DAYS = 5
+FULL_SEASON = 82  # the schedule length known before every scored season
 FIRST_REPORT_SEASON = 2021
 GAMES_ARMS = ("last", "history", "aged")
 PENALTY = 1.0
@@ -69,14 +69,22 @@ def risk_rows(d: Inputs) -> Risk:
     target, rest, info = [], [], []
     for (season, team), games in schedule.items():
         log: dict[int, deque[tuple[int, float]]] = defaultdict(lambda: deque(maxlen=LAST))
+        # Everyone on either list at the previous game is judged, whatever today's lists say.
+        listed: set[int] = set()
         for at, (day, game, who) in enumerate(games):
             days = [g[0] for g in games[max(at - 4, 0) : at]]
             gap = min(day - days[-1], 7) if days else 7
             in_four = sum(day - x <= 3 for x in days)
-            for p, (status, minutes) in who.items():
+            for p in sorted(listed | set(log) | set(who)):
+                status, minutes = who.get(p, ("absent", 0.0))
                 line = log[p]
                 played = [m for _, m in line if m > 0]
-                if len(line) == LAST and len(played) >= SEEN and np.mean(played) >= USUAL:
+                if (
+                    p in listed
+                    and len(line) == LAST
+                    and len(played) >= SEEN
+                    and np.mean(played) >= USUAL
+                ):
                     usual = float(np.mean(played))
                     absent = [m == 0 for _, m in line]
                     last_day, last_minutes = line[-1]
@@ -93,31 +101,32 @@ def risk_rows(d: Inputs) -> Risk:
                     curve = age_curve(d.birth[p : p + 1], season)[0]
                     phase = (day - first_day[season]) / 170
                     person.append([usual / 10, share, *curve, b2b * curve[2], b2b * usual / 10, b2b * share, phase, max(phase - 0.75, 0)])  # noqa: E501  # fmt: skip
-                    report.append(_report(reports.get(p, []), day))
+                    report.append(_report(reports.get(p, []), day, last_day, season))
                     target.append(float(status != "played"))
                     rest.append((p, game) in listed_rest)
                     monday = day - (day - 1) % 7
                     info.append((season, day, monday * 100 + team % 100, p))
                 line.append((day, minutes if status == "played" else 0.0))
+            listed = set(who)
     order = np.argsort([i[1] for i in info], kind="stable")
     meta = np.array(info, dtype=np.int64)[order]
     x = {a: np.array(v, dtype=np.float64)[order] for a, v in zip(MISS_ARMS, (recent, workload, person, report), strict=True)}  # noqa: E501  # fmt: skip
     return Risk(x, np.array(target)[order], np.array(rest)[order], meta[:, 0], meta[:, 1], meta[:, 2], meta[:, 3])  # noqa: E501  # fmt: skip
 
 
-def _report(rows: Sequence[tuple[int, int, str, str]], day: int) -> list[float]:
-    """Last status published before this game's day about an earlier game. No row about this one."""
+def _report(rows: Sequence[tuple[int, int, str, str]], day: int, previous: int, season: int) -> list[float]:  # noqa: E501  # fmt: skip
+    """The last status for the team's previous game, published before today."""
+    era = float(season >= FIRST_REPORT_SEASON)
     for published, about, status, severity in reversed(rows[: bisect_left(rows, (day,))]):
-        if about >= day:
-            continue
-        if day - about > REPORT_DAYS or day - published > REPORT_DAYS:
+        if about == previous:
+            return [
+                era, 1.0, float(status in ("out", "doubtful")), float(status == "questionable"),
+                float(status in ("probable", "available")), float(severity == "rest_load_mgmt"),
+                float(severity == "major_surgery_return"), float(severity == "illness"),
+            ]  # fmt: skip
+        if published < previous - 3:
             break
-        return [
-            1.0, float(status in ("out", "doubtful")), float(status == "questionable"),
-            float(status in ("probable", "available")), float(severity == "rest_load_mgmt"),
-            float(severity == "major_surgery_return"), float(severity == "illness"),
-        ]  # fmt: skip
-    return [0.0] * 7
+    return [era] + [0.0] * 7
 
 
 def logistic(x: FloatArray, y: FloatArray, start: FloatArray | None = None) -> FloatArray:
@@ -144,23 +153,9 @@ def monthly(r: Risk, arm: str, seasons: Sequence[int]) -> FloatArray:
         now = np.flatnonzero((month == m) & np.isin(r.season, seasons))
         first = r.day[month == m].min()
         train = r.day < first
-        if arm == "report":  # reports start in 2021-22, so the earlier part of the fit is fixed
-            offset = _shared(r, names, x, train, beta)
-            beta = offset
-        else:
-            beta = logistic(x[train], r.missed[train], beta)
+        beta = logistic(x[train], r.missed[train], beta)
         out[now] = 1 / (1 + np.exp(-(x[now] @ beta)))
     return out
-
-
-def _shared(r: Risk, names: Sequence[str], x: FloatArray, train: NDArray[np.bool_], start: FloatArray | None) -> FloatArray:  # noqa: E501  # fmt: skip
-    """With reports: only seasons that have them, once 5,000 rows are known; else no report."""
-    recent = train & (r.season >= FIRST_REPORT_SEASON)
-    if recent.sum() >= 5000:
-        return logistic(x[recent], r.missed[recent], start)
-    width = 1 + sum(r.x[n].shape[1] for n in names[:-1])
-    beta = logistic(x[train][:, :width], r.missed[train])
-    return np.asarray(np.r_[beta, np.zeros(x.shape[1] - width)])
 
 
 def entropy(y: FloatArray, p: FloatArray) -> FloatArray:
@@ -304,9 +299,9 @@ def games_report(d: Inputs, r: Rates) -> dict[str, Any]:
             n = np.concatenate([np.full(who.size, u.length[s - r.first]) for s, who, _ in past])
             theta = beta_binomial(k, n, np.vstack([x for _, _, x in past]))
             who, x = games_inputs(d, r, u, season, arm)
-            size = int(u.length[season - r.first])
+            size = FULL_SEASON
             cdf = np.cumsum(distribution(theta, x, size), axis=1)
-            real = u.games[season - r.first][who]
+            real = np.minimum(u.games[season - r.first][who], size)  # a traded player can pass 82
             crps[season, arm] = np.sum((cdf - (np.arange(size + 1) >= real[:, None])) ** 2, axis=1)
             low, high = (np.argmax(cdf >= q, axis=1) for q in (0.1, 0.9))
             row = np.arange(who.size)
@@ -317,8 +312,7 @@ def games_report(d: Inputs, r: Rates) -> dict[str, Any]:
 
     def gap(a: str, b: str, years: Sequence[int]) -> dict[str, Any]:
         diff = np.concatenate([crps[s, a] - crps[s, b] for s in years])
-        out = clustered(diff, np.concatenate([people[s] for s in years]))
-        return {"delta": out["delta"] / diff.size, "ci95": [v / diff.size for v in out["ci95"]]}
+        return mean_difference(diff, np.concatenate([people[s] for s in years]))
 
     chosen, steps = "last", {}
     for a in GAMES_ARMS[1:]:

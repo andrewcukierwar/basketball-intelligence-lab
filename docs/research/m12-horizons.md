@@ -11,10 +11,10 @@ Development is 2021-22 and 2022-23 and made every choice. "Later" is 2023-24 to 
 | --- | --- | --- |
 | Impact, 1–5 years ahead | rating, age curve and exposure | better than carrying ratings forward at every horizon |
 | Box-score skills, 1–5 years ahead | fitted slope and age curve | better at every horizon, more so further out |
-| Rookies | draft, combine and college | a third less squared error than the average rookie |
-| Missed games, before the report | rest, workload, age and history | log loss 0.322 against 0.329 |
+| Rookies | draft, combine and college | 19% lower error than the average rookie |
+| Missed games, before the report | rest, workload, age, history and the last game's report | log loss 0.322 against 0.331 |
 | Games played in a season | last season, history, age and minutes | CRPS 12.3 against 12.9 games |
-| Playoff minutes | squared regular-season minutes, blended with the series | average miss 4.6 minutes against 5.8 for last-five-game minutes |
+| Playoff minutes | regular-season minutes to a power near 2, blended with the series | average miss 4.6 minutes against 5.8 for last-five-game minutes |
 
 ## 1. Impact one to five seasons ahead
 
@@ -29,7 +29,8 @@ RMSE of game margins with the line-ups that really played, later seasons:
   gains about 1.0 per 100 and a 33-year-old loses 1.3, relative to age 27. Defence improves until about 25, then holds.
 - **Regression:** three seasons ahead, about 0.7 of an offensive rating survives and 0.9 of a defensive one. Defensive ratings start out
   more shrunk.
-- **Box rates added nothing** beyond the rating (later −/+: +0.77 in squared error, interval −0.52 to +2.05).
+- **Box skills added nothing measurable.** The arm used part 2's decayed per-36 skills relative to the league. The later change
+  in squared error was +0.77, interval −0.52 to +2.05.
 - **Uncertainty:** 80% ranges held 79–82% of estimated deviations at every horizon. By group it ranges from 68% (players with few
   possessions, offence, five years out) to 89%. True ratings are never observed, so this checks the model's own
   arithmetic, not the truth.
@@ -38,53 +39,56 @@ RMSE of game margins with the line-ups that really played, later seasons:
 
 ## 2. Box-score skills
 
-Average squared error relative to carrying the skill forward:
+Mean RMSE relative to carrying the skill forward, all 13 statistics weighted equally:
 
 | Seasons ahead | 1 | 2 | 3 | 4 | 5 |
 | --- | --- | --- | --- | --- | --- |
-| Development | 0.977 | 0.976 | 0.954 | 0.947 | 0.942 |
-| Later | 0.984 | 0.983 | 0.978 | 0.969 | 0.956 |
+| Development | 0.988 | 0.988 | 0.976 | 0.973 | 0.969 |
+| Later | 0.992 | 0.991 | 0.988 | 0.984 | 0.976 |
 
 - Shot volume gains most. Offensive rebounds and steals got **worse** three or more years out (up to 11% higher RMSE for
   offensive rebounds), because league-wide change overtook what older seasons teach.
-- **Coverage check: partly failed.** Most statistics fall within 75–85%. Blocks (88–90%), fouls and free-throw
-  percentage are too wide. Two-point percentage and shot volume fell to 70–75% in development.
+- **Coverage check: partly failed.** Most statistics fall within 75–85%. Blocks (87–90%), fouls and free-throw
+  percentage are too wide. Two-point percentage and shot volume fell to 71–74% at the longest horizons in development.
+- Ranges use only what is known at the origin. They describe a season of at least 333 minutes or 100 attempts.
 - This does not reopen the earlier next-game result that age adds nothing to Skills. These are season-level horizons.
 
 ## 3. Rookies
 
-| Added inputs | Later change in squared error |
-| --- | --- |
-| Draft pick, age, height | −19% [−25, −13] |
-| Combine | none |
-| College rates | −15% [−19, −12] |
-| G League rates before the debut | none |
+| Added inputs | Later change in error (RMSE) | Chosen in development? |
+| --- | --- | --- |
+| Draft pick, age, height | −10.3% [−12.2, −8.1] | yes |
+| Combine | −0.8% [−1.9, +0.2] | yes, small |
+| College rates | −8.1% [−10.1, −6.3] | yes |
+| G League rates before the debut | +0.2% [−0.4, +0.7] | no |
 
-- Percentages are of the average-rookie baseline. Best on shot mix, rebounds, blocks and assists; three-point percentage barely moves (3%).
-- For impact on margins, draft and college inputs both helped in development. Later they pointed the same way, but neither interval
-  excludes zero.
+- Percentages are of the average-rookie baseline. Best on shot mix, rebounds, blocks and assists; three-point percentage barely
+  moves (2%).
+- **For impact on margins, only draft information was chosen.** Its later gain points the same way but its interval includes zero
+  (−0.56 [−1.18, +0.06]). Combine data made development worse, and college data added nothing measurable.
 - G League lines cover 6 to 21 debutants a season, so "none" means unproven rather than useless.
 
 ## 4. Missed games
 
-- Before any report, workload and player history give a small, reliable gain. For players who played the previous game, log
-  loss falls from 0.280 to 0.273.
-- **Too low on back-to-backs:** 8.8% forecast against 11.5% real. Absences have risen since 2013-14 and the fit weighs old
-  seasons equally.
-- **Listed rest is close to unpredictable** this early: the 217 later rest absences had an average forecast of 16%, against 15% overall.
-- Adding the previous game's report status failed in development, while its first seasons were still being learned. It helped later
-  (−0.0047 [−0.0057, −0.0037]). It was not selected and needs a fresh test.
+- Before the day's report, workload, player history and the status on the previous game's report each give a small gain, and each
+  held later. For players who played the previous game, log loss falls from 0.282 to 0.274.
+- **Still low on back-to-backs:** 10.1% forecast against 11.5% real for those players. Absences have risen since 2013-14 and the fit
+  weighs old seasons equally. Forecasts above 70% are too high (72% against 66%).
+- **Listed rest is not singled out:** the 217 later rest absences had an average forecast of 14%, against 15% missed overall. No
+  separate rest model was built.
+- Everyone listed at the team's previous game is judged, so a player traded that day counts as missing.
 - "Missed" includes coach's decisions, not only injury and rest.
 - **Season games:** age and minutes help. A typical miss is still 18 games. The 80% ranges hold 89%; whole-game ranges should hold
-  about 85%, so they are too wide and the check fails. The model has no separate chance of leaving the league.
+  about 85%, so they are too wide and the check fails. The model has no separate chance of leaving the league. Traded players can pass 82 games; they count as 82.
 
 ## 5. Playoff rotations
 
-**Rule:** square each player's regular-season minutes and scale the team back to 240, with nobody above 44. After the
-first game, blend with the series average, which counts as one game against half a game for the rule.
+**Rule:** raise each player's regular-season minutes to a power and scale the team back to 240, with nobody above 44. The power is
+refit before each postseason and came out at 1.9 or 2.0, so squaring is a fair shorthand. After the first game, blend with the
+series average: each game played counts as one, the rule as half a game.
 
 - Players ranked ninth and below get 31 minutes together, against 60 if regular-season minutes were kept. The rule gives 30.
-- The round of the playoffs adds nothing.
+- Letting the power change by round adds nothing. The chosen `series` arm still carries round powers, which are nearly equal.
 - Starters' averages barely change (31.3 minutes), because the group includes top players who miss the game. The minutes come
   from the bench's share and go to whoever is available.
 - Only players from the team's last five games are forecast. Returning injured players are not.

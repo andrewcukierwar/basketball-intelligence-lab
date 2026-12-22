@@ -137,9 +137,11 @@ def test_skill_forecasts_ignore_later_seasons(world: Inputs) -> None:
 
     values = world.box["values"].copy()
     late = world.box["season"] > 2020
-    values[late, 6:15] *= 4  # counts, not minutes: exposure in the target season sets the spread
-    mean, _ = run(replace(world, box={**world.box, "values": values}))
+    values[late, 6:15] *= 4
+    values[late, 0] = 10
+    mean, sd = run(replace(world, box={**world.box, "values": values}))
     assert mean == pytest.approx(run(world)[0], abs=1e-9)
+    assert sd == pytest.approx(run(world)[1], abs=1e-9)
 
 
 def test_prospect_inputs_are_dated() -> None:
@@ -167,7 +169,8 @@ def appearances(last: str) -> list[tuple[object, ...]]:
 
 
 def risk_world(rows: list[tuple[object, ...]], reports: list[tuple[object, ...]]) -> rest.Risk:
-    d = Inputs(np.arange(1), np.full(1, 728000.0), np.full(1, 78.0), {}, {}, {}, {}, {}, {}, rows, reports, {})  # noqa: E501  # fmt: skip
+    rows = sorted(rows, key=lambda r: (r[1], r[4]))
+    d = Inputs(np.arange(2), np.full(2, 728000.0), np.full(2, 78.0), {}, {}, {}, {}, {}, {}, rows, reports, {})  # noqa: E501  # fmt: skip
     return rest.risk_rows(d)
 
 
@@ -181,7 +184,13 @@ def test_missed_game_inputs_do_not_see_the_game() -> None:
     assert a.missed.tolist() == [0, 0, 0] and b.missed.tolist() == [0, 0, 1]
     for arm in rest.MISS_ARMS:
         assert b.x[arm][-1] == pytest.approx(a.x[arm][-1])
-    assert a.x["report"][-1].tolist() == [1, 0, 1, 0, 0, 0, 1]
+    assert a.x["report"][-1].tolist() == [1, 1, 0, 1, 0, 0, 0, 1]
+    two_ago = risk_world(appearances("played"), [(0, day - 4, 110, "out", "illness", day - 4)])
+    assert two_ago.x["report"][-1].tolist() == [1, 0, 0, 0, 0, 0, 0, 0]
+    # A regular left off both of today's lists still counts, and counts as missing the game.
+    others = [(*r[:4], 1, *r[5:]) for r in appearances("played")]
+    gone = risk_world([r for r in appearances("played")[:12]] + others, [about_last])
+    assert gone.missed[gone.player == 0].tolist() == [0, 0, 1]
     assert b.rest.tolist() == [False, False, True]
 
 

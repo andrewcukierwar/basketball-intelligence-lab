@@ -101,6 +101,7 @@ class Pairs:
     base: FloatArray  # league at the origin, plus the carried skill
     y: FloatArray
     below: FloatArray
+    seen: FloatArray  # exposure behind the skill at the origin
 
 
 def pairs(d: Inputs, r: Rates, at: int, h: int) -> Pairs:
@@ -114,11 +115,16 @@ def pairs(d: Inputs, r: Rates, at: int, h: int) -> Pairs:
         return np.stack([np.column_stack([skill[:, k], *columns]) for k in range(len(STATS))], axis=2)  # noqa: E501  # fmt: skip
 
     x = {"regressed": stack(ones), "aged": stack(ones, curve)}
-    return Pairs(who, x, r.league[s] + skill, r.rate(at + h)[who], r.below[s + h][who])
+    return Pairs(
+        who, x, r.league[s] + skill, r.rate(at + h)[who], r.below[s + h][who], r.weight[s][who]
+    )
 
 
 def skill_forecast(d: Inputs, r: Rates, target: int, h: int, arm: str) -> tuple[Pairs, FloatArray, FloatArray]:  # noqa: E501  # fmt: skip
-    """Forecast rates and their standard deviation in the target season."""
+    """Forecast rates, and their standard deviation over a season of real exposure.
+
+    The spread depends only on what is known at the origin, not on the season's own exposure.
+    """
     past = [pairs(d, r, at, h) for at in range(r.first + 1, target - 2 * h + 1)]
     now = pairs(d, r, target - h, h)
     mean, sd = now.base.copy(), np.zeros_like(now.base)
@@ -131,19 +137,19 @@ def skill_forecast(d: Inputs, r: Rates, target: int, h: int, arm: str) -> tuple[
             beta = np.linalg.solve(gram + 1e-6 * np.trace(gram) * np.eye(gram.shape[0]), x.T @ (w * miss))  # noqa: E501  # fmt: skip
             miss = miss - x @ beta
             mean[:, k] += now.x[arm][:, :, k] @ beta
-        sd[:, k] = spread(miss, np.concatenate([p.below[:, k] for p in past]), now.below[:, k])
+        real = np.concatenate([p.below[:, k] >= CAP[k] / 3 for p in past])
+        seen = np.concatenate([p.seen[:, k] for p in past])
+        sd[:, k] = spread(miss[real], seen[real] + PULL[k], now.seen[:, k] + PULL[k])
     return now, mean, sd
 
 
-def spread(miss: FloatArray, below: FloatArray, exposure: FloatArray) -> FloatArray:
-    """Drift plus sampling: squared errors regressed on one over exposure, kept positive."""
-    use = below > 0
-    inverse, square = 1 / below[use], miss[use] ** 2
-    w = np.minimum(below[use], np.median(below[use])) ** 2  # rare exposures say little
-    x = np.column_stack([np.ones(inverse.size), inverse])
-    a, b = np.linalg.solve(x.T @ (x * w[:, None]), x.T @ (w * square))
-    floor = 0.05 * float(w @ square / w.sum())
-    return np.asarray(np.sqrt(np.maximum(a, floor) + max(b, 0.0) / np.maximum(exposure, 1e-9)))
+def spread(miss: FloatArray, seen: FloatArray, now: FloatArray) -> FloatArray:
+    """Squared errors regressed on one over the exposure known at the origin."""
+    square = miss**2
+    x = np.column_stack([np.ones(seen.size), 1 / seen])
+    a, b = np.linalg.solve(x.T @ x, x.T @ square)
+    floor = 0.05 * float(square.mean())
+    return np.asarray(np.sqrt(np.maximum(a + b / now, floor)))
 
 
 def loss(p: Pairs, mean: FloatArray) -> FloatArray:
@@ -151,22 +157,35 @@ def loss(p: Pairs, mean: FloatArray) -> FloatArray:
     return np.asarray(np.minimum(p.below, CAP) * (p.y - mean) ** 2)
 
 
-def clustered(diff: FloatArray, who: IntArray, draws: int = 10_000) -> dict[str, Any]:
-    """Interval for a sum of paired differences, resampling players."""
-    _, inverse = np.unique(who, return_inverse=True)
-    sums = np.bincount(inverse, diff)
-    rng = np.random.default_rng(535)
-    boot = np.array([sums[rng.integers(0, sums.size, sums.size)].sum() for _ in range(draws // 5)])
-    return {"delta": float(sums.sum()), "ci95": np.quantile(boot, [0.025, 0.975]).tolist()}
+Cell = tuple[IntArray, Mapping[str, FloatArray]]  # players, and each arm's losses by statistic
 
 
-def scaled(cells: Sequence[tuple[IntArray, Mapping[str, FloatArray]]], base: str) -> tuple[IntArray, dict[str, FloatArray]]:  # noqa: E501  # fmt: skip
-    """Each arm's loss per player as a share of the base arm's, averaged over statistics."""
+def ratios(cells: Sequence[Cell], a: str, b: str, base: str, draws: int = 2000) -> dict[str, Any]:
+    """Difference of two arms' mean RMSE ratios to ``base``, resampling whole players."""
     who = np.concatenate([w for w, _ in cells])
-    whole = np.sum([losses[base].sum(0) for _, losses in cells], axis=0)
-    return who, {
-        a: np.concatenate([(losses[a] / whole).mean(1) for _, losses in cells]) for a in cells[0][1]
-    }
+    people, inverse = np.unique(who, return_inverse=True)
+
+    def summed(arm: str) -> FloatArray:
+        out = np.zeros((people.size, len(STATS)))
+        np.add.at(out, inverse, np.vstack([losses[arm] for _, losses in cells]))
+        return out
+
+    sums = {n: summed(n) for n in {a, b, base}}
+    rng = np.random.default_rng(535)
+    counts = rng.multinomial(people.size, np.full(people.size, 1 / people.size), draws)
+
+    def statistic(weight: FloatArray) -> FloatArray:
+        root = {n: np.sqrt(weight @ v) for n, v in sums.items()}
+        return np.asarray(((root[a] - root[b]) / root[base]).mean(-1))
+
+    return {"delta": float(statistic(np.ones(people.size))),
+            "ci95": np.quantile(statistic(counts.astype(np.float64)), [0.025, 0.975]).tolist()}  # fmt: skip
+
+
+def ratio(cells: Sequence[Cell], arm: str, base: str) -> FloatArray:
+    """RMSE of an arm over the base arm's, by statistic."""
+    top, below = (np.sum([losses[n].sum(0) for _, losses in cells], axis=0) for n in (arm, base))
+    return np.asarray(np.sqrt(top / below))
 
 
 def skill_report(d: Inputs, r: Rates, horizons: Sequence[int]) -> dict[str, Any]:
@@ -188,25 +207,22 @@ def skill_report(d: Inputs, r: Rates, horizons: Sequence[int]) -> dict[str, Any]
         rows: dict[str, Any] = {}
         for h in horizons:
             part = [cells[y, h] for y in years]
-            who, share = scaled(part, "carry")
             covered = np.nanmean(np.vstack([inside[y, h, chosen] for y in years]), axis=0)
-            per = {a: np.sum([c[1][a].sum(0) for c in part], axis=0) for a in SKILL_ARMS}
             rows[str(h)] = {
-                "loss": {a: float(share[a].sum()) for a in SKILL_ARMS},
-                "chosen_minus_carry": clustered(share[chosen] - share["carry"], who),
-                "aged_minus_regressed": clustered(share["aged"] - share["regressed"], who),
-                "rmse_ratio": dict(zip(STATS, np.sqrt(per[chosen] / per["carry"]).tolist(), strict=True)),  # noqa: E501
+                "loss": {a: float(ratio(part, a, "carry").mean()) for a in SKILL_ARMS},
+                "chosen_minus_carry": ratios(part, chosen, "carry", "carry"),
+                "aged_minus_regressed": ratios(part, "aged", "regressed", "carry"),
+                "rmse_ratio": dict(zip(STATS, ratio(part, chosen, "carry").tolist(), strict=True)),
                 "covered_80": dict(zip(STATS, covered.tolist(), strict=True)),
             }  # fmt: skip
         out["periods"][label] = rows
     return out
 
 
-def _choose(arms: Sequence[str], cells: Sequence[tuple[IntArray, Mapping[str, FloatArray]]]) -> tuple[str, dict[str, Any]]:  # noqa: E501  # fmt: skip
-    who, share = scaled(cells, arms[0])
+def _choose(arms: Sequence[str], cells: Sequence[Cell]) -> tuple[str, dict[str, Any]]:
     chosen, steps = arms[0], {}
     for a in arms[1:]:
-        steps[a] = {"against": chosen, **clustered(share[a] - share[chosen], who)}
+        steps[a] = {"against": chosen, **ratios(cells, a, chosen, arms[0])}
         if steps[a]["ci95"][1] < 0:
             chosen = a
     return chosen, steps
@@ -301,12 +317,13 @@ def rookie_forecast(d: Inputs, r: Rates, cohorts: Mapping[int, IntArray], season
     """First-season rates. The ridge strength is chosen on the latest earlier cohort."""
     earlier = [s for s in cohorts if s < season]
     x = prospect_design(d, cohorts, season, arm)
+    trial_x = prospect_design(d, cohorts, earlier[-1], arm)  # scaled without the trial cohort
 
     def targets(s: int) -> tuple[FloatArray, FloatArray]:
         who = cohorts[s]
         return r.rate(s)[who] - r.league[s - 1 - r.first], np.minimum(r.below[s - r.first][who], CAP)  # noqa: E501  # fmt: skip
 
-    def fitted(train: Sequence[int], at: int, k: int, strength: float) -> FloatArray:
+    def fitted(x: Mapping[int, FloatArray], train: Sequence[int], at: int, k: int, strength: float) -> FloatArray:  # noqa: E501  # fmt: skip
         y = np.concatenate([targets(s)[0][:, k] for s in train])
         w = np.concatenate([targets(s)[1][:, k] for s in train])
         return np.asarray(x[at] @ ridge(np.vstack([x[s] for s in train]), y, w, strength))
@@ -314,8 +331,8 @@ def rookie_forecast(d: Inputs, r: Rates, cohorts: Mapping[int, IntArray], season
     out = np.zeros((cohorts[season].size, len(STATS)))
     y, w = targets(earlier[-1])
     for k in range(len(STATS)):
-        trial = {v: float(w[:, k] @ (fitted(earlier[:-1], earlier[-1], k, v) - y[:, k]) ** 2) for v in RIDGES}  # noqa: E501  # fmt: skip
-        out[:, k] = fitted(earlier, season, k, min(trial, key=lambda v: trial[v]))
+        trial = {v: float(w[:, k] @ (fitted(trial_x, earlier[:-1], earlier[-1], k, v) - y[:, k]) ** 2) for v in RIDGES}  # noqa: E501  # fmt: skip
+        out[:, k] = fitted(x, earlier, season, k, min(trial, key=lambda v: trial[v]))
     return np.asarray(out + r.league[season - 1 - r.first])
 
 
@@ -338,12 +355,10 @@ def rookie_report(d: Inputs, r: Rates) -> dict[str, Any]:
     }  # fmt: skip
     for label, years in (("dev", DEV), ("stress", STRESS)):
         part = [cells[s] for s in years]
-        who, share = scaled(part, "cohort")
-        per = {a: np.sum([c[1][a].sum(0) for c in part], axis=0) for a in ROOKIE_ARMS}
         out["periods"][label] = {
-            "loss": {a: float(share[a].sum()) for a in ROOKIE_ARMS},
-            "steps": {a: clustered(share[a] - share[b], who) for a, b in zip(ROOKIE_ARMS[1:], ROOKIE_ARMS[:-1], strict=True)},  # noqa: E501
-            "chosen_minus_cohort": clustered(share[chosen] - share["cohort"], who),
-            "rmse_ratio": dict(zip(STATS, np.sqrt(per[chosen] / per["cohort"]).tolist(), strict=True)),  # noqa: E501
+            "loss": {a: float(ratio(part, a, "cohort").mean()) for a in ROOKIE_ARMS},
+            "steps": {a: ratios(part, a, b, "cohort") for a, b in zip(ROOKIE_ARMS[1:], ROOKIE_ARMS[:-1], strict=True)},  # noqa: E501
+            "chosen_minus_cohort": ratios(part, chosen, "cohort", "cohort"),
+            "rmse_ratio": dict(zip(STATS, ratio(part, chosen, "cohort").tolist(), strict=True)),
         }  # fmt: skip
     return out

@@ -173,7 +173,10 @@ def spreads(t: Season, rating: FloatArray, group: IntArray, rounds: int = 40) ->
 
 
 def trajectory(d: Inputs, r: Ratings, rates: Rates, target: int, h: int, arm: str) -> dict[str, Any]:  # noqa: E501  # fmt: skip
-    """Predicted spread from training seasons and its coverage in the target season."""
+    """Predicted spread and its coverage in the target season.
+
+    The spread is averaged over the last six training seasons, weighted by players.
+    """
     _, beta = forecast(d, r, rates, target, h, arm)
     total, count = np.zeros(6), np.zeros(6)
     for s in list(training(target, h))[-6:]:
@@ -285,4 +288,10 @@ def rookie_impact(d: Inputs, r: Ratings, rates: Rates, arm: str) -> dict[str, An
             a: compare([(error[s, a], error[s, b], d.seasons[s].week) for s in period])
             for a, b in zip(ROOKIE_ARMS[1:], ROOKIE_ARMS[:-1], strict=True)
         }
-    return out
+    chosen, steps = ROOKIE_ARMS[0], {}
+    for a in ROOKIE_ARMS[1:]:
+        cells = [(error[s, a], error[s, chosen], d.seasons[s].week) for s in DEV]
+        steps[a] = {"against": chosen, **compare(cells)}
+        if steps[a]["ci95"][1] < 0:
+            chosen = a
+    return {"chosen": chosen, "development_steps": steps, "periods": out}
