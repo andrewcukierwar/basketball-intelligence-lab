@@ -1715,9 +1715,9 @@ V2 remains the event source of record.
 - **December 22, 2026 · Status: Accepted for research. Enrollment for 2026-27 awaits the maintainer.**
 - **Evidence class:** Original model, Experimental result, `retrospective_exposed`. No prospective claim.
 - **Question.** Can v10 drop Core6 and SportsDataverse's ratings and use only ratings BIL computes?
-- **Decision.** Yes, with no measurable loss. The challenger is `xrapm4_kalman`: v10's four xRAPM arms at 2/3 and a weekly possession Kalman filter at 1/3, with the
+- **Decision.** Yes, with no detectable loss on 2023-24 to 2025-26. Equality is not proven. The challenger is `xrapm4_kalman`: v10's four xRAPM arms at 2/3 and a weekly possession Kalman filter at 1/3, with the
   same blend in v10's three rating side features. Everything else is v10.
-- **Evidence.** RMSE against v10 is −0.016 [−0.035, +0.004] on 2023-24 to 2025-26 and +0.023 [−0.006, +0.052] on DEV. It does not beat v10, and it missed the
+- **Evidence.** RMSE against v10 is −0.016 [−0.035, +0.004] on 2023-24 to 2025-26 and +0.023 [−0.005, +0.052] on DEV. It does not beat v10, and it missed the
   DEV target of 12.9532. It passes the protocol's rule for running beside v10.
 - **Unchanged.** v10 stays the main model. No live job, freeze, trial or enrollment changes.
 - **From here.** Its settings are fixed. A changed version, including the stacker described in the protocol, needs new seasons for a fair test.

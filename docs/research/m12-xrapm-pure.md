@@ -6,21 +6,21 @@ project. [Protocol](m12-xrapm-pure-protocol.md), fixed before Stress. Sealed rec
 
 ## Result
 
-**v10 can drop all of its outside ratings with no measurable loss.** The model `xrapm4_kalman` uses v10's xRAPM for two thirds of its rating and a new
+**v10 can drop all of its outside ratings with no detectable loss on the Stress seasons.** This is not proof that the two are equal. The model `xrapm4_kalman` uses v10's xRAPM for two thirds of its rating and a new
 possession Kalman filter for the other third. It reads no Core6 and no SportsDataverse (SDV) ratings.
 
 | Margin RMSE, lower is better | v10 | xRAPM-Pure | Difference [95% interval] |
 | --- | ---: | ---: | ---: |
-| DEV, 2021-22 and 2022-23 | 12.953 | 12.976 | +0.023 [−0.006, +0.052] |
+| DEV, 2021-22 and 2022-23 | 12.953 | 12.976 | +0.023 [−0.005, +0.052] |
 | **Stress, 2023-24 to 2025-26** | 13.706 | 13.690 | **−0.016 [−0.035, +0.004]** |
 | Gold, 2023-24 and 2024-25 | 13.595 | 13.597 | +0.002 [−0.020, +0.023] |
 | Silver, 2025-26 | 13.925 | 13.876 | −0.049 [−0.083, −0.013] |
-| All eight seasons from 2018-19 (worked out afterwards) | 13.310 | 13.313 | +0.002 [−0.010, +0.015] |
+| All eight seasons from 2018-19 (worked out afterwards) | 13.310 | 13.313 | +0.002 [−0.010, +0.014] |
 
 - **It did not beat v10.** The Stress interval includes zero, so the protocol's "beats v10" rule fails.
 - **It missed the DEV target.** The issue asked for 12.9532 or better. It scored 12.976.
 - **It passes the rule for running beside v10.** On Stress, win log loss is 0.5803 against v10's 0.5808.
-- **Silver is one season.** Its interval excludes zero, but it was one of several periods and Gold shows nothing. Eight seasons together are a tie.
+- **Silver is one season.** Its interval excludes zero, but it was one of several periods and Gold shows nothing. Over eight seasons there is almost no difference.
 
 ## What the Kalman adds
 
@@ -58,7 +58,7 @@ news after the forecasts' cutoff.
 
 **Run xRAPM-Pure beside v10, as a secondary comparison.** Keep v10 as the main model. This needs the maintainer's approval and changes nothing live today.
 
-- **Why run it.** It scores the same, and it removes six rating pipelines and one outside ratings feed from weekly production.
+- **Why run it.** Its accuracy so far is similar, and it removes six rating pipelines and one outside ratings feed from weekly production.
 - **What it can show.** The two models' forecasts differ by half a point on average and correlate at 0.996. One season should give an interval of about ±0.03 on
   their difference. That can catch a real failure. It cannot confirm a gain of 0.016.
 - **What is missing.** The runner reads fixed files through 2025-26. Live use needs this season's possession panel and box scores each week, and a frozen copy of the
@@ -80,5 +80,6 @@ The review found a missed team change for players seen only on defense, and gaps
 ## Limits
 
 - DEV was scored dozens of times here, and v10 was itself chosen on it. The protocol lists what was tried, including a leak found in an early version.
-- #780 had already shown that plain xRAPM scores about 13.707 on Stress. Only the Kalman's result there is new.
+- #780 had already reported 13.707 on Stress for xRAPM with v10's side features, which include SDV. The self-contained xRAPM arm here scores 13.712. Only
+  the Kalman's result is wholly new.
 - A more complex weekly stacker looked slightly better over five seasons and was not scored on Stress. It would need new seasons for a fair test.

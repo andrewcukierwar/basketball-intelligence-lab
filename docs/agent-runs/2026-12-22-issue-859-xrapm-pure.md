@@ -3,7 +3,7 @@
 - **Date:** 2026-12-22
 - **Status:** Completed; enrollment awaits the maintainer
 - **Related issues:** #859, #763, #783
-- **Branch / commit / PR:** `claude/issue-859-xrapm-pure`; Stress scored at `a1db01c5`
+- **Branch / commit / PR:** `claude/issue-859-xrapm-pure`, PR #860; Stress scored at `a1db01c5`
 
 ## Objective and authorized scope
 
@@ -22,7 +22,7 @@ Build a BIL model with no Core6 or SportsDataverse (SDV) ratings that matches or
 - The Kalman improves plain xRAPM by 0.022 [0.005, 0.038] on Stress.
 - An early prototype looked level with v10 on five seasons because it leaked. It rated players after absorbing the week whenever that week's first game was not on a
   Monday. Those scores were discarded.
-- Every internal design tried on DEV landed near 12.97 to 12.98. The protocol lists them, including the failures.
+- The best internal blends on DEV landed near 12.97 to 12.98. The protocol lists them, including the failures.
 
 ## Verification performed
 
@@ -35,6 +35,7 @@ Build a BIL model with no Core6 or SportsDataverse (SDV) ratings that matches or
 | DEV forecasts remade in the Stress run | Change exactly 0 |
 | Build without any Core6 or SDV rating files | Pass, same forecasts |
 | Pre-score review, GPT-6.3 Astra at medium effort through Freehand | Blocked twice, then clear to score |
+| Final review of the report, same reviewer | Approved; its four wording and rounding corrections are applied |
 
 ## Blockers and remaining risks
 
