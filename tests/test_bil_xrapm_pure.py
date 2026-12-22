@@ -205,7 +205,14 @@ def test_players_who_arrive_later_change_nothing_earlier() -> None:
         features = m.box_features(source, index, weeks, {}, {})
         prior = m.box_prior(blocks, features, weeks)
         made.append(m.filter_ratings(blocks, prior, index, CUTOFFS[:2]))
-    assert all(same(made[0][c], made[1][c]) for _, c in CUTOFFS[:2])
+    # A taller feature table can change the last bit of a product on some BLAS builds.
+    for _, c in CUTOFFS[:2]:
+        before, after = made[0][c], made[1][c]
+        assert before.players.tolist() == after.players.tolist()
+        for name in ("offense", "defense", "team_offense", "team_defense"):
+            np.testing.assert_allclose(
+                getattr(before, name), getattr(after, name), rtol=0, atol=run.TOLERANCE
+            )
 
 
 def test_box_prior_equals_a_ridge_with_a_free_intercept_each_season() -> None:
