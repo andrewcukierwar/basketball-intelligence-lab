@@ -52,21 +52,22 @@ def parse_time(text: str) -> datetime:
 def game_clocks(rows: Iterable[Mapping[str, str]]) -> dict[int, tuple[datetime, datetime]]:
     """Each game's tip and finish; a game missing either marker in the feed is left out.
 
-    A game needs a clocked first-period start and a game-end event. Tip is the earliest
+    A game needs a clocked first-period start and a game-end event clocked 1.5 to 8 hours later. Tip is the earliest
     first-period clock, so it is never after the start marker. Finish is the latest clock within
     eight hours: a few events carry a clock from a correction made a day later.
     """
     times: dict[int, list[datetime]] = defaultdict(list)
     tips: dict[int, datetime] = {}
-    started, ended = set(), set()
+    started: set[int] = set()
+    ends: dict[int, list[datetime]] = defaultdict(list)
     for row in rows:
         gid, event = int(row["gameId"]), (row["actionType"], row["subType"])
-        if event == ("game", "end"):
-            ended.add(gid)
         if not row["timeActual"]:
             continue
         at = parse_time(row["timeActual"])
         times[gid].append(at)
+        if event == ("game", "end"):
+            ends[gid].append(at)
         if row["period"] == "1":
             tips[gid] = min(at, tips.get(gid, at))
             if event == ("period", "start"):
@@ -74,7 +75,7 @@ def game_clocks(rows: Iterable[Mapping[str, str]]) -> dict[int, tuple[datetime, 
     return {
         g: (tip, max(t for t in times[g] if t - tip <= LONGEST))
         for g, tip in tips.items()
-        if g in started and g in ended
+        if g in started and any(SHORTEST <= t - tip <= LONGEST for t in ends[g])
     }
 
 

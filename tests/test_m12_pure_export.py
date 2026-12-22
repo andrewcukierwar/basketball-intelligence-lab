@@ -29,6 +29,9 @@ def test_real_tip_is_the_first_live_clock_and_the_end_is_the_last() -> None:
     assert clocks[22100001] == (px.parse_time(rows[1]["timeActual"]), px.parse_time(rows[3]["timeActual"]))  # noqa: E501  # fmt: skip
     assert px.game_clocks(rows[:1] + rows[3:]) == {}  # no start marker
     assert px.game_clocks(rows[:3]) == {}  # no game end
+    unclocked = {**rows[3], "timeActual": ""}
+    next_day = {**rows[3], "timeActual": "2021-10-21T02:30:00Z"}
+    assert px.game_clocks([*rows[:3], unclocked]) == px.game_clocks([*rows[:3], next_day]) == {}
     with pytest.raises(ValueError, match="naive"):
         px.parse_time("2021-10-20T00:10:58")
 

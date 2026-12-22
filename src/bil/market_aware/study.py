@@ -10,6 +10,7 @@ import argparse
 import csv
 import json
 import math
+import os
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
@@ -306,8 +307,8 @@ def run(
 
 def _write_monitor(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     """One row per team, date and window, as known after that game. Private: never published."""
-    path.touch(mode=0o600, exist_ok=False)
-    with path.open("w", newline="", encoding="utf-8") as stream:
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(handle, "w", newline="", encoding="utf-8") as stream:
         writer: csv.DictWriter[str] | None = None
         for (season, team), games in sorted(monitor.team_games(rows).items()):
             for i, g in enumerate(games, 1):
