@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- #783 early cohort: save ESPN's scoreboard every 10 minutes (evaluation only, ADR-0051).
+     Runs a frozen copy of one file in its own environment and writes only to its own store.
+     It stops requesting anything after the end date. Template:
+     scripts/install_line_logger_783_launchd.sh fills the tokens below.
+     Installing it needs the maintainer's written approval. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.line-logger-783</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@SUPPORT@/venv/bin/python</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>@SUPPORT@/runtime/line_logger.py</string>
+		<string>poll</string>
+		<string>--store</string>
+		<string>@STORE@</string>
+		<string>--start</string>
+		<string>@START@</string>
+		<string>--end</string>
+		<string>@END@</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Minute</key><integer>3</integer></dict>
+		<dict><key>Minute</key><integer>13</integer></dict>
+		<dict><key>Minute</key><integer>23</integer></dict>
+		<dict><key>Minute</key><integer>33</integer></dict>
+		<dict><key>Minute</key><integer>43</integer></dict>
+		<dict><key>Minute</key><integer>53</integer></dict>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/line-logger-783.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/line-logger-783.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+</dict>
+</plist>
