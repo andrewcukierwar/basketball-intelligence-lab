@@ -1,0 +1,282 @@
+{
+  "diagnostic_only": true,
+  "scopes": {
+    "2023": {
+      "close_rmse": 13.571951438671542,
+      "games": 1230,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.11998579844130242,
+            0.18524402876656065
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.02877768058869634,
+          "draws": 10000,
+          "n": 1230,
+          "n_clusters": 25,
+          "p_two_sided": 0.7164,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.10535110043086612,
+            0.215033220738679
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.05008875878952601,
+          "draws": 10000,
+          "n": 1230,
+          "n_clusters": 25,
+          "p_two_sided": 0.539,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.11103786118515377,
+            0.19641142681977086
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.03862337561379903,
+          "draws": 10000,
+          "n": 1230,
+          "n_clusters": 25,
+          "p_two_sided": 0.6214,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    },
+    "2024": {
+      "close_rmse": 13.508867080400131,
+      "games": 1225,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.050022047484737486,
+            0.2018211244875792
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.08039452726761809,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.216,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.025898667689515598,
+            0.2497888227304913
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.11598964956899671,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.1114,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.06154911115209076,
+            0.19699087158213058
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.07350854866013457,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.2696,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    },
+    "2025": {
+      "close_rmse": 13.921813378834743,
+      "games": 1225,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.1241568144626728,
+            0.12904363670100358
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.003510678308284554,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.9718,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.18665803466465233,
+            0.12147689845487086
+          ],
+          "cluster": "week",
+          "delta_rmse": -0.03332660724479197,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.6584,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.18508093619912963,
+            0.09471040463193185
+          ],
+          "cluster": "week",
+          "delta_rmse": -0.04556075003647564,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.5162,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    },
+    "combined": {
+      "close_rmse": 13.66861972115406,
+      "games": 3680,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.039805868829195255,
+            0.11616021062065202
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.037228150700276075,
+          "draws": 10000,
+          "n": 3680,
+          "n_clusters": 75,
+          "p_two_sided": 0.3484,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.041998076998379964,
+            0.13228236116411982
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.04362178335360234,
+          "draws": 10000,
+          "n": 3680,
+          "n_clusters": 75,
+          "p_two_sided": 0.3348,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.058192141680045495,
+            0.10455381878864047
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.021646666935158265,
+          "draws": 10000,
+          "n": 3680,
+          "n_clusters": 75,
+          "p_two_sided": 0.6088,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    },
+    "gold": {
+      "close_rmse": 13.540510238365279,
+      "games": 2455,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.043880847590029415,
+            0.1536464790032391
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.05449801192276382,
+          "draws": 10000,
+          "n": 2455,
+          "n_clusters": 50,
+          "p_two_sided": 0.276,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.02221325578867476,
+            0.18864018926908147
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.08293542997693315,
+          "draws": 10000,
+          "n": 2455,
+          "n_clusters": 50,
+          "p_two_sided": 0.128,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.044161646215482575,
+            0.15654543700589388
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.05600100999791913,
+          "draws": 10000,
+          "n": 2455,
+          "n_clusters": 50,
+          "p_two_sided": 0.276,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    },
+    "silver": {
+      "close_rmse": 13.921813378834743,
+      "games": 1225,
+      "minus_close": {
+        "v10": {
+          "ci95": [
+            -0.1241568144626728,
+            0.12904363670100358
+          ],
+          "cluster": "week",
+          "delta_rmse": 0.003510678308284554,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.9718,
+          "seed": 535
+        },
+        "xrapm4": {
+          "ci95": [
+            -0.18665803466465233,
+            0.12147689845487086
+          ],
+          "cluster": "week",
+          "delta_rmse": -0.03332660724479197,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.6584,
+          "seed": 535
+        },
+        "xrapm4_kalman": {
+          "ci95": [
+            -0.18508093619912963,
+            0.09471040463193185
+          ],
+          "cluster": "week",
+          "delta_rmse": -0.04556075003647564,
+          "draws": 10000,
+          "n": 1225,
+          "n_clusters": 25,
+          "p_two_sided": 0.5162,
+          "seed": 535
+        }
+      },
+      "missing": 0
+    }
+  },
+  "selected": "xrapm4_kalman"
+}
