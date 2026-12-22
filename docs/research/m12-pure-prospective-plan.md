@@ -287,5 +287,6 @@ as is.
 | ESPN lines as the early cohort's evaluation-only source | using any line as a model input, or changing ADR-0084 |
 
 Installing the logger, passing the burn-ins and the final freeze each need their own written approval.
+The logger is built but not installed: [m12-line-logger.md](m12-line-logger.md) (#856).
 
 Sample sizes come from `python -m bil.evaluation.m12_early_power --shared <shared.pkl> --early <#833 output> --lines <#671 lines.parquet>` (early cohort) and the 3,680 sealed v10 forecasts (T−30).
