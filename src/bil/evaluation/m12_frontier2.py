@@ -134,8 +134,9 @@ class Member:
         self.record = json.loads((folder / "results.json").read_text())
         if digest(folder / "predictions.json") != self.record["predictions_sha256"]:
             raise ValueError(f"{folder.name}: predictions digest mismatch")
-        skip = ("native_replica", "wrapper_v1")
-        dev = {n: s for n, s in self.record["dev"].items() if n not in skip}
+        # the runner's order, which decides exact ties; saved files sort their keys
+        names = ["replica", *(n for n in self.record["variants"] if n != "native_replica")]
+        dev = {n: self.record["dev"][n] for n in names}
         self.name = select_variant(dev)
         if self.name != self.record["selected"] or self.name == "replica":
             raise ValueError(f"{folder.name}: no advanced variant under the development rule")
@@ -164,9 +165,8 @@ class Member:
         self.adapter = TableRatings(f"{folder.name}_plus2", self.tables, self.cold)
         forecasts = json.loads((folder / "predictions.json").read_text())
         values = {
-            n: np.array([f[str(g.game_id)] for g in games], dtype=float)
-            for n, f in forecasts.items() if n not in skip
-        }  # fmt: skip
+            n: np.array([forecasts[n][str(g.game_id)] for g in games], dtype=float) for n in names
+        }
         #: margins if each development week had used the variant leading at the time
         self.walked, self.choices = walk_forward_choice(
             games, {n: v[:, 0] for n, v in values.items()}, {n: v[:, 1] for n, v in values.items()}
