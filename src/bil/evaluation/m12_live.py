@@ -230,6 +230,8 @@ def in_clutch(t: Table) -> Mask:
 class Live:
     mean: FloatArray  # expected change from now to the final
     sd: FloatArray
+    beta: FloatArray  # per game: shared coefficients, NaN before the first fit
+    spread: FloatArray  # per game: variance by time bin
 
 
 def weekly_live(g: Games, game: NDArray[np.int64], left: FloatArray, x: FloatArray, y: FloatArray, regime: Mask | None) -> Live:  # noqa: E501  # fmt: skip
@@ -250,6 +252,7 @@ def weekly_live(g: Games, game: NDArray[np.int64], left: FloatArray, x: FloatArr
     gram, moment = np.zeros((cells, p, p)), np.zeros((cells, p))
     square, weights, count = np.zeros(cells), np.zeros(cells), np.zeros(cells)
     mean, sd = np.full(size, np.nan), np.full(size, np.nan)
+    kept, spreads = np.full((g.season.size, p), np.nan), np.full((g.season.size, bins), np.nan)
     used = 0
     for idx, first in g.weeks():
         while used < order.size and g.known[order[used]] < first:
@@ -278,12 +281,13 @@ def weekly_live(g: Games, game: NDArray[np.int64], left: FloatArray, x: FloatArr
             if count[c] >= 200:
                 spread[c] = (square[c] - 2 * b @ moment[c] + b @ gram[c] @ b) / weights[c]
         spread[bins:] = np.where(spread[bins:] > 0, spread[bins:], spread[:bins])
+        kept[idx], spreads[idx] = shared, spread[:bins]
         for i in idx:
             rows = slice(begin[i], begin[i + 1])
             own = groups[rows] >= bins
             mean[rows] = np.where(own, x[rows] @ betas[1], x[rows] @ betas[0])
             sd[rows] = np.sqrt(np.maximum(spread[groups[rows]], 0.25))
-    return Live(mean, sd)
+    return Live(mean, sd, kept, spreads)
 
 
 def minute_marks(game: NDArray[np.int64], left: FloatArray, period: FloatArray) -> Mask:
