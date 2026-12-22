@@ -11,24 +11,26 @@ Can a regression find a use for v10's past gaps to the closing line that past re
 
 ## Target and inputs
 
-The target is v10's miss: final margin minus v10's sealed pregame margin. Every input is home minus away and uses games finished before 6:00 a.m.
+The target is v10's miss: final margin minus v10's sealed pregame margin. Every input is home minus away, except
+that home court, travel and altitude describe the venue. All use games finished before 6:00 a.m.
 Eastern on the game day, plus v10's own T−30 lineup and the schedule. No price for the game being forecast is an input.
 
 Two histories per team, within the season: its past **misses**, and its past **gaps** (closing line minus v10). Each gives four features, pulled
 toward zero while games are few: last 3, last 10, a lasting average (10-game half-life), and **fresh**, how far the last game sat from the
-lasting average before it. Lasting against fresh is the split between a persistent disagreement and passing news.
+lasting average before it. A game with no line keeps its place in the gap history but adds nothing. Lasting against fresh is the split between a persistent disagreement and passing news.
 
 | Context group | Meaning |
 | --- | --- |
-| Roster | share of minutes for players new to the team's last ten games; covers trades, signings and changed roles |
+| Roster | share of minutes for players new to the team's last ten games; covers trades and signings |
+| Role | share of minutes that moved between players against the last ten games |
 | Coach | head coach started within 30 days |
-| Lineup news | size of tonight's known lineup change |
+| Lineup news | net points of tonight's known lineup change, and its size for each team; covers injuries |
 | Schedule | rest, back-to-back, travel, altitude |
 | Volatility | spread of the team's last ten misses |
 | Season stage | fewer than 15 games so far |
 
-Each group except schedule also interacts with both lasting averages. Uncertainty about tonight's lineup has no clean pregame measure here; the size
-of the lineup change stands in for it.
+Each group except schedule also interacts with both lasting averages. Uncertainty about tonight's lineup has no clean pregame measure here; the share
+of minutes that moved and the size of the change stand in for it.
 
 ## Arms
 
@@ -58,7 +60,8 @@ reported only.
 Four tests are run, so a lone pass on 2–4 is weak evidence.
 
 Also reported: every arm against v10; `context` with each group, and with fresh, removed; fresh and lasting alone; the size and slope of corrections;
-and overfitting, as the squared error saved in training against that saved on new games.
+and overfitting, as the squared error saved in training against that saved on new games,
+by period.
 
 ## Decision
 

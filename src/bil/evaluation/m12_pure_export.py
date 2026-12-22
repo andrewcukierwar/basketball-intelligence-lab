@@ -226,35 +226,76 @@ COACHES = "processed/game-context-v4-coach-two-column-r3/game_context.parquet"
 NEW_COACH_DAYS = 30
 
 
-def export_coaches(data: Path, output: Path) -> dict[str, Any]:
-    """Games played by a team within 30 days of its head coach starting (#787)."""
+def reshuffled(
+    games: Sequence[Any], minutes: Mapping[tuple[int, str], Mapping[int, float]]
+) -> dict[tuple[int, str], float]:
+    """Share of a team's T-30 minutes that moved between players against its last ten games.
+
+    It sees role swaps between regulars, which a new-player share misses.
+    """
+    past: dict[tuple[int, str], deque[Mapping[int, float]]] = defaultdict(
+        lambda: deque(maxlen=PRIOR_GAMES)
+    )
+    out = {}
+    for game in sorted(games, key=lambda g: (g.day, g.game_id)):
+        for team in (game.home_team, game.away_team):
+            now, old = minutes[game.game_id, team], past[game.season, team]
+            moved = 0.0
+            if old:
+                players = sorted(set(now).union(*old))
+                usual = {p: math.fsum(o.get(p, 0.0) for o in old) / len(old) for p in players}
+                moved = math.fsum(abs(now.get(p, 0.0) - usual[p]) for p in players) / 480.0
+            out[game.game_id, team] = moved
+            old.append(now)
+    return out
+
+
+def export_teams(cache: Path, data: Path, ratings_csv: Path, output: Path) -> dict[str, Any]:
+    """Each team's lineup change, reshuffled minutes and new-coach flag, game by game (#787)."""
     import duckdb
+
+    shared = fr.load_shared(cache, data, ratings_csv, data)
+    ratings = v2.load_ratings_source(ratings_csv, expected_sha256=RATINGS)
+    games = [g for g in shared.pool if g.season in SEASONS]
+
+    def net_for(game: Any) -> dict[int, float]:
+        found = ratings.table_for(game.season, game.day)
+        if found is None:
+            raise ValueError(f"no ratings for {game.game_id}")
+        return {pid: row.net for pid, row in found[0].items()}
 
     with duckdb.connect() as db:
         rows = db.execute(
-            "SELECT CAST(CAST(game_id AS BIGINT) AS VARCHAR), CAST(team_id AS VARCHAR) "
+            "SELECT CAST(game_id AS BIGINT), CAST(team_id AS VARCHAR) "
             "FROM read_parquet(?) WHERE season BETWEEN ? AND ? AND game_id LIKE '002%' "
-            "AND coach_tenure_days <= ? ORDER BY 1, 2",
+            "AND coach_tenure_days <= ?",
             [str(data / COACHES), SEASONS[0], SEASONS[-1], NEW_COACH_DAYS],
         ).fetchall()
-    source = digest(data / COACHES)
-    write(output, {"lineage": "pure", "source_sha256": source, "new_coach": [list(r) for r in rows]})  # noqa: E501  # fmt: skip
-    return {"team_games": len(rows), "sha256": digest(output)}
+    new_coach = set(rows)
+    news, moved = lineup_news(games, shared.minutes, net_for), reshuffled(games, shared.minutes)
+    teams = {
+        str(g.game_id): {
+            str(t): [news[g.game_id, t][0], moved[g.game_id, t], float((g.game_id, str(t)) in new_coach)]  # noqa: E501
+            for t in (g.home_team, g.away_team)
+        }
+        for g in games
+    }  # fmt: skip
+    write(output, {"lineage": "pure", "coach_source_sha256": digest(data / COACHES), "teams": teams})  # noqa: E501  # fmt: skip
+    return {"games": len(teams), "sha256": digest(output)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("cache", "ratings", "arms"):
-        parser.add_argument(f"--{flag}", type=Path)
-    for flag in ("data", "output"):
+    parser.add_argument("--arms", type=Path)
+    for flag in ("cache", "ratings", "data", "output"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
-    parser.add_argument("--coaches", action="store_true", help="export new-coach games only")
+    parser.add_argument("--teams", action="store_true", help="export team context only")
     a = parser.parse_args(argv)
-    if a.coaches:
-        print(json.dumps(export_coaches(a.data, a.output)))
+    if a.teams:
+        print(json.dumps(export_teams(a.cache, a.data, a.ratings, a.output)))
         return 0
-    if None in (a.cache, a.ratings, a.arms):
-        parser.error("the game export needs --cache, --ratings and --arms")
+    if a.arms is None:
+        parser.error("the game export needs --arms")
     print(json.dumps(export(a.cache, a.data, a.ratings, a.arms, a.output)))
     return 0
 

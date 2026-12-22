@@ -47,3 +47,7 @@ def test_lineup_news_compares_with_earlier_games_only() -> None:
     news = px.lineup_news(games, minutes, lambda g: {10: 6.0, 12: -2.0})
     assert news[1, "A"] == news[2, "A"] == news[3, "B"] == (0.0, 0.0)
     assert news[3, "A"] == (pytest.approx(-8.0), pytest.approx(0.2))
+    minutes[3, "B"] = {10: 96.0, 11: 144.0}  # the same two players swap roles
+    moved = px.reshuffled(games, minutes)
+    assert moved[1, "A"] == moved[2, "B"] == 0.0
+    assert moved[3, "A"] == moved[3, "B"] == pytest.approx(0.2)
