@@ -22,6 +22,13 @@ sealed early forecast, isolated from the T−30 cohort. No live changes.
   found after the fact and those lines have no times.
 - The paired line must arrive after the forecast's outside timestamp, so the forecast never gets a head start.
 
+## Verification performed
+
+| Check | Actual result |
+| --- | --- |
+| Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | Six gaps: line freshness, pairing deadlines, schedule changes, early access to results, the exact statistic, and overstated power. All rewritten; one focused re-review |
+
 ## Next actions
 
 If approved: build the logger and live producers as their own proposals. Nothing starts from this merge.
