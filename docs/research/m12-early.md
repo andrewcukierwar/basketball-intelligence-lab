@@ -3,15 +3,15 @@
 **Evidence:** `retrospective_exposed`, `prospective_claim: false`. **Experimental.**
 [Protocol](m12-early-protocol.md), committed before scoring. Nothing was tuned or chosen. Lines are read for scoring only (ADR-0084).
 
-**Answer: with only day-before injury news, v10 still scores better than the stored opening lines.** The gain is about 0.1 RMSE. It is clear on 2018-19 to
-2022-23, narrowly, and not clear on later seasons. **It is not yet evidence of a bettable edge**, because nobody knows when those opening
-lines were posted.
+**Answer: promising, not proven.** With only day-before injury reports, v10 scores about 0.1 RMSE better than the stored opening lines.
+But the earlier period's gain comes entirely from 2021-22, a season v10 was built on, and the later gain's interval includes zero.
+**This is not evidence of a bettable edge.** Nobody knows when those opening lines were posted.
 
 ## What late news is worth
 
-| Reports at least this old | RMSE, 2018-19 to 2022-23 | RMSE, 2023-24 to 2025-26 | Later, against v10 | Teams with a report, later |
+| Injury reports up to | RMSE, 2018-19 to 2022-23 | RMSE, 2023-24 to 2025-26 | Later, against v10 | Teams with a report, later |
 | --- | ---: | ---: | --- | ---: |
-| 24 hours | 13.153 | 13.863 | +0.157 [+0.081, +0.236] | 74% |
+| 24 hours before tip | 13.153 | 13.863 | +0.157 [+0.081, +0.236] | 74% |
 | 6 hours | 13.108 | 13.776 | +0.070 [+0.020, +0.119] | 91% |
 | 2 hours | 13.063 | 13.735 | +0.029 [−0.015, +0.070] | 99% |
 | 30 minutes (v10) | 13.055 | 13.706 |  | 99% |
@@ -53,11 +53,15 @@ Games where neither team played the day before: 3,673 earlier and 1,694 later. O
 | 2025-26 | 854 | 13.77 | 13.60 | 13.51 |
 
 - v10 beats the opening line in five of seven seasons. It loses in 2019-20 and 2020-21.
-- **The largest gain is in 2021-22, a season v10 was built on.** That flatters the earlier period.
+- **Without 2021-22 the earlier gain is gone:** 12.978 against 12.969 for the opening line. v10 was built on that season.
 - The closing line beats this run in five of seven seasons.
 
 ## Why this may not be a real edge
 
+- **Only the injury-report clock moved.** Roster moves are used through the day before the game, by effective date, and the SDV rating may be
+  dated game day (it holds no game-day results). So this is v10 with older injury reports, not a full 24-hours-ahead forecast.
+- **The cutoff counts back from the first printed tip.** When a game moved earlier, a report can be newer than the label says. Two
+  examples are 20 and 23 hours before the final tip.
 - **No posting times.** Every stored opening line is labelled "open" by its source with no clock. A line posted two days ahead would have
   known less than this run does.
 - **Mixed sources.** Openers come from three different sources, some a consensus and some a single unnamed book.
