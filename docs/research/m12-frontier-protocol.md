@@ -146,3 +146,43 @@ grid. This breaks the equal budget for EPM (eight variants) and lets stress info
 shape the update mechanism, so stress is not a clean report-only check of it. The original
 forty-variant search was then run for every family and is reported beside the amended one
 (80 trials in total).
+
+## 11. Estimator-native Plus v2 addendum (#810–#819, 2026-12-21)
+
+The maintainer rejected the shared wrapper of section 10 as a family upgrade. It stays as the
+"v1 wrapper" comparison. Each family is now refit inside its own estimator. Each family's
+grid is added below and committed **before** that family is scored.
+
+**Stress exposure.** v1 and v10 stress results were already seen when this was written, so no
+stress number here is a clean holdout.
+
+**Common rules.**
+
+- **Data:** the panel xRAPM v10 reads, `panel-cache-v2` from 2014-15 (hash-verified), with
+  split-stint lineup shares, v10's context columns, its blowout-leverage weight and its
+  luck-adjusted target. Player information uses the as-of sources in
+  `bil.models.plus2.features`.
+- **Clocks:** ratings refit at every game day from earlier possessions. Priors are recomputed
+  weekly. Box-prior labels come from earlier seasons only.
+- **Settings** (penalties, half-lives, decays, noise terms) are chosen walk-forward on 2013-14
+  to 2020-21, all before development. They count as part of their variant.
+- **Arms per family:** the sealed replica; the v1 wrapper's selection; `native_replica`, a
+  rebuild of the replica's structure that checks the engine and is never selectable;
+  `data_refresh`, the replica structure with richer data; and at most four method variants.
+- **Selection:** the development-only advance rule of section 5. Stress is scored once, for
+  the replica, v1 wrapper, native rebuild, data refresh and selected variant.
+- **Scorecards:** the common game head (`m12_frontier`) and the player possession scorecard.
+
+### 11.1 EPM+ v2 (#810)
+
+Replica structure: box prior, informed RAPM, half-life 365 days, penalties 4,000/4,000.
+Skill decays and padding are tuned on next-game prediction, 2013-14 to 2016-17.
+
+| Arm | Prior features | Fit |
+| --- | --- | --- |
+| `native_replica` | per-36 box rates, age, experience | 365 days, 4,000/4,000 |
+| `data_refresh` | box rates plus tracking, hustle, matchups, last season's Synergy and shot splits, NCAA, combine, draft | same |
+| `skills` | Estimated Skills, bio | same |
+| `skills_tierf` | Estimated Skills, bio and the richer blocks | same |
+| `skills_tierf_od` | same | O and D penalties from {1,2,4,8,16} thousand and half-life from {180, 365, 730}, by next-week possession error 2017-18 to 2020-21 |
+| `skills_tierf_od_luck` | same | same, on the luck-adjusted target |

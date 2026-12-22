@@ -1,0 +1,170 @@
+"""Score one estimator-native Plus v2 family on the common game and player scorecards.
+
+Selection reads development only. Stress is then scored for the replica, the v1 wrapper's
+selection, the native rebuild, the data refresh and the selected variant. Ratings and
+predictions stay private. Everything is ``retrospective_exposed``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from bil.evaluation import m12_frontier as fr
+from bil.evaluation import m12_player_scorecard as player
+from bil.evaluation.m12_plus_eval import FAMILIES, VARIANTS, _export_ratings, select_variant
+from bil.evaluation.sub13_baseline import DEV, STRESS, Forecast
+from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
+from bil.evaluation.sub13_development import digest, metrics, subset, write
+from bil.models.m12_plus import History, PlusRatings, load_possessions
+from bil.models.plus2 import core
+from bil.models.plus2.features import Store
+from bil.models.plus2.prior import Context
+from bil.models.rapm.multiseason import _git_head
+
+ISSUES = {"epm": 810, "xpm": 811, "darko": 812, "openrapm": 815, "ei": 816,
+          "pulse": 817, "lebron": 818, "bpm": 813, "arc": 813, "pipm": 819}  # fmt: skip
+CONTROLS = ("native_replica", "data_refresh")
+
+
+def _load(path: Path) -> dict[str, dict[int, Forecast]]:
+    return {
+        name: {int(k): Forecast(*v) for k, v in values.items()}
+        for name, values in json.loads(path.read_text()).items()
+    }
+
+
+def run(
+    family: str,
+    cache: Path,
+    data: Path,
+    fixture: Path,
+    panel_dir: Path,
+    plus_v1: Path,
+    references: Path,
+    output: Path,
+) -> dict[str, Any]:
+    if output.exists():
+        raise FileExistsError(output)
+    started = time.monotonic()
+    module = importlib.import_module(f"bil.models.plus2.{family}")
+    shared = fr.load_shared(cache, cache, cache, cache)
+    context = Context(core.load_possessions(panel_dir), Store(data))
+    variants, audit = module.build(context)
+    games = shared.avail
+    seasons = sorted({g.season for g in games})
+    days = sorted({(g.season, g.day) for g in games})
+    replica = _load_m11_adapters(data, fixture, seasons)[FAMILIES[family]]
+    adapters: dict[str, Any] = {"replica": replica, **variants}
+    record_v1 = json.loads((plus_v1 / family / "results.json").read_text())
+    wrapper_name = record_v1["selected"]
+    if wrapper_name != "replica":
+        wrapper = PlusRatings(
+            f"{family}_plus_{wrapper_name}", replica, VARIANTS[family][wrapper_name],
+            load_possessions(data), History(data), days,
+        )  # fmt: skip
+        wrapper.fit()
+        adapters["wrapper_v1"] = wrapper
+    forecasts = {
+        name: fr.forecast(shared, fr.arm_signal(shared, a, a.model_id))
+        for name, a in adapters.items()
+    }
+    dev_games = [g for g in games if g.season in DEV]
+    stress_games = [g for g in games if g.season in STRESS]
+    dev = {
+        name: {
+            k: float(metrics(dev_games, subset(dev_games, fc))[k])
+            for k in ("margin_rmse", "margin_mae", "win_log_loss", "win_brier")
+        }
+        for name, fc in forecasts.items()
+    }
+    selectable = {n: s for n, s in dev.items() if n not in ("native_replica", "wrapper_v1")}
+    chosen = select_variant(selectable)
+    reported = ["replica", *(n for n in ("wrapper_v1", *CONTROLS) if n in adapters)]
+    if chosen not in reported:
+        reported.append(chosen)
+    other = _load(references)
+    refs = {"ten": other["ten_common"], "v10": other["v10"]}
+    scored = {**{n: forecasts[n] for n in reported}, **refs}
+    against = sorted({"replica", "ten", "v10", *(["wrapper_v1"] if "wrapper_v1" in scored else [])})
+    contrasts = [(chosen, r) for r in against if r != chosen]
+    stress = fr.scorecard(stress_games, scored, contrasts)
+    dev_card = fr.scorecard(
+        dev_games, {n: forecasts[n] for n in forecasts}, [(n, "replica") for n in variants]
+    )
+    errors = {
+        name: np.array([fc[g.game_id].margin - g.margin for g in games])
+        for name, fc in scored.items()
+    }
+    correlation = {
+        name: float(np.corrcoef(errors[chosen], e)[0, 1])
+        for name, e in errors.items()
+        if name != chosen
+    }
+    cards = player.score(
+        player.build_panel(data),
+        {n: adapters[n] for n in reported},
+        [(chosen, "replica")] if chosen != "replica" else [],
+    )
+    output.mkdir(parents=True)
+    write(
+        output / "predictions.json",
+        {
+            name: {str(k): [f.margin, f.probability] for k, f in subset(games, fc).items()}
+            for name, fc in forecasts.items()
+        },
+    )
+    if chosen != "replica":
+        _export_ratings(output / "ratings.parquet", adapters[chosen], days)
+    record = {
+        "issue": ISSUES[family],
+        "family": family,
+        "tier": "retrospective_exposed",
+        "prospective_claim": False,
+        "selected": chosen,
+        "decision": "retain_replica" if chosen == "replica" else f"advance_{chosen}",
+        "variants": list(variants),
+        "audit": audit,
+        "rating_hashes": {n: a.config_hash for n, a in variants.items()},
+        "dev": dev,
+        "dev_card": dev_card,
+        "stress": stress,
+        "error_correlation": correlation,
+        "players": cards,
+        "predictions_sha256": digest(output / "predictions.json"),
+        "commit": _git_head(),
+        "runtime_seconds": time.monotonic() - started,
+    }
+    write(output / "results.json", record)
+    return record
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--family", required=True)
+    for flag in ("cache", "data", "fixture", "panel", "plus-v1", "references", "output"):
+        parser.add_argument(f"--{flag}", type=Path, required=True)
+    args = parser.parse_args(argv)
+    record = run(
+        args.family, args.cache, args.data, args.fixture, args.panel,
+        args.plus_v1, args.references, args.output,
+    )  # fmt: skip
+    print(record["family"], record["decision"], json.dumps(record["audit"].get("tuned")))
+    print("dev", {k: round(v["margin_rmse"], 4) for k, v in record["dev"].items()})
+    arms = record["stress"]["combined"]["arms"]
+    print("stress", {k: round(v["margin_rmse"], 4) for k, v in arms.items()})
+    print("slope", {k: round(v["calibration_slope"], 3) for k, v in arms.items()})
+    print("corr", {k: round(v, 4) for k, v in record["error_correlation"].items()})
+    print("seconds", round(record["runtime_seconds"]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
