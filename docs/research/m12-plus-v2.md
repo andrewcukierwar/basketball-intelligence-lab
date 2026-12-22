@@ -62,29 +62,31 @@ The v1 wrapper kept the replica for this family, so it has no separate row.
 
 ## xPM+ (#811)
 
-**Decision: advance `targets`.** It had the best development score of the four variants.
+**Decision: advance `targets`.** It had the best development score of the four variants. These are
+the rerun's numbers, after the Core6 review's fixes (protocol section 11.12). The first run made the
+same choice, with 13.0509 on development and 13.7243 on stress.
 
 | Arm | Development | Stress | Stress log loss |
 | --- | ---: | ---: | ---: |
 | xPM replica | 13.1000 | 13.8120 | 0.5859 |
 | v1 wrapper (superseded) | 13.0396 | 13.7890 | 0.5845 |
-| `native_replica` (not selectable) | 13.0882 | 13.8158 | 0.5858 |
-| `data_refresh` | 13.0795 | 13.7396 | 0.5819 |
-| `history` | 13.0813 | not scored | |
-| `nonlinear` | 13.0794 | not scored | |
-| **`targets`** | **13.0509** | **13.7243** | **0.5819** |
-| `full_phase` | 13.0548 | not scored | |
+| `native_replica` (not selectable) | 13.0877 | 13.8117 | 0.5857 |
+| `data_refresh` | 13.0790 | 13.7376 | 0.5818 |
+| `history` | 13.0810 | not scored | |
+| `nonlinear` | 13.0790 | not scored | |
+| **`targets`** | **13.0504** | **13.7216** | **0.5818** |
+| `full_phase` | 13.0543 | not scored | |
 | Ten, common head | | 13.7756 | 0.5839 |
 | xRAPM v10 | | 13.7058 | 0.5808 |
 
-- **Against the replica:** −0.049 [−0.102, −0.002] on development and −0.088 [−0.129, −0.047] on
+- **Against the replica:** −0.050 [−0.102, −0.003] on development and −0.091 [−0.132, −0.050] on
   stress.
-- **Against the v1 wrapper:** worse on development (13.0509 against 13.0396), better on stress
-  (−0.065 [−0.110, −0.020]). The wrapper is a comparison and could not be selected.
-- **Against Ten and v10 on stress:** −0.051 [−0.109, +0.003] and +0.018 [−0.029, +0.065]; neither
-  is a clear difference.
-- **Player possessions, 2022-23 to 2025-26:** no clear change against the replica, −0.0015
-  [−0.0047, +0.0017]. New lineups improve, −0.0075 [−0.0118, −0.0032]; the rookie, older,
+- **Against the v1 wrapper:** worse on development (13.0504 against 13.0396), better on stress
+  (−0.067 [−0.112, −0.023]). The wrapper is a comparison and could not be selected.
+- **Against Ten and v10 on stress:** −0.054 [−0.111, −0.000] and +0.016 [−0.032, +0.063]. The first
+  interval only just excludes zero; the second is not a clear difference.
+- **Player possessions, 2022-23 to 2025-26:** no clear change against the replica, −0.0017
+  [−0.0049, +0.0015]. New lineups improve, −0.0076 [−0.0119, −0.0033]; the rookie, older,
   changed-team and role-change groups do not clearly move.
 - **What helped:** on stress, most of the gain is already in the data refresh. On development it
   came with tuning the possession fits. Longer history and squared terms added almost nothing.
@@ -93,9 +95,9 @@ The v1 wrapper kept the replica for this family, so it has no separate row.
 - **Resemblance to xRAPM:** the game signal correlates 0.967 with v10's, against 0.950 for the
   replica. Errors correlate 0.9933 with v10's and 0.9923 with Ten's.
 - **Stability:** year-to-year rating correlation 0.854, against 0.846 for the replica.
-- **Uncertainty:** the possession fit's mean posterior standard deviation, scaled by its stack
-  weight, is 1.51 points per 100. It leaves out uncertainty in the prior and in the stack.
-- **Runtime:** 737 seconds. The scored commit is `5ba9cab0`.
+- **Uncertainty:** the possession fit's mean posterior standard deviation, scaled by each season's
+  stack weight, is 1.47 points per 100. It leaves out uncertainty in the prior and in the stack.
+- **Runtime:** 839 seconds. The scored commit is `7ac4d28c`.
 
 ## DARKO+ (#812)
 
@@ -130,3 +132,39 @@ The v1 wrapper kept the replica for this family, so it has no separate row.
 - **Stability:** year-to-year rating correlation 0.872, the same as the replica.
 - **Uncertainty:** mean posterior standard deviation of the on-court fit, 1.90 points per 100.
 - **Runtime:** 1,757 seconds. The scored commit is `de60e5d4`.
+
+## PULSE+ (#817)
+
+**Decision: advance `data_refresh`.** It had the best development score and beat its replica on
+development and stress.
+
+| Arm | Development | Stress | Stress log loss |
+| --- | ---: | ---: | ---: |
+| PULSE replica | 13.0932 | 13.8808 | 0.5874 |
+| v1 wrapper (superseded) | 13.0619 | 13.8051 | 0.5846 |
+| `native_replica` (not selectable) | 13.0372 | 13.8227 | 0.5846 |
+| **`data_refresh`** | **13.0241** | **13.7833** | **0.5831** |
+| `luck` | 13.0258 | not scored | |
+| `events` | 13.0384 | not scored | |
+| `full` | 13.0397 | not scored | |
+| Ten, common head | | 13.7756 | 0.5839 |
+| xRAPM v10 | | 13.7058 | 0.5808 |
+
+- **Against the replica:** −0.069 [−0.119, −0.019] on development and −0.097 [−0.138, −0.057] on
+  stress.
+- **Against the v1 wrapper:** better on development, and −0.022 [−0.067, +0.024] on stress, which is
+  not a clear gain.
+- **Against Ten and v10 on stress:** +0.008 [−0.055, +0.069], and worse than v10 by 0.078
+  [+0.034, +0.122].
+- **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0068 [−0.0101, −0.0037],
+  and in new lineups, −0.0112 [−0.0157, −0.0065]. The other groups do not clearly move.
+- **What helped:** the rebuilt filter and the newer inputs. Resetting ratings after trades improved
+  the pre-2021 likelihood but not development, so it does not advance. Removing shooting luck
+  gave almost the same development score.
+- **Tuning:** the likelihood kept the replica's published variances. A yearly or monthly pull back
+  towards the box prior never helped.
+- **Resemblance to xRAPM:** the game signal correlates 0.961 with v10's, against 0.946 for the
+  replica. Errors correlate 0.9947 with v10's and 0.9908 with Ten's.
+- **Stability:** year-to-year rating correlation 0.914, against 0.911 for the replica.
+- **Uncertainty:** mean posterior standard deviation of the total rating, 1.71 points per 100.
+- **Runtime:** 893 seconds. The scored commit is `7ac4d28c`.
