@@ -1749,3 +1749,13 @@ V2 remains the event source of record.
   shot data must never be treated as a measurement.
 - **Unchanged.** v10 stays the main model. No live job, freeze, trial or enrollment changes.
 - **Links:** [report](research/m12-bil-joint.md), [protocol](research/m12-bil-joint-protocol.md), [#863](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/863)
+
+## ADR-0099 — Prefer BIL-Joint Context for the offline margin challenger (#868)
+
+- **December 22, 2026 · Status: Research only.** Original model, Experimental result, `retrospective_exposed`, no prospective claim.
+- **Decision.** Recommend `joint_context` for consideration at the freeze. Keep #863's `joint` as the player model and unadjusted comparator.
+  No change to v10, live jobs, trial, enrollment or #864's roster.
+- **Evidence.** On 3,680 games in 2023–26 the fixed seeding and rotation adjustment passed the locked test against `joint`:
+  RMSE difference −0.0216 [−0.0371, −0.0071], win log loss difference −0.00079. The interval against the close includes zero.
+- **Tradeoff.** Requires past projections and standings. The improvements are small and retrospective; only new games can confirm them.
+- **Links:** [report](research/m12-bil-joint-context.md), [protocol](research/m12-bil-joint-context-protocol.md), [#868](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/868)

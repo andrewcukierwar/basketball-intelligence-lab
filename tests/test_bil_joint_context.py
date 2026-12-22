@@ -106,3 +106,70 @@ def test_stress_requires_exact_dev(tmp_path: Path, monkeypatch):
     (tmp_path / "results.json").write_bytes(raw + b" ")
     with pytest.raises(ValueError, match="committed"):
         run.check_dev(tmp_path, "tree", "pin")
+
+
+def test_synthetic_stress_replay_checks_controls_and_seals(tmp_path: Path, monkeypatch):
+    from argparse import Namespace
+
+    games = [
+        replace(game(10 * y + i, 0), season=y, day=date(y, 11, 1 + 7 * i), margin=(-8, 2, 5, -3)[i])
+        for y in (2022, 2023, 2024, 2025)
+        for i in range(4)
+    ]
+    minutes = {
+        (g.game_id, t): dict.fromkeys(range(start, start + 8), 30.0)
+        for g in games
+        for t, start in ((H, 0), (A, 8))
+    }
+    shared = run.fr.Shared(games, games, minutes, {}, {}, {}, {}, {}, {}, {})
+    spreads = {g.day: dict.fromkeys(range(16), 1.6) for g in games}
+    preds = {g.game_id: run.Forecast(i % 3 - 1, 0.45 + 0.05 * (i % 3)) for i, g in enumerate(games)}
+    rows = [
+        {
+            "game_id": i,
+            "forecasts": dict.fromkeys(
+                (*run.compare.CONTROLS, "candidate"), [f.margin, f.probability]
+            ),
+        }
+        for i, f in preds.items()
+        if i >= 20230
+    ]
+    cache = tmp_path / "cache"
+    cache.touch()
+    monkeypatch.setattr(run, "CACHE", run.digest(cache))
+    monkeypatch.setattr(run.fr, "load_shared", lambda *_: shared)
+    monkeypatch.setattr(run, "load_joint", lambda *_: ({k: preds for k in run.BASES}, spreads))
+    monkeypatch.setattr(run.joint, "control_rows", lambda _: rows)
+    monkeypatch.setattr(run.weekly, "source_tree", lambda: "tree")
+    monkeypatch.setattr(run.weekly, "ROOT", tmp_path)
+    monkeypatch.setattr(run, "PROTOCOL", "protocol")
+    (tmp_path / "protocol").write_text("fixed")
+    dev = tmp_path / "dev"
+    pin = run.digest(tmp_path / "protocol")
+    run.daily.seal(
+        dev,
+        {k: {i: f for i, f in preds.items() if i < 20230} for k in (*run.BASES, run.CANDIDATE)},
+        {"source_tree": "tree", "protocol_sha256": pin},
+        issue=868,
+    )
+    monkeypatch.setattr(
+        run.weekly,
+        "committed",
+        lambda path: (
+            dev / "results.json" if path == run.DEV_RECORD else tmp_path / path
+        ).read_bytes(),
+    )
+    (tmp_path / "results.json").touch()
+    args = Namespace(
+        command="stress", dev=dev, output=tmp_path / "out", joint=tmp_path, cache=cache, sealed=None
+    )
+    last = rows.pop()
+    with pytest.raises(ValueError, match="mismatched game keys"):
+        run.run(args)
+    assert not args.output.exists()
+    rows.append(last)
+    record = run.run(args)
+    assert record["largest_change_to_dev_forecasts"] == record["v10_gap"] == 0
+    assert len(record["gates"]) == 6
+    assert not record["decision"]["beats_joint"]
+    assert set(run.daily._sealed(args.output)[run.CANDIDATE]) == preds.keys()
