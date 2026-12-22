@@ -13,9 +13,9 @@ players and teams together, with their full covariance.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import groupby
+from itertools import chain, groupby
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,11 @@ SETTINGS = Settings()
 def monday(day: Any) -> Any:
     """Ordinal of the Monday starting ``day``'s week."""
     return day - (day - 1) % 7
+
+
+def daily(day: Any) -> Any:
+    """The step for daily updating (#862): each day stands alone."""
+    return day
 
 
 # --- Box statistics ---------------------------------------------------------------------------------
@@ -241,6 +246,17 @@ def box_features(
     draft: Mapping[int, tuple[int, int]],
 ) -> dict[int, NDArray[np.float32]]:
     """Every player's features on each ``(season, Monday)``, from strictly earlier days."""
+    return {week: x for _, week, x in stream_box_features(logs, players, weeks, birth, draft)}
+
+
+def stream_box_features(
+    logs: BoxLogs,
+    players: IntArray,
+    weeks: Sequence[tuple[int, int]],
+    birth: Mapping[int, int],
+    draft: Mapping[int, tuple[int, int]],
+) -> Iterator[tuple[int, int, NDArray[np.float32]]]:
+    """``box_features`` one date at a time, for the thousands of dates in a daily build."""
     if (np.diff(logs.day) < 0).any():
         raise ValueError("box logs are not in date order")
     who = np.searchsorted(players, logs.player)
@@ -254,7 +270,6 @@ def box_features(
     totals = [np.zeros((n, values.shape[1])) for _ in LIVES]
     career = np.zeros(n)
     at, used = int(day[0]), 0
-    out = {}
     for season, week in sorted(weeks, key=lambda w: w[1]):
         end = int(np.searchsorted(day, week))  # strictly earlier days
         for total, life in zip(totals, LIVES, strict=True):
@@ -268,7 +283,7 @@ def box_features(
         years = np.where(born > 0, (week - born) / 365.25, 25.5)
         age_term = np.clip(years - 26, -8, 12) / 5
         rookie = 1 / (1 + career / 2500)
-        out[week] = np.column_stack(
+        x: NDArray[np.float32] = np.column_stack(
             [
                 np.ones(n),
                 *long,
@@ -280,7 +295,7 @@ def box_features(
                 rookie,
             ]
         ).astype(np.float32)
-    return out
+        yield season, week, x
 
 
 # --- Possessions ------------------------------------------------------------------------------------
@@ -322,8 +337,10 @@ _PANEL = (
 ).split()
 
 
-def season_blocks(season: int, z: Mapping[str, Any], players: IntArray) -> list[Block]:
-    """Weekly sums. Every possession counts equally."""
+def season_blocks(
+    season: int, z: Mapping[str, Any], players: IntArray, step: Callable[[Any], Any] = monday
+) -> list[Block]:
+    """Sums for each ``step`` of days, a week unless told otherwise. Possessions count equally."""
     day = z["known_ord"].astype(np.int64)  # the game's own date
     size = day.size
     y = 0.5 * z["y_pp100"].astype(np.float64) + 0.5 * z["y_luck_pp100"].astype(np.float64)
@@ -357,7 +374,7 @@ def season_blocks(season: int, z: Mapping[str, Any], players: IntArray) -> list[
         columns = np.searchsorted(players, ids[on])
         sides.append(sparse.csr_matrix((weights, (rows, columns)), shape=(size, players.size)))
     regular = z["regular"].astype(bool)
-    week = monday(day)
+    week = step(day)
     out = []
     for start in np.unique(week).tolist():
         for kind in (True, False):
@@ -417,7 +434,19 @@ def box_prior(
     s: Settings = SETTINGS,
 ) -> Prior:
     """Each week's offense and defense for every player, fitted to strictly earlier weeks."""
-    k = next(iter(features.values())).shape[1]
+    ordered = sorted(weeks, key=lambda w: w[1])
+    return stream_box_prior(blocks, ((y, w, features[w]) for y, w in ordered), s)
+
+
+def stream_box_prior(
+    blocks: Sequence[Block],
+    features: Iterable[tuple[int, int, NDArray[np.float32]]],
+    s: Settings = SETTINGS,
+) -> Prior:
+    """``box_prior`` from features that arrive in date order."""
+    features = iter(features)
+    first = next(features)
+    k = first[2].shape[1]
     size = CONTEXT + 2 * k
     penalty = np.r_[
         np.full(CONTEXT - 1, 10.0), np.full(k, s.ridge_offense), np.full(k, s.ridge_defense)
@@ -428,12 +457,12 @@ def box_prior(
     gram, moment = np.zeros((size, size)), np.zeros(size)
     current = None
     out: Prior = {}
-    for season, week in sorted(weeks, key=lambda w: w[1]):
+    for season, week, table in chain([first], features):
         if season != current:
             part = _without_intercept(gram, moment)
             done = done[0] + part[0], done[1] + part[1]
             gram, moment, current = np.zeros((size, size)), np.zeros(size), season
-        x = features[week].astype(np.float64)
+        x = table.astype(np.float64)
         part = _without_intercept(gram, moment)
         beta = _solve(done[0] + part[0] + np.diag(penalty), done[1] + part[1])[CONTEXT - 1 :]
         out[week] = x @ beta[:k], x @ beta[k:]
@@ -551,17 +580,18 @@ def filter_ratings(
     players: IntArray,
     cutoffs: Iterable[tuple[int, int]],
     s: Settings = SETTINGS,
+    step: Callable[[Any], Any] = monday,
 ) -> dict[int, Snapshot]:
     """Ratings before each ``(season, cutoff day)``.
 
-    A week's possessions are absorbed together. A cutoff inside a week therefore gets nothing
+    A week's possessions (or a day's, if ``step`` is ``daily``) are absorbed together. A cutoff inside a week therefore gets nothing
     from that week, whichever day its first game falls on.
     """
     wanted: dict[int, list[int]] = {}
     season_of = {}
     for season, cutoff in cutoffs:
-        wanted.setdefault(monday(cutoff), []).append(cutoff)
-        season_of[monday(cutoff)] = season
+        wanted.setdefault(step(cutoff), []).append(cutoff)
+        season_of[step(cutoff)] = season
     by_week: dict[int, list[Block]] = {}
     for b in sorted(blocks, key=_order):
         if b.season >= FIRST_FILTER_SEASON:
@@ -627,25 +657,28 @@ def _snapshot(
 
 
 def build_ratings(
-    data_root: Path, panel: Path, cutoffs: Sequence[tuple[int, int]], last_season: int
+    data_root: Path,
+    panel: Path,
+    cutoffs: Sequence[tuple[int, int]],
+    last_season: int,
+    step: Callable[[Any], Any] = monday,
 ) -> dict[int, Snapshot]:
-    """The whole path from pinned files to weekly ratings."""
+    """The whole path from pinned files to ratings, refreshed every ``step``."""
     listed, seasons = panel_seasons(panel, last_season)
     logs = load_box_logs(data_root, last_season)
     players = np.union1d(listed, logs.player)
     blocks = [
-        b for year in sorted(seasons) for b in season_blocks(year, seasons.pop(year), players)
+        b for year in sorted(seasons) for b in season_blocks(year, seasons.pop(year), players, step)
     ]
     weeks = sorted(
-        {(b.season, b.week) for b in blocks} | {(year, monday(c)) for year, c in cutoffs},
+        {(b.season, b.week) for b in blocks} | {(year, step(c)) for year, c in cutoffs},
         key=lambda w: w[1],
     )
     if len({w for _, w in weeks}) != len(weeks):
         raise ValueError("one week belongs to two seasons")
     birth, draft, *_ = xr._load_auxiliary_priors(data_root, last_season)
-    features = box_features(logs, players, weeks, birth, draft)
-    prior = box_prior(blocks, features, weeks)
-    return filter_ratings(blocks, prior, players, cutoffs)
+    prior = stream_box_prior(blocks, stream_box_features(logs, players, weeks, birth, draft))
+    return filter_ratings(blocks, prior, players, cutoffs, step=step)
 
 
 # --- Games ------------------------------------------------------------------------------------------
