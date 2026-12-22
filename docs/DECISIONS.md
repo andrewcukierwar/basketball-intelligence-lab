@@ -1646,14 +1646,17 @@ V2 remains the event source of record.
 - **Consequence.** The BIL Pure budget is spent. More changes to v10 on these seasons need a new approval. The #783 plan for a prospective test names v10 as its candidate; its window and enrollment still need maintainer approval.
 - **Links:** [comparison](research/m12-pure-combined-v2.md), [error audit](research/m12-pure-errors.md), [prospective plan](research/m12-pure-prospective-plan.md), ADR-0091
 
-## ADR-0093 — Proposed: a separate store and contract for lagged closing spreads (#784)
+## ADR-0093 — A separate store and contract for lagged closing spreads (#784)
 
-- **December 21, 2026 · Status: Proposed, not in force.** It needs an explicit maintainer decision. ADR-0084 still allows stored odds for evaluation only.
+- **Proposed December 21, 2026, revised December 22. Status: Accepted only by the maintainer merging the #784 approval PR.** Until then ADR-0084 allows stored odds for evaluation only, with no exception.
+- **Scope (maintainer, December 22, 2026).** Design only: this record, the contract and synthetic leakage tests. No real market-informed experiment.
 - **Question.** May a separate Market-Aware model learn from closing spreads of earlier, finished games?
-- **Proposal.** Allow one source, the pinned Odds API consensus closing spread, for private noncommercial research in its own store. It is the only stored source with quote times and covers 97–100% of games in each scored season. Its publisher says the open license does not cover the odds, so the maintainer must accept or refuse that rights position.
-- **Guardrails.** Lines count only for games final before a refresh on the forecast day; doubtful times, revisions and values are rejected. Pure forecasts are sealed and read one way. Market-informed output is labelled and cannot be loaded as Pure. `bil.market_aware` ships with an empty approved list and synthetic tests only.
+- **Decision.** Allow one source, the pinned Odds API consensus closing spread, for private noncommercial research in its own store. It is the only stored source with quote times and covers 97–100% of games in each scored season. Its publisher says the open license does not cover the odds, so merging accepts that rights position.
+- **Still closed after merging.** The code's source and forecast lists stay empty. The first real line needs a reviewed #785 PR.
+- **Guardrails.** Only lines their source labels as closing count, and only for games final before a refresh on the forecast day; doubtful times, revisions and values are rejected. Pure forecasts are sealed and read one way. Market-informed output is labelled and cannot be loaded as Pure. `bil.market_aware` ships with an empty approved list and synthetic tests only.
 - **Alternatives.** All stored sources, a paid source, live capture only, or stop.
-- **Unchanged:** ADR-0001, ADR-0051, ADR-0084, the evaluation-only stores and their lineage tests, v10 and the trial pins.
+- **ADR-0084** gains only this exception. Everything else in it stands.
+- **Unchanged:** ADR-0001, ADR-0051, the evaluation-only stores and their lineage tests, v10 and the trial pins.
 - **Links:** [contract](research/m12-market-aware-contract.md), [odds record](research/market-odds-history-671.md), [#784](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/784)
 
 ## ADR-0094 — Declare severity tiers for common unclassified injury reasons before the freeze (#721)

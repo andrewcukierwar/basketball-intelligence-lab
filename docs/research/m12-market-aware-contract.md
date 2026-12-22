@@ -1,8 +1,20 @@
 # Data contract for BIL Market-Aware (#784)
 
-**Status: proposal, awaiting a maintainer decision (ADR-0093).** No real odds were used to build or test it.
+**Status: proposal, awaiting the maintainer's review.** Design only. No real odds were used to build or test it, no market-informed experiment
+has run, and ADR-0084 is unchanged until the maintainer merges the approval PR (ADR-0093).
 **Original** design unless labelled. Code: `src/bil/market_aware/contract.py`. The approved source list
 in the code is empty and callers cannot widen it, so it rejects every real line today.
+
+## What approving means
+
+| Merging the approval PR does | It does not |
+| --- | --- |
+| accept this contract as the rules for #785–#788 | run any experiment |
+| accept source option A and its rights position | add a source or forecast file to the code; both lists stay empty |
+| add one narrow exception to ADR-0084: closing spreads of finished earlier games, in a separate Market-Aware model only | allow odds in Pure, Frontier, v10 or the trial, or change the evaluation-only stores |
+
+The first real use needs its own reviewed PR in #785, which adds the importer, the source name and v10's file hash. To refuse, or
+to pick another option, say so on the PR and it will be changed or closed.
 
 ## The question it would allow
 
@@ -54,6 +66,7 @@ A refresh runs once on the forecast day, in Eastern time, before that day's firs
 | Check | Otherwise |
 | --- | --- |
 | its source is approved | rejected |
+| its source labels it a closing line | rejected, including opening lines and the timed lines #783 would log |
 | its game was on an earlier Eastern date | rejected, including every same-day and future game |
 | that game is final with a known score before the refresh | rejected |
 | every time has a timezone and the tip falls on the listed date | rejected as ambiguous |
@@ -96,6 +109,7 @@ A game with no usable line stays missing. It is counted and never filled from an
 `tests/test_market_aware_contract.py`, all on made-up games:
 
 - same-day, future, unfinished, unclocked, post-tip, naive-time and out-of-range lines are rejected in both tiers;
+- an opening, T−30 or unlabelled line is rejected, and cannot replace or conflict with the close;
 - a late revision cannot change a witnessed replay, and conflicting values reject the game;
 - changing today's price or result changes nothing;
 - the join checks every line again and refuses refitted forecasts, unfinished games and a price filed under another game;
