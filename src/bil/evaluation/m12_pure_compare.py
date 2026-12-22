@@ -54,7 +54,7 @@ def plus_signals(games: Sequence[Any], plus: Path) -> tuple[dict[str, np.ndarray
             if digest(folder / name) != record[f"{name.split('.')[0]}_sha256"]:
                 raise ValueError(f"{folder.name}: {name} digest mismatch")
         stored = json.loads((folder / "predictions.json").read_text())
-        names = [n for n in stored if n not in ("native_replica", "wrapper_v1")]
+        names = ["replica", *(n for n in record["variants"] if n != "native_replica")]
         with np.load(folder / "signals.npz", allow_pickle=False) as saved:
             if saved["game_id"].tolist() != ids:
                 raise ValueError(f"{folder.name}: signals cover different games")
