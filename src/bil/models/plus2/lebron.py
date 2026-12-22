@@ -682,6 +682,7 @@ def build(
     with ThreadPoolExecutor(WORKERS) as pool:
         fits = dict(zip(arms, pool.map(run, arms), strict=True))
     box, of = players.box, players.of_panel
+    noise = float(np.var(poss.y[poss.season == TUNE_SEASONS[-1]]))
     ratings, spread = {}, {}
     for name, fit in fits.items():
         table, cold, sds = {}, {}, []
@@ -699,7 +700,7 @@ def build(
                 raise ValueError(f"no replacement level for {season}")
             cold[day] = float(floor[0]), float(floor[1])
             if sd is not None:
-                sds.append(float(np.sqrt(sd[listed[of]]).mean()))
+                sds.append(float(np.sqrt(noise * sd[listed[of]]).mean()))
         ratings[name] = TableRatings(f"lebron_native_{name}", table, cold)
         spread[name] = float(np.mean(sds))
     replacement = {}
