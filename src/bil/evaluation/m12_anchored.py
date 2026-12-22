@@ -151,13 +151,20 @@ def games_of(t: Table, seasons: Sequence[int]) -> list[Game]:
 # --- moments shared by the real games and the simulated ones ------------------------------------
 
 
-def pair_sums(x: FloatArray, a: NDArray[np.bool_], b: NDArray[np.bool_] | None = None) -> tuple[float, float]:  # noqa: E501  # fmt: skip
-    """Sum and count of products between different players; ``x`` is draws x players."""
-    xa = x * a
+def pair_sums(x: FloatArray, a: NDArray[np.bool_], b: NDArray[np.bool_] | None = None) -> FloatArray:  # noqa: E501  # fmt: skip
+    """Over pairs of different players: sum of products, pairs, and each side's sum."""
+    xa, n = (x * a).sum(1), a.sum(1)
     if b is None:
-        n = a.sum(1)
-        return float((xa.sum(1) ** 2 - (xa**2).sum(1)).sum()), float((n * (n - 1)).sum())
-    return float((xa.sum(1) * (x * b).sum(1)).sum()), float((a.sum(1) * b.sum(1)).sum())
+        first = float((xa * (n - 1)).sum())
+        return np.array([(xa**2 - (x**2 * a).sum(1)).sum(), (n * (n - 1)).sum(), first, first])
+    xb, m = (x * b).sum(1), b.sum(1)
+    return np.array([(xa * xb).sum(), (n * m).sum(), (xa * m).sum(), (xb * n).sum()])
+
+
+def covariance(total: FloatArray) -> FloatArray:
+    """Covariance from summed ``pair_sums`` (last axis)."""
+    n = np.maximum(total[..., 1], 1e-9)
+    return np.asarray(total[..., 0] / n - (total[..., 2] / n) * (total[..., 3] / n))
 
 
 def side_moments(lines: FloatArray, projected: FloatArray, active: NDArray[np.bool_], minutes: FloatArray, stats: FloatArray) -> dict[str, FloatArray]:  # noqa: E501  # fmt: skip
@@ -173,18 +180,26 @@ def side_moments(lines: FloatArray, projected: FloatArray, active: NDArray[np.bo
                                     [g.sum() for g in (first, rest)]]),
         "mean_minutes": np.array([[(late * g).sum() for g in (first, rest)],
                                   [g.sum() for g in (first, rest)]]),
-        "minutes_first": np.array(pair_sums(late, first)),
-        "minutes_cross": np.array(pair_sums(late, first, rest)),
+        "minutes_first": pair_sums(late, first),
+        "minutes_cross": pair_sums(late, first, rest),
     }  # fmt: skip
     for i, s in enumerate(STATS):
-        out[f"{s}_first"] = np.array(pair_sums(err[..., i], first))
-        out[f"{s}_cross"] = np.array(pair_sums(err[..., i], first, rest))
+        out[f"{s}_first"] = pair_sums(err[..., i], first)
+        out[f"{s}_cross"] = pair_sums(err[..., i], first, rest)
     return out
 
 
 def ratio(parts: Sequence[Mapping[str, FloatArray]], name: str) -> FloatArray:
     total = np.sum([p[name] for p in parts], axis=0)
     return np.asarray(total[0] / np.maximum(total[1], 1e-9))
+
+
+def linked(parts: Sequence[Mapping[str, FloatArray]], name: str) -> float:
+    return float(covariance(np.sum([p[name] for p in parts], axis=0)))
+
+
+def correlation(cov: FloatArray) -> float:
+    return float(cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1]))
 
 
 # --- one game -----------------------------------------------------------------------------------
@@ -382,7 +397,7 @@ def targets(r: Real) -> dict[str, Any]:
         "team_variance": float((cov[0, 0] + cov[1, 1]) / 2), "team_covariance": float(cov[0, 1]),
         "overtime": float((r.overtimes > 0).mean()), "foul_covariance": r.foul_cov,
         "square": ratio(sides, "square"), "square_minutes": ratio(sides, "square_minutes"),
-        "regulars": float(ratio(sides, "minutes_first")),
+        "regulars": linked(sides, "minutes_first"),
     }  # fmt: skip
 
 
@@ -394,7 +409,7 @@ def simulated(found: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "overtime": float(np.mean([g["overtime"] for g in found])),
         "foul_covariance": float(np.mean([g["foul_cov"] for g in found])),
         "square": ratio(sides, "square"), "square_minutes": ratio(sides, "square_minutes"),
-        "regulars": float(ratio(sides, "minutes_first")),
+        "regulars": linked(sides, "minutes_first"),
     }  # fmt: skip
 
 
@@ -423,7 +438,7 @@ def update(k: Constants, want: Mapping[str, Any], have: Mapping[str, Any], total
     share = np.interp(KNOTS, sim.REGULAR, [0.0, 1.0])
     return replace(
         k, pace_drag=float(pull), revert=float(np.clip(revert, 0.0, 0.9)),
-        whistle_sd=nudge(k.whistle_sd, fouls if shared_terms else -1.0), late_tie=float(min(late, 0.9)), form=form,
+        whistle_sd=nudge(k.whistle_sd, fouls) if shared_terms else 0.0, late_tie=float(min(late, 0.9)), form=form,
         minutes_sd=np.clip(k.minutes_sd * (share * wide[0] + (1 - share) * wide[1]), 0.5, 15.0),
         level=k.level / total, rotation_sd=turn,
     )  # fmt: skip
@@ -484,9 +499,10 @@ def rmse(e: FloatArray) -> float:
 def covariance_interval(sides: Sequence[Sequence[Mapping[str, FloatArray]]], name: str, week: NDArray[np.int64]) -> list[float]:  # noqa: E501  # fmt: skip
     _, at = np.unique(week, return_inverse=True)
     per = np.array([np.sum([s[name] for s in pair], axis=0) for pair in sides])
-    top, bottom = np.bincount(at, per[:, 0]), np.bincount(at, per[:, 1])
-    pick = np.random.default_rng(535).integers(0, top.size, (10000, top.size))
-    return [float(v) for v in np.quantile(top[pick].sum(1) / bottom[pick].sum(1), [0.025, 0.975])]
+    weekly = np.stack([np.bincount(at, column) for column in per.T], axis=1)
+    pick = np.random.default_rng(535).integers(0, len(weekly), (10000, len(weekly)))
+    draws = covariance(weekly[pick].sum(1))
+    return [float(v) for v in np.quantile(draws, [0.025, 0.975])]
 
 
 def summary(t: Table, games: Sequence[Game], r: Real, found: Sequence[Mapping[str, Any]], at: NDArray[np.bool_]) -> dict[str, Any]:  # noqa: E501  # fmt: skip
@@ -522,11 +538,11 @@ def summary(t: Table, games: Sequence[Game], r: Real, found: Sequence[Mapping[st
         "team_sd": {"real": float(np.sqrt((cov[0, 0] + cov[1, 1]) / 2)),
                     "simulated": float(np.sqrt(have["team_variance"]))},
         "home_away_correlation": {
-            "real": float(cov[0, 1] / np.sqrt(cov[0, 0] * cov[1, 1])),
-            "simulated": have["team_covariance"] / have["team_variance"],
+            "real": correlation(cov),
+            "simulated": correlation(np.mean([g["cov"] for g in runs], axis=0)),
         },
         "pairs": {
-            n: {"real": float(ratio(want, n)), "simulated": float(ratio(sides, n)),
+            n: {"real": linked(want, n), "simulated": linked(sides, n),
                 "real_ci95": covariance_interval(want_sides, n, week)}
             for n in ("minutes_first", "minutes_cross",
                       *(f"{s}_{c}" for s in STATS for c in ("first", "cross")))

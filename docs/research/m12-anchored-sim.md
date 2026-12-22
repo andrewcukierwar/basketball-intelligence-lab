@@ -12,7 +12,8 @@ Rules and changes: [protocol](m12-anchored-sim-protocol.md). Code: `src/bil/mode
 
 ## Checks, on 3,680 games from 2023-24 to 2025-26
 
-Constants were fitted on 2021-22 and 2022-23, then the test was run once at 1,000 draws a game.
+Constants were fitted on 2021-22 and 2022-23. The test ran at 1,000 draws a game. It ran twice: the second run follows the
+review fixes below, and no check changed its result.
 
 | Check | Needed | Got | |
 | --- | --- | --- | --- |
@@ -20,11 +21,11 @@ Constants were fitted on 2021-22 and 2022-23, then the test was run once at 1,00
 | Total against #791 | within 0.25 points; RMSE +0.05 at most | −0.09; 18.214 → 18.233 | pass |
 | Margin against v10 | same | −0.00; 13.706 → 13.694 | pass |
 | Home and away correlation | within 0.05 | real 0.276, simulated 0.335 | **fail** |
-| Top-five points covariance | same sign, within 1.5 | real −1.52, simulated −2.17 | pass |
+| Top-five points covariance | same sign, within 1.5 | real −1.53, simulated −2.04 | pass |
 | 80% ranges | hold 77–83% | total 81.3%, margin 80.4% | pass |
 | Player means | RMSE no more than 1% above #792 | worst +0.1% | pass |
-| Points + rebounds + assists | better than unrelated stats | −0.031 CRPS | pass |
-| Speed | a season at 1,000 draws a game in 5 minutes, one core | 29 seconds | pass |
+| Points + rebounds + assists | better than unrelated stats | −0.030 CRPS | pass |
+| Speed | a season at 1,000 draws a game in 5 minutes, one core | 32 seconds | pass |
 
 The real correlation fell after development, from 0.340 to 0.276, and the simulator kept the old value:
 
@@ -57,8 +58,8 @@ RMSE on players who played, 2023-24 to 2025-26:
 | Blocks | 0.731 | 0.732 |
 | Threes | 1.225 | 1.226 |
 | Personal fouls | 1.319 | 1.317 |
-| Points | 5.950 | 5.937 |
-| Rebounds | 2.500 | 2.503 |
+| Points | 5.950 | 5.936 |
+| Rebounds | 2.500 | 2.502 |
 | Steals | 0.914 | 0.914 |
 | Turnovers | 1.154 | 1.155 |
 
@@ -71,12 +72,12 @@ This is what single-stat lines cannot give. "Unrelated" shuffles the same draws,
 
 | Total | CRPS, unrelated | CRPS, joint | Change | 80% range, unrelated (should be) | 80% range, joint (should be) |
 | --- | ---: | ---: | --- | --- | --- |
-| Points + assists | 3.5273 | 3.5213 | −0.0061 [−0.0067, −0.0054] | 80.1% (84.3%) | 82.0% (84.3%) |
-| Points + rebounds | 3.8988 | 3.8829 | −0.0159 [−0.0171, −0.0147] | 76.9% (83.8%) | 81.0% (83.8%) |
-| Points + rebounds + assists | 4.2728 | 4.2414 | −0.0314 [−0.0335, −0.0294] | 74.2% (83.6%) | 79.7% (83.5%) |
-| Rebounds + assists | 1.8351 | 1.8300 | −0.0050 [−0.0055, −0.0045] | 81.5% (86.5%) | 84.2% (86.4%) |
-| Steals + blocks | 0.6063 | 0.6062 | −0.0001 [−0.0002, −0.0001] | 92.9% (94.0%) | 93.1% (93.9%) |
-| Points of a team's top two scorers | 6.3587 | 6.3426 | −0.0161 [−0.0208, −0.0111] | 82.5% (81.6%) | 80.5% (81.7%) |
+| Points + assists | 3.5256 | 3.5203 | −0.0054 [−0.0059, −0.0048] | 80.5% (84.3%) | 82.3% (84.4%) |
+| Points + rebounds | 3.8963 | 3.8818 | −0.0145 [−0.0158, −0.0133] | 77.2% (83.9%) | 81.2% (83.9%) |
+| Points + rebounds + assists | 4.2704 | 4.2406 | −0.0298 [−0.0318, −0.0279] | 74.5% (83.6%) | 80.0% (83.5%) |
+| Rebounds + assists | 1.8352 | 1.8303 | −0.0050 [−0.0055, −0.0045] | 81.6% (86.5%) | 84.3% (86.4%) |
+| Steals + blocks | 0.6062 | 0.6060 | −0.0002 [−0.0003, −0.0001] | 93.0% (94.0%) | 93.2% (93.9%) |
+| Points of a team's top two scorers | 6.3545 | 6.3419 | −0.0127 [−0.0184, −0.0067] | 82.2% (81.6%) | 80.2% (81.7%) |
 
 Joint draws help, but **combined ranges are still too narrow** by about 2–4 points.
 
@@ -84,23 +85,32 @@ Joint draws help, but **combined ranges are still too narrow** by about 2–4 po
 
 | Covariance of errors | Real | `anchored` | `no_shared` | `no_script` |
 | --- | --- | ---: | ---: | ---: |
-| Minutes, two of the top five | +9.14 [+8.17, +10.34] | +9.11 | +9.67 | +6.41 |
-| Minutes, top five and the rest | −6.89 [−8.19, −5.85] | −8.35 | −8.64 | −7.14 |
-| Points, two of the top five | −1.52 [−1.88, −1.16] | −2.17 | −2.11 | −2.44 |
-| Points, top five and the rest | −2.53 [−2.74, −2.34] | −2.50 | −2.55 | −2.38 |
-| Rebounds, two of the top five | +0.02 [−0.02, +0.07] | +0.10 | −0.03 | +0.05 |
+| Minutes, two of the top five | +9.14 [+8.16, +10.33] | +9.09 | +9.64 | +6.39 |
+| Minutes, top five and the rest | −6.32 [−7.34, −5.52] | −7.12 | −7.32 | −6.49 |
+| Points, two of the top five | −1.53 [−1.90, −1.16] | −2.04 | −1.98 | −2.32 |
+| Points, top five and the rest | −2.54 [−2.75, −2.34] | −2.48 | −2.52 | −2.38 |
+| Rebounds, two of the top five | +0.02 [−0.03, +0.07] | +0.10 | −0.03 | +0.05 |
 
 - Average minutes match today's projection T to 0.32 minutes a player.
 - On development, top-five players lost minutes as margins grew, from +1.3 within 5 points to −4.0 beyond 30. Real games
   went from +1.2 to −4.5.
 - Dropping the blowout script (`no_script`) makes regulars' minutes less linked than they are. It barely changes scores.
 - **`no_shared` matches the later-season correlation better** (0.270) because lead reversion alone links the scores. Its margin
-  and win scores are slightly worse (log loss 0.5827 against 0.5809).
+  and win scores are slightly worse (log loss 0.5831 against 0.5809).
+
+## Correction after review
+
+An independent review of the first run found three errors. All were fixed, then the fit and test were rerun:
+
+- Free throws could go to players who had not been fouled, so some player lines were impossible. A trip now belongs to
+  one player and an and-one to whoever made the basket, and every draw is checked for it.
+- "Covariances" were average products that ignored the average error. They are now centred.
+- Real and simulated correlations used slightly different formulas.
 
 ## Limits
 
 - Every season had been seen in earlier work.
-- Player errors have grown smaller since development, so simulated spreads are about 4% too large for points and 15%
+- Player errors have grown smaller since development, so simulated spreads are about 2% too large for points and 7%
   too large for fouls on later seasons.
 - There is no lineup by minute. Minutes always allow a legal rotation, but which five share the floor is not drawn, so
   an assist can go to a teammate who might not have been on court. The #567 lineup sampler was not used.
@@ -118,4 +128,4 @@ python -m bil.evaluation.m12_anchored fit --inputs <inputs.npz> --output <consta
 python -m bil.evaluation.m12_anchored score --inputs <inputs.npz> --constants <constants.json> --output <dir> --period stress
 ```
 
-Inputs SHA-256 `db4b62d0621278563b491d5bd7219706da70c66d13263c6338632d4c21209f1e`; constants `ee155eee52dde44d8c1a2c0b5623b4ac01bbea9a5bd3d3413afba9c16a2760af`.
+Inputs SHA-256 `db4b62d0621278563b491d5bd7219706da70c66d13263c6338632d4c21209f1e`; constants `9b4724bb565294aa3d0ace5b22d0e1e3ef54f397eb08c5083e9102e6f8128bcc`.

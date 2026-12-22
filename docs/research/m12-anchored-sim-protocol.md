@@ -14,7 +14,7 @@ scores and players agree in every draw.
 
 | Quantity | Issue | Full development |
 | --- | ---: | ---: |
-| Correlation of home and away points errors | +0.45 | +0.32 |
+| Correlation of home and away points errors | +0.45 | +0.32 (later corrected to +0.34) |
 | Mean covariance of points errors between two of a team's top five by projected minutes | +9.03 | −1.8 |
 
 The negative sign is expected: teammates share a limited number of shots.
@@ -87,3 +87,13 @@ Fitting on development showed that the first design could not match real games. 
 - Non-shooting fouls are limited to what the active players can commit. This matters only in extreme overtime draws.
 - `no_shared` has no shared pace, drag or whistle and is fitted separately to the same team variance.
 - Development scores were looked at while making these changes. Only stress is a test.
+
+## Changes after the first stress run
+
+An independent review led to these fixes. The fit and test were rerun; no check changed its result.
+
+- Free-throw trips belong to one player, and-ones to whoever made the basket.
+- Covariances subtract the average error, and both correlations use the same formula.
+- `no_shared` now has no shared whistle at all; it had a negligible one.
+- The +0.32 above left out points by players without projected minutes. With full team scores it is +0.34, which is what
+  the constants were fitted to.

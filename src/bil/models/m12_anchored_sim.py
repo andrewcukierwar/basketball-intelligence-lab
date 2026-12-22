@@ -97,6 +97,7 @@ class Draws:
     active: tuple[NDArray[np.bool_], NDArray[np.bool_]]
     minutes: tuple[FloatArray, FloatArray]
     players: tuple[IntArray, IntArray]
+    scoring: tuple[dict[str, IntArray], dict[str, IntArray]]  # draws x players per made basket type
 
 
 @dataclass
@@ -148,6 +149,8 @@ def _budget(side: Side, pace: float, k: Constants) -> _Budget:
         "and1": EXTRA * fta / made, "oreb": e["oreb"] / e["chances"],
         "assist": min(e["ast"] / made, 0.95),
     }  # fmt: skip
+    bonus = EXTRA * fta * ft * (w["fg2m"] + w["fg3m"]) / made
+    w["trip"] = np.maximum(w["ftm"] - bonus, 0.02 * w["ftm"])
     w["passer"] = _passers(chance * w["ast"], chance * (w["fg2m"] + w["fg3m"])) / chance
     return _Budget(chance, base, w, rates, e)
 
@@ -249,6 +252,22 @@ def _share(rng: np.random.Generator, n: IntArray, weight: FloatArray) -> IntArra
     return np.asarray(rng.multinomial(n, weight / np.maximum(total, 1e-300)), dtype=np.int64)
 
 
+def _among(rng: np.random.Generator, good: IntArray, bad: IntArray, drawn: IntArray) -> IntArray:
+    """How many of ``drawn`` items, taken without replacement, are good."""
+    return np.asarray(rng.hypergeometric(good, bad, drawn), dtype=np.int64)
+
+
+def _pick(rng: np.random.Generator, items: IntArray, count: IntArray) -> IntArray:
+    """Choose ``count`` of each draw's items without replacement; ``items`` is per player."""
+    out = np.zeros_like(items)
+    left, need = items.sum(1), count.copy()
+    for i in range(items.shape[1]):
+        out[:, i] = _among(rng, items[:, i], left - items[:, i], need)
+        left -= items[:, i]
+        need -= out[:, i]
+    return out
+
+
 def _rotation(rng: np.random.Generator, b: _Budget, side: Side, k: Constants, margin: FloatArray, overtimes: IntArray) -> tuple[NDArray[np.bool_], FloatArray]:  # noqa: E501  # fmt: skip
     """Who plays and for how long. Minutes fill the game exactly and nobody exceeds it."""
     size, n = margin.size, side.minutes.size
@@ -275,7 +294,7 @@ def _rotation(rng: np.random.Generator, b: _Budget, side: Side, k: Constants, ma
     return active, np.asarray(x)
 
 
-def _players(rng: np.random.Generator, b: _Budget, minutes: FloatArray, t: Mapping[str, IntArray], k: Constants) -> IntArray:  # noqa: E501  # fmt: skip
+def _players(rng: np.random.Generator, b: _Budget, minutes: FloatArray, t: Mapping[str, IntArray], k: Constants) -> tuple[IntArray, dict[str, IntArray]]:  # noqa: E501  # fmt: skip
     size, n = minutes.shape
     form = np.stack(
         [np.ones((size, n)) if v < 1e-6 else rng.gamma(1 / v, v, (size, n)) for v in k.form]
@@ -289,7 +308,14 @@ def _players(rng: np.random.Generator, b: _Budget, minutes: FloatArray, t: Mappi
         return _share(rng, count, weight + 1e-9 * (minutes > 0))
 
     fg2, fg3 = split(t["fg2m"], "fg2m", PTS), split(t["fg3m"], "fg3m", PTS, FG3M)
-    free = split(t["ftm_first"] + t["ftm_last"] + t["ftm_and"], "ftm", PTS)
+    # One player takes both shots of a trip, and an and-one goes to whoever made the basket.
+    both = _among(rng, t["ftm_first"], t["trips"] - t["ftm_first"], t["ftm_last"])
+    one = t["ftm_first"] + t["ftm_last"] - 2 * both
+    fouled = b.weights["trip"] * pace * form[PTS] + 1e-9 * (minutes > 0)
+    two_made, one_made = _share(rng, both, fouled), _share(rng, one, fouled)
+    ands = _pick(rng, fg2 + fg3, t["ands"])
+    bonus = _pick(rng, ands, t["ftm_and"])
+    free = 2 * two_made + one_made + bonus
     out = np.zeros((size, n, len(STATS)), dtype=np.int64)
     out[..., PTS], out[..., FG3M] = 2 * fg2 + 3 * fg3 + free, fg3
     out[..., REB] = split(t["oreb"], "oreb", REB) + split(t["dreb"], "dreb", REB)
@@ -306,7 +332,7 @@ def _players(rng: np.random.Generator, b: _Budget, minutes: FloatArray, t: Mappi
     for _ in range(MAX_ROUNDS):  # nobody has more than six; the rest go to teammates
         over = np.maximum(fouls - FOULS, 0)
         if not over.any():
-            return out
+            return out, {"fg2": fg2, "fg3": fg3, "two": two_made, "one": one_made, "ands": ands, "bonus": bonus}  # noqa: E501  # fmt: skip
         fouls -= over
         fouls += _share(rng, over.sum(1), np.where(fouls < FOULS, minutes, 0.0))
     raise AccountingError("too many fouls for the players available")
@@ -320,7 +346,7 @@ def verify(d: Draws) -> None:
     length = 48.0 + 5.0 * d.overtimes
     for s in (0, 1):
         t, other, p, m = d.team[s], d.team[1 - s], d.players[s], d.minutes[s]
-        fga = t["fg2a"] + t["fg3a"]
+        fga, f = t["fg2a"] + t["fg3a"], d.scoring[s]
         fgm = t["fg2m"] + t["fg3m"]
         misses = fga - fgm + (t["trips"] - t["ftm_last"]) + (t["ands"] - t["ftm_and"])
         checks = {
@@ -337,6 +363,11 @@ def verify(d: Draws) -> None:
             "longest": m.max(1) <= length + 1e-9,
             "six fouls": p[..., PF].max(1) <= FOULS,
             "bench": ~((p.sum(2) > 0) & ~d.active[s]).any(1) & ~((m > 0) & ~d.active[s]).any(1),
+            "player scoring": (p[..., PTS] == 2 * f["fg2"] + 3 * f["fg3"] + 2 * f["two"] + f["one"] + f["bonus"]).all(1),  # noqa: E501
+            "and-ones": ((f["ands"] <= f["fg2"] + f["fg3"]) & (f["bonus"] <= f["ands"])).all(1)
+            & (f["ands"].sum(1) == t["ands"]) & (f["bonus"].sum(1) == t["ftm_and"]),
+            "trips": (f["two"].sum(1) + f["one"].sum(1) <= t["trips"])
+            & (2 * f["two"].sum(1) + f["one"].sum(1) == t["ftm_first"] + t["ftm_last"]),
             "player points": p[..., PTS].sum(1) == d.points[:, s],
             "player rebounds": p[..., REB].sum(1) == t["oreb"] + t["dreb"],
             **{f"player {n}": p[..., i].sum(1) == t[n]
@@ -403,7 +434,7 @@ def simulate(home: Side, away: Side, pace: float, k: Constants, draws: int, seed
     lines = [_players(rng, b, turn[1], t, k) for b, turn, t in zip(budgets, turns, teams, strict=True)]  # noqa: E501  # fmt: skip
     out = Draws(
         points, overtimes, total, teams, (turns[0][0], turns[1][0]), (turns[0][1], turns[1][1]),
-        (lines[0], lines[1]),
+        (lines[0][0], lines[1][0]), (lines[0][1], lines[1][1]),
     )  # fmt: skip
     verify(out)
     return out

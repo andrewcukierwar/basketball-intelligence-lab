@@ -41,7 +41,7 @@ def test_same_seed_gives_the_same_draws_and_another_does_not() -> None:
 
 def test_verify_catches_each_broken_total(game: sim.Draws) -> None:
     sim.verify(game)
-    for stat, message in ((PTS, "points"), (REB, "rebounds"), (PF, "fouls|pf"), (FG3M, "fg3m")):
+    for stat, message in ((PTS, "scoring"), (REB, "rebounds"), (PF, "fouls|pf"), (FG3M, "fg3m")):
         lines = game.players[0].copy()
         who = int(np.argmax(game.active[0][0]))
         lines[0, who, stat] += 1
@@ -108,12 +108,27 @@ def test_a_side_with_a_bad_input_is_refused() -> None:
 def test_real_and_simulated_games_use_the_same_moments() -> None:
     err = np.array([[1.0, 2.0, -1.0]])
     on = np.array([[True, True, True]])
-    assert ev.pair_sums(err, on) == (pytest.approx(2 * (2 - 1 - 2)), 6.0)
+    assert ev.pair_sums(err, on)[:2] == pytest.approx([2 * (2 - 1 - 2), 6.0])
     first = np.array([[True, False, False]])
-    assert ev.pair_sums(err, first, ~first) == (pytest.approx(1.0), 2.0)
+    assert ev.pair_sums(err, first, ~first)[:2] == pytest.approx([1.0, 2.0])
+    draws = np.random.default_rng(0).multivariate_normal([5, 3], [[2, 0.7], [0.7, 1]], 200000)
+    both = np.ones((200000, 2), dtype=bool)
+    assert ev.covariance(ev.pair_sums(draws, both)) == pytest.approx(0.7 - 1.0, abs=0.03)
+    left, right = np.array([[True, False]]), np.array([[False, True]])
+    assert ev.covariance(ev.pair_sums(draws, both & left, both & right)) == pytest.approx(
+        0.7, abs=0.02
+    )
     assert ev.crps(np.array([0.0, 2.0]), 1.0) == pytest.approx(0.5)
 
 
 def test_constants_survive_a_round_trip() -> None:
     again = Constants.load(SCRIPT.record())
     assert again.record() == SCRIPT.record()
+
+
+def test_free_throws_belong_to_the_player_fouled(game: sim.Draws) -> None:
+    for team, f, lines in zip(game.team, game.scoring, game.players, strict=True):
+        assert (f["ands"] <= f["fg2"] + f["fg3"]).all()
+        odd = (lines[..., PTS] - 3 * lines[..., FG3M]) % 2 == 1
+        split_trips = team["ftm_first"] + team["ftm_last"] - 2 * f["two"].sum(1)
+        assert (odd.sum(1) <= split_trips + team["ftm_and"]).all()
