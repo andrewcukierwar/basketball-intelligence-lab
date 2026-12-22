@@ -31,7 +31,7 @@ ADR-0084 allows the stored odds for evaluation only. Training on them needs a ne
 | B. All five stored sources | A plus SBR, Flashscore, Yahoo/BetMGM and ESPN copies | fills a few missing games | SBR's terms bar reuse without consent; no quote times |
 | C. A paid source | licensed history | could give clearer rights | $99–$349 by the #671 survey; terms need checking |
 | D. Live capture only | #489 lines from now on | received times are witnessed | no history to learn from by December 31 |
-| E. Stop | nothing | no rights risk | #785–#789 close untested |
+| E. Stop | nothing | no rights risk | #785–#788 close untested |
 
 **Why A.** Counts of regular-season games with a closing spread and a quote time (**Documented**, from the #671
 build; no line value was read):
@@ -115,7 +115,7 @@ A game with no usable line stays missing. It is counted and never filled from an
 - the join checks every line again and refuses refitted forecasts, unfinished games and a price filed under another game;
 - times are compared in UTC, so the repeated hour when clocks change cannot let a late line in;
 - finished games with no line, and lines with no Pure forecast, are counted;
-- market-informed output cannot be loaded as Pure, even resealed under a model's name, and cache keys move with every input;
+- market-informed output cannot be loaded as Pure, even resealed under a real model's name (only files named `synthetic`, for tests, skip the hash list), and cache keys move with every input;
 - no other module reaches the package, and the package imports only the standard library.
 
 **Not covered:** no importer exists for the real file, and game times would come from the canonical schedule, whose own
@@ -123,8 +123,8 @@ start times were not audited here. Both would be reviewed in #785 before any sco
 
 ## What follows
 
-- **A, B or C:** record the approval in ADR-0093, add the source to `APPROVED_SOURCES` and the v10 file's hash to
-  `REGISTERED_PURE`, then unblock #785, #786, #787
-  and #788 in that order.
+- **A:** merge the approval PR and unblock #785. Its own reviewed PR adds the source to `APPROVED_SOURCES` and the v10 file's hash to `REGISTERED_PURE`
+  before any real line is read. #786, #787 and #788 follow in that order.
+- **B or C:** this PR is revised for the chosen source first.
 - **D:** hold #785–#788 until enough games are captured.
 - **E:** close #785–#788 as not pursued. #789 is a proposal and needs its own decision either way.

@@ -178,6 +178,16 @@ def _line_problem(
     return None
 
 
+def _check_refresh(games: Mapping[str, Game], target_day: date, refresh_at: datetime) -> None:
+    refresh = _utc(refresh_at)
+    if refresh is None or refresh.astimezone(ET).date() != target_day:
+        raise ContractError("the refresh must be an unambiguous time on the target day")
+    for game in games.values():
+        tip = _utc(game.tip_at)
+        if game.game_date == target_day and (tip is None or tip <= refresh):
+            raise ContractError("the refresh must come before the target day's first tip")
+
+
 def eligible_lines(
     lines: Iterable[Line],
     games: Mapping[str, Game],
@@ -197,13 +207,7 @@ def eligible_lines(
     """
     if tier not in TIERS:
         raise ContractError(f"unknown tier: {tier}")
-    refresh = _utc(refresh_at)
-    if refresh is None or refresh.astimezone(ET).date() != target_day:
-        raise ContractError("the refresh must be an unambiguous time on the target day")
-    for game in games.values():
-        tip = _utc(game.tip_at)
-        if game.game_date == target_day and (tip is None or tip <= refresh):
-            raise ContractError("the refresh must come before the target day's first tip")
+    _check_refresh(games, target_day, refresh_at)
     rejected: Counter[str] = Counter()
     kept: dict[str, list[Line]] = {}
     for line in lines:
@@ -271,6 +275,7 @@ def matured_rows(
     Uses each game's own pregame Pure forecast, never a refit, and checks every line again.
     Games without a Pure forecast or an eligible line are left out rather than filled in.
     """
+    _check_refresh(games, eligible.target_day, eligible.refresh_at)
     out = []
     for game_id, line in eligible.lines.items():
         game, row = games.get(game_id), pure.rows.get(game_id)

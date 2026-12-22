@@ -121,6 +121,14 @@ def test_an_opening_line_neither_replaces_nor_conflicts_with_the_close(tmp_path:
         c.matured_rows(_pure(tmp_path, _pure_row(OLD)), forged, GAMES)
 
 
+def test_the_join_checks_the_refresh_again(tmp_path: Path) -> None:
+    late = replace(OLD, final_at=REFRESH + timedelta(hours=1))
+    games = {"old": late, "today": TODAY}
+    forged = replace(_run(_line(OLD)), refresh_at=TODAY.tip_at + timedelta(hours=1))
+    with pytest.raises(c.ContractError, match="first tip"):
+        c.matured_rows(_pure(tmp_path, _pure_row(OLD)), forged, games)
+
+
 def test_conflicting_revisions_reject_the_game_and_copies_collapse() -> None:
     other = _line(OLD, -3.5, raw_sha256="b" * 64)
     assert _run(_line(OLD), other).lines == {}
