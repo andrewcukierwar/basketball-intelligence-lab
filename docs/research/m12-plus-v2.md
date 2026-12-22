@@ -345,3 +345,37 @@ development and stress.
 - **Uncertainty:** approximate mean standard deviation, 2.11 points per 100, from penalties and exposure
   alone. It ignores overlap between players.
 - **Runtime:** 1,242 seconds. The scored commit is `ccfab00d`.
+
+## PIPM+ (#819)
+
+**Decision: advance `recency`.** It had the best development score and beat its replica on
+development and stress.
+
+| Arm | Development | Stress | Stress log loss |
+| --- | ---: | ---: | ---: |
+| PIPM replica | 13.5583 | 14.0129 | 0.5938 |
+| v1 wrapper (superseded) | 13.4680 | 13.9457 | 0.5912 |
+| `native_replica` (not selectable) | 13.4688 | 13.9035 | 0.5882 |
+| `data_refresh` | 13.1956 | 13.8126 | 0.5851 |
+| `refit` | 13.2080 | not scored |  |
+| **`recency`** | **13.1632** | **13.8166** | **0.5850** |
+| `full` | 13.1772 | not scored |  |
+| Ten, common head | | 13.7756 | 0.5839 |
+| xRAPM v10 | | 13.7058 | 0.5808 |
+
+- **Against the replica:** −0.395 [−0.706, −0.191] on development and
+  −0.196 [−0.277, −0.119] on stress.
+- **On stress, against the others:** v1 wrapper −0.129 [−0.205, −0.057];
+  Ten +0.041 [−0.025, +0.109]; v10 +0.111 [+0.051, +0.170].
+- **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0233 [−0.0302, −0.0169].
+  Clearly better groups: new lineups, rookies, young players, older players, players who changed team. Clearly worse: none.
+- **What helped:** the new-player line and a padded team target gave most of the gain. Pooling seasons
+  gave the best development score, but on stress `data_refresh` without it did as well (13.8126).
+  Learned weights did not help.
+- **Tuning:** on/off numbers pooled with a half-life of one season, and twice the published minutes for
+  regressing low-minute players.
+- **Resemblance to xRAPM:** the game signal correlates 0.943 with v10's, against
+  0.816 for the replica. Errors correlate 0.9889 with v10's and 0.9895 with Ten's.
+- **Stability:** year-to-year rating correlation 0.874, against 0.762 for the replica.
+- **Uncertainty:** none. PIPM is a formula and gives no posterior.
+- **Runtime:** 170 seconds. The scored commit is `ccfab00d`.
