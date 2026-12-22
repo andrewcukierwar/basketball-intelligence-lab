@@ -14,10 +14,11 @@ The variants change the response, the possession window, the shrinkage and the t
 from __future__ import annotations
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
 from hashlib import sha256
+from multiprocessing import get_context
 from typing import Any
 
 import lightgbm as lgb
@@ -56,7 +57,7 @@ FOLDS, BAGS = 5, 3
 BOOSTER = {
     "objective": "regression", "learning_rate": 0.04, "num_leaves": 12, "min_data_in_leaf": 60,
     "lambda_l2": 20.0, "feature_fraction": 0.7, "bagging_fraction": 0.8, "bagging_freq": 1,
-    "verbosity": -1, "num_threads": 2, "deterministic": True, "force_row_wise": True,
+    "verbosity": -1, "num_threads": 1, "deterministic": True, "force_row_wise": True,
 }  # fmt: skip
 TREES = 250
 WORKERS = 3
@@ -203,6 +204,24 @@ def folds(ids: IntArray) -> IntArray:
     )  # fmt: skip
 
 
+def _boost(
+    x: FloatArray, y: FloatArray, w: FloatArray, who: IntArray, fold: IntArray
+) -> list[list[str]]:
+    """Bag by fold, an offence and a defence model that never saw the fold's players."""
+    w = w / w.mean()
+    models = []
+    for bag in range(BAGS):
+        for held in range(FOLDS):
+            at = fold[bag, who] != held
+            pair = []
+            for side in (0, 1):
+                data = lgb.Dataset(x[at], y[at, side], weight=w[at], free_raw_data=True)
+                model = lgb.train({**BOOSTER, "seed": bag}, data, TREES)
+                pair.append(model.model_to_string())
+            models.append(pair)
+    return models
+
+
 class BoxPrior:
     """Boosted career RAPM, applied to each player by models that never saw the player."""
 
@@ -237,19 +256,14 @@ class BoxPrior:
             who.append(np.flatnonzero(keep))
         return np.concatenate(x), np.concatenate(y), np.concatenate(w), np.concatenate(who)
 
-    def fit(self, season: int) -> None:
-        x, y, w, who = self._rows(season)
-        w = w / w.mean()
-        models = []
-        for bag in range(BAGS):
-            for fold in range(FOLDS):
-                at = self.fold[bag, who] != fold
-                pair = []
-                for side in (0, 1):
-                    data = lgb.Dataset(x[at], y[at, side], weight=w[at], free_raw_data=True)
-                    pair.append(lgb.train({**BOOSTER, "seed": bag}, data, TREES))
-                models.append(pair)
-        self.models[season] = models
+    def fit(self, seasons: Sequence[int]) -> None:
+        """One process per season: LightGBM crashes when Python threads train together."""
+        with ProcessPoolExecutor(WORKERS, get_context("spawn")) as pool:
+            jobs = {s: pool.submit(_boost, *self._rows(s), self.fold) for s in seasons}
+            for season, job in jobs.items():
+                self.models[season] = [
+                    [lgb.Booster(model_str=text) for text in pair] for pair in job.result()
+                ]
 
     def predict(self, season: int, x: Any, people: IntArray) -> FloatArray:
         """Mean over bags of the fold model that held the player out."""
@@ -260,7 +274,7 @@ class BoxPrior:
                 if at.any():
                     for side in (0, 1):
                         model = self.models[season][bag * FOLDS + fold][side]
-                        out[at, side] += model.predict(x[at]) / BAGS
+                        out[at, side] += model.predict(x[at], num_threads=1) / BAGS
         return out
 
 
@@ -410,8 +424,7 @@ class Pipeline:
         """Origin -> prior from this season to date plus last season; season -> cold value."""
         model, players = BoxPrior(self, rich), self.players
         box, size = players.box, players.ids.size
-        with ThreadPoolExecutor(WORKERS) as pool:
-            list(pool.map(model.fit, sorted({s for s, _ in days})))
+        model.fit(sorted({s for s, _ in days}))
         track = [
             DecayedTotals(r.player, r.day, r.values, np.full(r.values.shape[1], 365.0), size)
             for r in (players.track, players.matchup)
