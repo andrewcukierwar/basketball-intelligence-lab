@@ -1,10 +1,12 @@
 """Build and score BIL xRAPM-Pure: v10 without Core6 or outside SDV ratings (#859).
 
 Protocol: docs/research/m12-xrapm-pure-protocol.md. ``dev`` cuts every input after 2022-23 before
-anything is fitted and seals the choice. ``stress`` needs that sealed choice, must reproduce its
-forecasts exactly, and reports 2023-24 to 2025-26 once. ``close`` is a separate diagnostic.
+anything is fitted and seals the choice. ``stress`` needs the committed DEV record and the same
+source tree, works the choice out again, must reproduce the DEV forecasts, and reports 2023-24 to
+2025-26 once. ``close`` is a separate diagnostic.
 
-The candidate never reads Core6 or SDV ratings. Those enter only through the frozen v10 control.
+The data folder given here must not contain Core6 or SDV ratings. They enter only through the
+frozen v10 control's own cached signals.
 """
 
 from __future__ import annotations
@@ -13,8 +15,9 @@ import argparse
 import json
 import math
 import pickle
+import subprocess
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +37,7 @@ from bil.models import bil_xrapm_pure as model
 from bil.models import m12_direct_margin_v2 as v2
 from bil.models import sub13_v10 as v10
 from bil.models.sub13_consensus import consensus_netdiff
-from bil.models.sub13_v4 import V4_SLOPE_HL_DAYS
+from bil.models.sub13_v4 import V4_SLOPE_HL_DAYS, _cho_solve_691
 from bil.models.sub13_v6 import V6_AVAIL_FIRST_SEASON
 from bil.models.sub13_v9 import load_causal_player_bio
 from bil.models.team_outcomes import BoxIndex
@@ -45,6 +48,46 @@ KALMAN_WEIGHT = 1 / 3  # the share SDV had beside xRAPM in v10
 SUPPORT = tuple(range(2018, DEV[-1] + 1))  # five seasons, used with DEV to choose
 CANDIDATES = ("xrapm4", "xrapm4_kalman")
 MARGIN = 0.005  # what the filter must gain on SUPPORT, and may lose on DEV
+TOLERANCE = 1e-9  # points or probability, for every reproduction check
+ROOT = Path(__file__).resolve().parents[3]
+DEV_RECORD = "docs/research/m12-xrapm-pure-dev.json"
+# Core6 rating stores and SDV's ratings. The candidate runs only where none of these exist.
+OUTSIDE = (
+    "raw/sdv-current-impact-756",
+    "raw/epm-wayback",
+    "processed/darko",
+    "processed/epm_v2",
+    "processed/expected_impact",
+    "processed/m11",
+    "processed/openrapm",
+    "processed/pulse-current-v1",
+)
+
+
+def source_tree() -> str:
+    """Git's id for all committed code. Refuses to run on uncommitted changes."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    if git("status", "--porcelain", "--", "src"):
+        raise ValueError("commit src before a scored run")
+    return git("rev-parse", "HEAD:src")
+
+
+def committed(relative: str) -> bytes:
+    """A file as last committed."""
+    return subprocess.run(
+        ["git", "-C", str(ROOT), "show", f"HEAD:{relative}"], check=True, capture_output=True
+    ).stdout
+
+
+def refuse_outside_ratings(data: Path) -> None:
+    found = [name for name in OUTSIDE if (data / name).exists()]
+    if found:
+        raise ValueError(f"the candidate's data folder holds outside ratings: {found}")
 
 
 @dataclass(frozen=True)
@@ -69,6 +112,32 @@ def truncate(shared: fr.Shared, last: int) -> fr.Shared:
                 k: v for k, v in value.items() if (k[0] if isinstance(k, tuple) else k) in ids
             }
     return fr.Shared(**out)
+
+
+def truncate_control(
+    suite: pure.Suite, core: Mapping[str, np.ndarray], shared: fr.Shared
+) -> tuple[pure.Suite, dict[str, np.ndarray]]:
+    """v10's cached signals for the games in ``shared`` only. Arrays follow ``shared.avail``."""
+    n = len(shared.avail)
+    ids = {g.game_id for g in shared.pool}
+
+    def cut(values: Mapping[int, float]) -> dict[int, float]:
+        return {k: v for k, v in values.items() if k in ids}
+
+    small = replace(
+        suite,
+        slots={k: v[:n] for k, v in suite.slots.items()},
+        warm_net=cut(suite.warm_net),
+        warm_od=cut(suite.warm_od),
+        od_prod=cut(suite.od_prod),
+        weeks=[],
+        ci_slots=suite.ci_slots[:n],
+        ci_warm_net=cut(suite.ci_warm_net),
+        ci_warm_od=cut(suite.ci_warm_od),
+        ci_days=[],
+        ci_by_date={},
+    )
+    return small, {k: v[:n] for k, v in core.items()}
 
 
 def capture(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> st.Inputs:
@@ -182,9 +251,11 @@ def forecast(
 
 
 def candidates(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> Built:
+    refuse_outside_ratings(data)
     d = capture(shared, data, ratings, panel)
     seasons = sorted({w.season for w in d.weeks})
-    xrapm, arms = xrapm_games(d, {y: st._season(d, st.Settings(), y) for y in seasons})
+    solved = {y: st._season(d, st.Settings(), y, _cho_solve_691) for y in seasons}
+    xrapm, arms = xrapm_games(d, solved)
     cutoffs = [(w.season, w.cutoff) for w in d.weeks]
     snapshots = model.build_ratings(data, panel, cutoffs, seasons[-1])
     kalman = kalman_games(d, snapshots)
@@ -205,20 +276,25 @@ def candidates(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> Bui
 
 
 def control(
-    shared: fr.Shared, suite: Path, core: Path, sealed: Mapping[int, Sequence[float]], last: int
+    shared: fr.Shared, suite: Path, core: Path, sealed: Mapping[int, Sequence[float]]
 ) -> tuple[dict[int, Forecast], float]:
-    """Frozen v10 from its own cached signals, and its largest gap to the sealed forecasts."""
+    """Frozen v10 from its own cached signals. It must match its sealed forecasts."""
     ratings = pure.load_suite(suite)
     with core.open("rb") as stream:
         signals = pickle.load(stream)  # noqa: S301 - private cache written by #831
+    ratings, signals = truncate_control(ratings, signals, shared)
     made = pure.v10_head(shared, ratings, st.signal(shared, ratings, signals))
-    gaps = [
-        max(abs(made[g.game_id].margin - m), abs(made[g.game_id].probability - p))
-        for g in shared.avail
-        if g.season <= last
-        for m, p in (sealed[g.game_id],)
-    ]
-    return made, max(gaps)
+    return made, largest_gap(made, {g.game_id: sealed[g.game_id] for g in shared.avail}, "v10")
+
+
+def largest_gap(
+    made: Mapping[int, Forecast], sealed: Mapping[int, Sequence[float]], name: str
+) -> float:
+    ours = np.array([[made[k].margin, made[k].probability] for k in sealed])
+    gap = float(np.abs(ours - np.array(list(sealed.values()))).max())  # NaN carries through
+    if not gap <= TOLERANCE:
+        raise ValueError(f"{name} misses its sealed forecasts by {gap}")
+    return gap
 
 
 def support(shared: fr.Shared, forecasts: Mapping[str, Mapping[int, Forecast]]) -> dict[str, Any]:
@@ -242,23 +318,23 @@ def select(dev: Mapping[str, Any], five: Mapping[str, Any]) -> str:
         return float(card["arms"][arm]["margin_rmse"])
 
     simple, full = CANDIDATES
-    gained = rmse(five, simple) - rmse(five, full)
-    lost = rmse(dev, full) - rmse(dev, simple)
-    return full if gained >= MARGIN and lost <= MARGIN else simple
+    better = rmse(five, full) <= rmse(five, simple) - MARGIN
+    safe = rmse(dev, full) <= rmse(dev, simple) + MARGIN
+    return full if better and safe else simple
 
 
 def verdict(stress: Mapping[str, Any], name: str) -> dict[str, Any]:
     """Rules fixed before Stress. None of them can replace v10."""
     arms, paired = stress["combined"]["arms"], stress["combined"]["paired"][f"{name}_minus_v10"]
-    loss = arms[name]["win_log_loss"] - arms["v10"]["win_log_loss"]
+    loss_held = arms[name]["win_log_loss"] <= arms["v10"]["win_log_loss"] + 0.001
     return {
         "delta_rmse": paired["delta_rmse"],
         "ci95": paired["ci95"],
-        "delta_log_loss": loss,
-        "beats_v10": paired["ci95"][1] < 0 and loss <= 0.001,
+        "delta_log_loss": arms[name]["win_log_loss"] - arms["v10"]["win_log_loss"],
+        "beats_v10": paired["ci95"][1] < 0 and loss_held,
         "enroll_beside_v10": paired["delta_rmse"] <= 0.03
         and paired["ci95"][1] <= 0.06
-        and loss <= 0.001,
+        and loss_held,
     }
 
 
@@ -270,17 +346,28 @@ def _sealed_v10(path: Path) -> dict[int, Sequence[float]]:
     return {int(k): v for k, v in json.loads(path.read_text())["v10"].items()}
 
 
+def dev_cards(
+    shared: fr.Shared, forecasts: Mapping[str, Mapping[int, Forecast]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    others = [k for k in forecasts if k != "v10"]
+    dev = fr.scorecard(
+        [g for g in shared.avail if g.season in DEV],
+        forecasts,
+        [*((k, "v10") for k in others), ("xrapm4_kalman", "xrapm4")],
+    )
+    return dev, support(shared, forecasts)
+
+
 def _seal(output: Path, built: Built, forecasts: Mapping[str, Mapping[int, Forecast]],
-          record: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+          tree: str, record: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
     output.mkdir(parents=True)
     write(output / "predictions.json", {k: _rows(f) for k, f in forecasts.items()})
     late = [c - e for c, e in built.evidence.items()]
-    sources = (Path(model.__file__), Path(__file__))
     record = {
         "issue": 859,
         "tier": "retrospective_exposed",
         "prospective_claim": False,
-        "code_sha256": {p.name: digest(p) for p in sources},
+        "source_tree": tree,
         "smallest_days_from_evidence_to_cutoff": min(late),
         **record,
         "predictions_sha256": digest(output / "predictions.json"),
@@ -292,64 +379,60 @@ def _seal(output: Path, built: Built, forecasts: Mapping[str, Mapping[int, Forec
 def run_dev(paths: argparse.Namespace) -> dict[str, Any]:
     if paths.output.exists():
         raise FileExistsError(paths.output)
+    tree = source_tree()
     shared = truncate(fr.load_shared(*[paths.cache] * 4), DEV[-1])
     built = candidates(shared, paths.data, paths.ratings, paths.panel)
-    # v10's consensus needs every 2021-25 game in its cached arms, so it runs on the full history.
-    # Its weekly fits only look back, and the gap to its sealed DEV forecasts is checked.
-    whole = fr.load_shared(*[paths.cache] * 4)
-    made, gap = control(whole, paths.suite, paths.core, _sealed_v10(paths.v10), DEV[-1])
-    ids = {g.game_id for g in shared.pool}
-    forecasts = {"v10": {k: f for k, f in made.items() if k in ids}, **built.forecasts}
-    dev = fr.scorecard(
-        [g for g in shared.avail if g.season in DEV],
-        forecasts,
-        [(k, "v10") for k in built.forecasts] + [("xrapm4_kalman", "xrapm4")],
-    )
-    five = support(shared, forecasts)
-    return _seal(
-        paths.output,
-        built,
-        forecasts,
-        {
-            "stage": "dev",
-            "last_season_loaded": DEV[-1],
-            "v10_largest_gap_to_sealed": gap,
-            "selected": select(dev["dev"], five),
-            "dev": dev,
-            "five_seasons": five,
-        },
-    )
+    made, gap = control(shared, paths.suite, paths.core, _sealed_v10(paths.v10))
+    forecasts = {"v10": made, **built.forecasts}
+    dev, five = dev_cards(shared, forecasts)
+    record = {
+        "stage": "dev",
+        "last_season_loaded": max(g.season for g in shared.pool),
+        "v10_largest_gap_to_sealed": gap,
+        "selected": select(dev["dev"], five),
+        "dev": dev,
+        "five_seasons": five,
+    }
+    return _seal(paths.output, built, forecasts, tree, record)
+
+
+def check_dev(folder: Path, tree: str, shared: fr.Shared) -> tuple[str, dict[str, Any]]:
+    """The choice, worked out again from sealed forecasts and compared with the committed record."""
+    raw = (folder / "results.json").read_bytes()
+    if raw != committed(DEV_RECORD):
+        raise ValueError("the DEV record is not the committed one")
+    record = json.loads(raw)
+    if digest(folder / "predictions.json") != record["predictions_sha256"]:
+        raise ValueError("sealed DEV predictions changed")
+    if record["source_tree"] != tree:
+        raise ValueError("the code changed after DEV was sealed")
+    sealed = json.loads((folder / "predictions.json").read_text())
+    forecasts = {arm: {int(k): Forecast(*v) for k, v in f.items()} for arm, f in sealed.items()}
+    dev, five = dev_cards(truncate(shared, DEV[-1]), forecasts)
+    if select(dev["dev"], five) != record["selected"]:
+        raise ValueError("the recorded choice does not follow from the sealed forecasts")
+    return record["selected"], sealed
 
 
 def run_stress(paths: argparse.Namespace) -> dict[str, Any]:
     if paths.output.exists():
         raise FileExistsError(paths.output)
-    chosen = json.loads((paths.dev / "results.json").read_text())
-    if digest(paths.dev / "predictions.json") != chosen["predictions_sha256"]:
-        raise ValueError("sealed DEV predictions changed")
-    for source in (Path(model.__file__), Path(__file__)):
-        if digest(source) != chosen["code_sha256"][source.name]:
-            raise ValueError(f"{source.name} changed after DEV was sealed")
-    name = chosen["selected"]
+    tree = source_tree()
     shared = fr.load_shared(*[paths.cache] * 4)
+    name, before = check_dev(paths.dev, tree, shared)
     built = candidates(shared, paths.data, paths.ratings, paths.panel)
-    before = json.loads((paths.dev / "predictions.json").read_text())
     drift = max(
-        max(abs(built.forecasts[arm][int(k)].margin - m),
-            abs(built.forecasts[arm][int(k)].probability - p))
-        for arm in built.forecasts
-        for k, (m, p) in before[arm].items()
-    )  # fmt: skip
-    if drift > 1e-9:
-        raise ValueError(f"adding later seasons moved earlier forecasts by {drift}")
-    made, gap = control(shared, paths.suite, paths.core, _sealed_v10(paths.v10), STRESS[-1])
+        largest_gap(f, {int(k): v for k, v in before[arm].items()}, arm)
+        for arm, f in built.forecasts.items()
+    )
+    made, gap = control(shared, paths.suite, paths.core, _sealed_v10(paths.v10))
     rows = json.loads(paths.sealed.read_text())["rows"]
+    gap = max(
+        gap, largest_gap(made, {r["game_id"]: r["forecasts"]["candidate"] for r in rows}, "v10")
+    )
     controls = {
         c: {r["game_id"]: Forecast(*r["forecasts"][c]) for r in rows} for c in compare.CONTROLS
     }
-    gap = max(gap, *(abs(made[r["game_id"]].margin - r["forecasts"]["candidate"][0]) for r in rows))
-    if gap > 1e-9:
-        raise ValueError("v10 does not reproduce its sealed forecasts")
     scored = {"v10": made, **{k: built.forecasts[k] for k in CANDIDATES}}
     stress = fr.scorecard(
         [g for g in shared.avail if g.season in STRESS],
@@ -360,21 +443,17 @@ def run_stress(paths: argparse.Namespace) -> dict[str, Any]:
             *((k, c) for k in scored for c in compare.CONTROLS),
         ],
     )
-    return _seal(
-        paths.output,
-        built,
-        scored,
-        {
-            "stage": "stress",
-            "dev_results_sha256": digest(paths.dev / "results.json"),
-            "largest_change_to_dev_forecasts": drift,
-            "v10_largest_gap_to_sealed": gap,
-            "selected": name,
-            "verdict": verdict(stress, name),
-            "gates": {k: compare.gates(stress, k) for k in scored},
-            "stress": stress,
-        },
-    )
+    record = {
+        "stage": "stress",
+        "dev_results_sha256": digest(paths.dev / "results.json"),
+        "largest_change_to_dev_forecasts": drift,
+        "v10_largest_gap_to_sealed": gap,
+        "selected": name,
+        "verdict": verdict(stress, name),
+        "gates": {k: compare.gates(stress, k) for k in scored},
+        "stress": stress,
+    }
+    return _seal(paths.output, built, scored, tree, record)
 
 
 def run_close(paths: argparse.Namespace) -> dict[str, Any]:

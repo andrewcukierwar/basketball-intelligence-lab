@@ -369,10 +369,11 @@ def season_blocks(season: int, z: Mapping[str, Any], players: IntArray) -> list[
             x = sparse.hstack([fixed[rows], offense[:, present], defense[:, present]]).tocsr()
             chosen = np.zeros(size, dtype=bool)
             chosen[rows] = True
-            mine = chosen[segment]
-            who = z["seg_offense"][mine]
-            whose = np.repeat(teams[0][segment[mine]], who.shape[1])
-            pairs = zip(who.ravel().tolist(), whose.tolist(), strict=True)
+            mine = np.flatnonzero(chosen[segment])
+            # Both sides, in game order, so a player seen only on defense still counts as moved.
+            who = np.hstack([z["seg_offense"][mine], z["seg_defense"][mine]])
+            whose = np.repeat(np.column_stack([t[segment[mine]] for t in teams]), 5, axis=1)
+            pairs = zip(who.ravel().tolist(), whose.ravel().tolist(), strict=True)
             last = {p: t for p, t in pairs if p > 0}
             at = np.searchsorted(players, np.array(list(last), dtype=np.int64))
             out.append(

@@ -168,6 +168,74 @@ def test_blocks_count_every_possession_and_split_playoffs() -> None:
     assert set(blocks[0].team_of.values()) <= {0, 1}
 
 
+def test_a_player_seen_only_on_defense_still_changes_team() -> None:
+    z = panel(2005, [MONDAY], 1)
+    mover = 999
+    first = int(np.flatnonzero(z["offense_team"] == m.FIRST_TEAM_ID)[0])
+    z["seg_defense"][first, 0] = mover  # defending for the second team, never on offense
+    index = np.append(PLAYERS, mover)
+    (block,) = m.season_blocks(2005, z, index)
+    assert block.team_of[N] == 1
+    assert set(block.team_of) == set(block.players.tolist())
+
+
+def test_a_trade_widens_that_players_uncertainty_before_the_update() -> None:
+    blocks = m.season_blocks(2005, panel(2005, [MONDAY, MONDAY + 7], 1), PLAYERS)
+    flat = {MONDAY + 7 * i: (np.zeros(N), np.zeros(N)) for i in range(3)}
+    want = [(2005, MONDAY + 14)]
+    moved = [blocks[0], replace(blocks[1], team_of={**blocks[1].team_of, 0: 5})]
+    s = replace(m.SETTINGS, trade_offense=5.0)
+    a = m.filter_ratings(blocks, flat, PLAYERS, want, s)[MONDAY + 14]
+    b = m.filter_ratings(moved, flat, PLAYERS, want, s)[MONDAY + 14]
+    change = np.abs(a.offense - b.offense)
+    assert change.argmax() == 0 and change[0] > 1e-3
+
+
+def test_players_who_arrive_later_change_nothing_earlier() -> None:
+    """A longer index, as when later seasons are loaded, must leave old weeks untouched."""
+    logs = box(DAYS[2005])
+    later = np.r_[50, PLAYERS, 9999]  # both newcomers' first games come after every week here
+    more = m.BoxLogs(np.r_[logs.player, 50, 9999], np.r_[logs.day, [MONDAY + 90] * 2],
+                     np.vstack([logs.values, logs.values[:2] * 9]))  # fmt: skip
+    z = panel(2005, DAYS[2005], 4)
+    made = []
+    for index, source in ((PLAYERS, logs), (later, more)):
+        blocks = m.season_blocks(2005, z, index)
+        weeks = sorted({(b.season, b.week) for b in blocks})
+        features = m.box_features(source, index, weeks, {}, {})
+        prior = m.box_prior(blocks, features, weeks)
+        made.append(m.filter_ratings(blocks, prior, index, CUTOFFS[:2]))
+    assert all(same(made[0][c], made[1][c]) for _, c in CUTOFFS[:2])
+
+
+def test_box_prior_equals_a_ridge_with_a_free_intercept_each_season() -> None:
+    blocks = [b for y in (2005, 2006) for b in m.season_blocks(y, panel(y, DAYS[y], y), PLAYERS)]
+    weeks = sorted({(b.season, b.week) for b in blocks}, key=lambda w: w[1])
+    rng = np.random.default_rng(2)
+    k = 4
+    x = {w: np.c_[np.ones(N), rng.normal(size=(N, k - 1))].astype(np.float32) for _, w in weeks}
+    s = replace(m.SETTINGS, ridge_offense=50.0, ridge_defense=80.0)
+    got = m.box_prior(blocks, x, weeks, s)
+    last = weeks[-1][1]
+    size = 2 + 8 + 2 * k  # two season intercepts, game state, offense, defense
+    gram, moment = np.zeros((size, size)), np.zeros(size)
+    for b in blocks:
+        if b.week >= last:
+            continue
+        n = b.players.size
+        to = np.zeros((m.FIXED + 2 * n, size))
+        to[0, b.season - 2005] = 1
+        to[1:9, 2:10] = np.eye(8)
+        to[m.FIXED : m.FIXED + n, 10 : 10 + k] = x[b.week][b.players]
+        to[m.FIXED + n :, 10 + k :] = x[b.week][b.players]
+        gram += to.T @ b.gram @ to
+        moment += to.T @ b.moment
+    ridge = np.r_[0, 0, np.full(8, 10.0), 1e6, np.full(k - 1, 50.0), 1e6, np.full(k - 1, 80.0)]
+    beta = np.linalg.solve(gram + np.diag(ridge), moment)
+    np.testing.assert_allclose(got[last][0], x[last] @ beta[10 : 10 + k], atol=1e-6)
+    np.testing.assert_allclose(got[last][1], x[last] @ beta[10 + k :], atol=1e-6)
+
+
 def test_a_new_season_shrinks_states_and_forgets_absent_players() -> None:
     s = m.SETTINGS
     size = m.FIXED + 4
@@ -220,6 +288,7 @@ def test_truncation_removes_later_games_everywhere() -> None:
         ((13.07, 13.06), (12.97, 12.97), "xrapm4_kalman"),
         ((13.07, 13.067), (12.97, 12.90), "xrapm4"),  # too little on five seasons
         ((13.07, 13.06), (12.97, 12.98), "xrapm4"),  # gives up too much on DEV
+        ((0.505, 0.5), (0.5, 0.505), "xrapm4_kalman"),  # both limits are inclusive
     ],
 )
 def test_selection_rule(five: tuple[float, float], dev: tuple[float, float], want: str) -> None:
@@ -237,6 +306,8 @@ def test_selection_rule(five: tuple[float, float], dev: tuple[float, float], wan
         (0.01, (-0.02, 0.07), 0.0, False, False),
         (0.04, (0.01, 0.05), 0.0, False, False),
         (-0.02, (-0.04, -0.001), 0.002, False, False),
+        (-0.02, (-0.04, -0.001), 0.001, True, True),  # the limit is inclusive
+        (0.03, (0.0, 0.06), 0.0, False, True),
     ],
 )
 def test_verdict(
@@ -268,3 +339,58 @@ def test_the_candidate_never_calls_a_core6_or_sdv_loader() -> None:
     for name in ("capture", "xrapm_games", "kalman_games", "forecast", "candidates"):
         assert not names(functions[name]) & banned, name
     assert names(functions["control"]) & banned
+
+
+def test_the_candidate_refuses_a_data_folder_with_outside_ratings(tmp_path: Path) -> None:
+    run.refuse_outside_ratings(tmp_path)
+    (tmp_path / "raw/sdv-current-impact-756").mkdir(parents=True)
+    with pytest.raises(ValueError, match="outside ratings"):
+        run.candidates(None, tmp_path, tmp_path, tmp_path)  # type: ignore[arg-type]
+
+
+def test_the_control_is_cut_to_the_same_games() -> None:
+    games = [SimpleNamespace(game_id=1, season=2022)]
+    shared: Any = SimpleNamespace(pool=games, avail=games)
+    maps = {1: 1.0, 2: 2.0}
+    two = np.array([1.0, 2.0])
+    suite = run.pure.Suite({"a": two}, maps, maps, maps, [], two, maps, maps, [], {})
+    small, core = run.truncate_control(suite, {"b": two}, shared)
+    assert small.slots["a"].tolist() == small.ci_slots.tolist() == core["b"].tolist() == [1.0]
+    assert small.warm_net == small.od_prod == small.ci_warm_od == {1: 1.0}
+
+
+def test_reproduction_checks_fail_closed() -> None:
+    made = {1: run.Forecast(3.0, 0.6)}
+    assert run.largest_gap(made, {1: (3.0, 0.6)}, "x") == 0
+    for wrong in ((3.1, 0.6), (3.0, 0.7), (float("nan"), 0.6), (3.0, float("nan"))):
+        with pytest.raises(ValueError, match="misses"):
+            run.largest_gap(made, {1: wrong}, "x")
+
+
+def test_stress_rejects_a_dev_choice_that_was_edited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forecasts = {"v10": {"1": [1.0, 0.5]}}
+    run.write(tmp_path / "predictions.json", forecasts)
+    record = {
+        "predictions_sha256": run.digest(tmp_path / "predictions.json"),
+        "source_tree": "t",
+        "selected": "xrapm4",
+    }
+    run.write(tmp_path / "results.json", record)
+    kept = (tmp_path / "results.json").read_bytes()
+    monkeypatch.setattr(run, "committed", lambda _: kept)
+    monkeypatch.setattr(run, "truncate", lambda shared, last: shared)
+    monkeypatch.setattr(run, "dev_cards", lambda shared, f: ({"dev": {}}, {}))
+    shared: Any = None
+    monkeypatch.setattr(run, "select", lambda dev, five: "xrapm4")
+    assert run.check_dev(tmp_path, "t", shared)[0] == "xrapm4"
+    with pytest.raises(ValueError, match="code changed"):
+        run.check_dev(tmp_path, "other", shared)
+    monkeypatch.setattr(run, "select", lambda dev, five: "xrapm4_kalman")
+    with pytest.raises(ValueError, match="does not follow"):
+        run.check_dev(tmp_path, "t", shared)
+    edited = kept.decode().replace('"xrapm4"', '"xrapm4_kalman"')
+    (tmp_path / "results.json").write_text(edited)
+    with pytest.raises(ValueError, match="not the committed one"):
+        run.check_dev(tmp_path, "t", shared)

@@ -24,13 +24,17 @@ probability fit. One third is the share SDV had beside xRAPM in v10.
   updates once a week from regular-season and playoff possessions since 2005-06. All possessions count equally.
 - Each player's rating is 0.936 times a box prior plus a tracked difference. The box prior has separate offense and defense. It is a
   ridge fit of possession results on 44 box features, refitted every week, on possessions since 2003-04 and box scores since 1996-97.
-- The target is half actual points and half luck-adjusted points, the average of the xRAPM arms' targets.
+- The target is half actual points and half luck-adjusted points. xRAPM's third arm, which uses a shot-skill estimate, has no counterpart here.
 - Uncertainty grows daily, over each summer, and when a player changes teams. New players start at their box prior.
   A player with no NBA possessions yet gets the 15th percentile, as in v10.
 - These variances were chosen on 2008-09 to 2017-18 possessions only, and then rounded.
 
-**Not in the candidate:** Core6, SDV ratings, EPM or any other published rating, and odds. Its other inputs are v10's own: #684 ratings for the
-2012-20 games in the head's history, injury reports, box scores, draft picks, ages, college and Synergy statistics.
+**Not in the candidate:** Core6, SDV ratings, EPM or any other published rating, and odds. The run refuses a data
+folder that holds Core6 or SDV ratings.
+
+**Its other inputs are v10's own:** projected minutes, injury reports, box scores, draft picks, ages, college and Synergy statistics, and BIL's #684
+impact ratings. The #684 ratings are the head's rating for games before 2016-17, when xRAPM begins, and the unit each arm is rescaled to
+every week from 2021-22 on. They carry no weight of their own after 2015-16.
 
 ## Choice between the two arms
 
@@ -41,20 +45,37 @@ The rule was written after seeing these numbers, so it records a choice. It is n
 
 ## Stress, once
 
-- **Periods:** Gold is 2023-24 and 2024-25. Silver is 2025-26. Also both together, and each season.
-- **Against:** v10, and the #723 controls `ten`, `ten_return` and `matched`. The #723 hurdles are unchanged.
-- **Intervals:** resample weeks, 10,000 draws, seed 535.
-- **Guards:** DEV is sealed first, with every input cut after 2022-23. The Stress run stops unless the code is unchanged, the longer data reproduces every
-  sealed forecast to 1e-9, and v10 reproduces its own sealed forecasts to 1e-9.
-- **Closing line (#671):** computed afterwards from the sealed forecasts. It cannot change anything.
+**Guards.** The run stops unless all of these hold:
 
-| Reading, on Gold and Silver together | Rule |
+- the DEV record is the committed one, and the choice worked out again from its sealed forecasts is the same;
+- all code under `src` is committed and is the version that sealed DEV;
+- the longer data reproduces every sealed DEV forecast, and v10 reproduces its own sealed forecasts, to 1e-9.
+
+DEV itself, v10 included, runs with every input cut after 2022-23.
+
+**Periods.** Gold is 2023-24 and 2024-25. Silver is 2025-26. Also both together, and each season. Intervals resample weeks, 10,000 draws,
+seed 535.
+
+**Decision.** Only the chosen arm against v10, on Gold and Silver together:
+
+| Reading | Rule |
 | --- | --- |
 | Beats v10 | upper 95% limit of the RMSE difference below 0, and win log loss at most 0.001 worse |
 | Worth running beside v10 in 2026-27 | difference at most +0.03, upper limit at most +0.06, and win log loss at most 0.001 worse |
 
 The second rule only asks whether a prospective comparison is worth having. The model needs no outside ratings, so a near tie has value. Neither rule
 replaces v10, enrolls anything or changes a live job.
+
+**Also reported, and unable to change the decision:**
+
+- the arm not chosen, against v10 and against the chosen arm;
+- v10 and both arms against the #723 controls `ten`, `ten_return` and `matched`, with the #723 hurdles unchanged;
+- the shared scorecard for each arm and period: margin RMSE, MSE, MAE and bias, win log loss, Brier score and
+  bias, and calibration slopes.
+
+**Closing line (#671), run last from the sealed forecasts.** RMSE of v10 and both arms minus the closing spread's, for the same periods and
+intervals, on regular-season games that have a closing spread. Games without one are counted and left out. The close can use
+news after the forecasts' cutoff 30 minutes before tip.
 
 ## What was known beforehand
 
@@ -92,4 +113,5 @@ the final ones for the locked arms.
 **A leak was found and fixed.** The first weekly prototype took its ratings after absorbing the week when that week's first game was not on a Monday.
 That made it look level with v10, near 13.056 over five seasons. The daily version scored worse, which exposed it. All scores from
 that version were thrown out. The production filter takes ratings before absorbing any of that week, refuses to run otherwise, and has
-tests that change all data from the cutoff on. The issue's early 12.961 for a rough Kalman was not reproduced; its code was not available to check.
+tests that change all data from the cutoff on. Independent review
+before Stress also found that a player seen only on defense after a trade was not treated as moved. That is fixed too. The issue's early 12.961 for a rough Kalman was not reproduced; its code was not available to check.
