@@ -73,7 +73,7 @@ did not play may be coach's decisions; this table does not separate those from l
 ## Four corrections
 
 Each is a ridge adjustment to the v10 margin, refit weekly on earlier games only. These are four of
-the eight BIL Pure changes now allowed; #781 holds the other four.
+the eight BIL Pure changes allowed; #781 holds the other four.
 
 | Arm | What it adds | Development | Against v10 | Stress | Against v10 |
 | --- | --- | ---: | --- | ---: | --- |

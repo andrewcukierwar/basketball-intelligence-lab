@@ -1,5 +1,8 @@
 # M12 Pure, enhanced Core6, Frontier and their combination (#781)
 
+> **Superseded on 2026-12-21** by [the second run](m12-pure-combined-v2.md), which uses the rebuilt models and
+> keeps v10.
+
 **Evidence:** `retrospective_exposed`, `prospective_claim: false`. **Experimental.** Nothing
 is promoted or installed. Intervals are nominal weekly-block bootstraps, not corrected for
 the Plus search or repeated reuse of these seasons.
