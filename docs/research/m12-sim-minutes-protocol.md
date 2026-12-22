@@ -27,3 +27,14 @@ compared.
 - `current` must first reproduce #795's saved later-season results.
 - Also reported: the other combined stats, single-stat RMSE, minutes error, total and margin scores, range coverage and the home and away
   correlation, which #795 already fails.
+
+## Second attempt, written after the first run and before the second
+
+The first run failed the later-season check on points covariance between top-five teammates (real −1.7, simulated −3.9), so no switch was made.
+
+**Cause:** a wiring mistake in this plan. The simulator divides projected minutes by the chance of playing, so it needs minutes that allow for
+absences and add up to 240 a team. #837's `played` minutes already assume the player appears and add up to 262, so absences were counted twice.
+
+**Change:** `learned` now takes #837's `trees` minutes, which allow for absences and add up to 240, with the same new stat lines. Versions,
+seeds, constants fitting and the decision rule stay as above. Both attempts are reported. The later seasons have now been seen once for this
+question, so the second result is weaker evidence than a first look.
