@@ -310,8 +310,9 @@ class Block:
     last_day: int
     players: IntArray  # positions in the player index
     gram: FloatArray  # context | team offense | team defense | offense | defense
-    moment: FloatArray  # against half actual, half luck-adjusted points
+    moment: FloatArray  # against half actual, half luck-adjusted points, or against given targets
     team_of: dict[int, int]  # position -> team last played for
+    regular: bool = True
 
 
 def panel_seasons(panel: Path, last_season: int) -> tuple[IntArray, dict[int, dict[str, Any]]]:
@@ -333,17 +334,28 @@ def panel_seasons(panel: Path, last_season: int) -> tuple[IntArray, dict[int, di
 
 _PANEL = (
     "known_ord context regular y_pp100 y_luck_pp100 offense_team defense_team "
-    "seg_possession seg_share seg_offense seg_defense"
+    "seg_possession seg_share seg_offense seg_defense game_code possession_seq"
 ).split()
 
 
 def season_blocks(
-    season: int, z: Mapping[str, Any], players: IntArray, step: Callable[[Any], Any] = monday
+    season: int,
+    z: Mapping[str, Any],
+    players: IntArray,
+    step: Callable[[Any], Any] = monday,
+    targets: FloatArray | None = None,
+    weight: FloatArray | None = None,
 ) -> list[Block]:
-    """Sums for each ``step`` of days, a week unless told otherwise. Possessions count equally."""
+    """Sums for each ``step`` of days, a week unless told otherwise.
+
+    Possessions count equally unless given a ``weight``. ``targets`` has one column per target and
+    takes the place of the half-and-half points.
+    """
     day = z["known_ord"].astype(np.int64)  # the game's own date
     size = day.size
     y = 0.5 * z["y_pp100"].astype(np.float64) + 0.5 * z["y_luck_pp100"].astype(np.float64)
+    if targets is not None:
+        y = targets
     teams = [z[k].astype(np.int64) - FIRST_TEAM_ID for k in ("offense_team", "defense_team")]
     if min(t.min() for t in teams) < 0 or max(t.max() for t in teams) >= TEAMS:
         raise ValueError(f"unknown team in {season}")
@@ -384,6 +396,7 @@ def season_blocks(
             offense, defense = (s[rows] for s in sides)
             present = np.unique(np.r_[offense.indices, defense.indices]).astype(np.int64)
             x = sparse.hstack([fixed[rows], offense[:, present], defense[:, present]]).tocsr()
+            weighted = x if weight is None else x.multiply(weight[rows][:, None]).tocsr()
             chosen = np.zeros(size, dtype=bool)
             chosen[rows] = True
             mine = np.flatnonzero(chosen[segment])
@@ -399,9 +412,10 @@ def season_blocks(
                     int(start),
                     int(day[rows].max()),
                     present,
-                    (x.T @ x).toarray(),
-                    np.asarray(x.T @ y[rows]).ravel(),
+                    (weighted.T @ x).toarray(),
+                    np.asarray(weighted.T @ y[rows]).reshape(-1, *y.shape[1:]),
                     dict(zip(at.tolist(), last.values(), strict=True)),
+                    kind,
                 )
             )
     return out
@@ -415,7 +429,9 @@ def _without_intercept(gram: FloatArray, moment: FloatArray) -> tuple[FloatArray
     if gram[0, 0] <= 0:
         return gram[1:, 1:], moment[1:]
     lean = gram[1:, 0] / gram[0, 0]
-    return gram[1:, 1:] - np.outer(lean, gram[0, 1:]), moment[1:] - lean * moment[0]
+    return gram[1:, 1:] - np.outer(lean, gram[0, 1:]), moment[1:] - np.multiply.outer(
+        lean, moment[0]
+    )
 
 
 def _solve(matrix: FloatArray, right: FloatArray) -> FloatArray:
@@ -453,15 +469,17 @@ def stream_box_prior(
     ]
     penalty[[CONTEXT - 1, CONTEXT - 1 + k]] = 1e6  # the constant feature
     by_week = {w: list(b) for w, b in groupby(sorted(blocks, key=_order), key=lambda b: b.week)}
-    done = np.zeros((size - 1, size - 1)), np.zeros(size - 1)
-    gram, moment = np.zeros((size, size)), np.zeros(size)
+    shape = blocks[0].moment.shape[1:] if blocks else ()  # empty for one target
+    done = np.zeros((size - 1, size - 1)), np.zeros((size - 1, *shape))
+    gram, moment = np.zeros((size, size)), np.zeros((size, *shape))
     current = None
     out: Prior = {}
     for season, week, table in chain([first], features):
         if season != current:
             part = _without_intercept(gram, moment)
             done = done[0] + part[0], done[1] + part[1]
-            gram, moment, current = np.zeros((size, size)), np.zeros(size), season
+            gram, moment = np.zeros((size, size)), np.zeros((size, *shape))
+            current = season
         x = table.astype(np.float64)
         part = _without_intercept(gram, moment)
         beta = _solve(done[0] + part[0] + np.diag(penalty), done[1] + part[1])[CONTEXT - 1 :]
@@ -497,6 +515,8 @@ class Snapshot:
     defense: FloatArray
     team_offense: FloatArray  # in NBA team id order
     team_defense: FloatArray
+    # Each player's variance of offense, of defense, and their covariance (joint model only).
+    spread: FloatArray = field(default_factory=lambda: np.zeros((0, 3)))
 
 
 @dataclass
@@ -576,7 +596,7 @@ def _absorb(state: _State, b: Block, prior: tuple[FloatArray, FloatArray], s: Se
 
 def filter_ratings(
     blocks: Sequence[Block],
-    prior: Prior,
+    prior: Mapping[int, tuple[FloatArray, FloatArray]],
     players: IntArray,
     cutoffs: Iterable[tuple[int, int]],
     s: Settings = SETTINGS,

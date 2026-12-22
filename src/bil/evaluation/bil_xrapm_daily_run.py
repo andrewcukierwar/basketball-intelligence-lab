@@ -116,12 +116,15 @@ def verdict(stress: Mapping[str, Any], name: str) -> dict[str, Any]:
 
 
 def seal(
-    output: Path, forecasts: Mapping[str, Mapping[int, Forecast]], record: dict[str, Any]
+    output: Path,
+    forecasts: Mapping[str, Mapping[int, Forecast]],
+    record: dict[str, Any],
+    issue: int = 862,
 ) -> dict[str, Any]:
     output.mkdir(parents=True)
     write(output / "predictions.json", {k: weekly._rows(f) for k, f in forecasts.items()})
     record = {
-        "issue": 862,
+        "issue": issue,
         "tier": "retrospective_exposed",
         "prospective_claim": False,
         **record,

@@ -1735,3 +1735,17 @@ V2 remains the event source of record.
 - **Known quirk.** v10's player list depends on which later seasons are loaded, so a box score can count before a player's first possession. The daily arms fix
   it. v10 and the weekly arms keep it, to match sealed results. Its measured effect on DEV is less than 0.0003 RMSE.
 - **Links:** [report](research/m12-xrapm-daily.md), [protocol](research/m12-xrapm-daily-protocol.md), [#862](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/862)
+
+## ADR-0098 — One joint model replaces the xRAPM and Kalman blend (#863)
+
+- **December 22, 2026 · Status: Accepted for research. Enrollment for 2026-27 awaits the maintainer.**
+- **Evidence class:** Original model, Experimental result, `retrospective_exposed`. No prospective claim.
+- **Question.** Can one daily model that learns from all three possession targets replace the blend of xRAPM and a one-target Kalman filter (ADR-0096, ADR-0097)?
+- **Decision.** Yes. BIL-Joint (`joint`) becomes the self-contained challenger in place of `daily`. The reason is simplicity at equal accuracy, plus player ratings with
+  uncertainty.
+- **Evidence.** On 2023-24 to 2025-26, joint minus daily RMSE is −0.002 [−0.022, +0.016], which passes the protocol's replacement rule. Against v10 it is −0.031
+  [−0.061, −0.003], which passes its "beats" rule. Over eight seasons it is level with both: +0.001 [−0.012, +0.013] and −0.001 [−0.022, +0.018].
+- **Correlated targets.** The three targets describe the same play, so the model uses their joint noise and only the targets that were observed. A stand-in for missing
+  shot data must never be treated as a measurement.
+- **Unchanged.** v10 stays the main model. No live job, freeze, trial or enrollment changes.
+- **Links:** [report](research/m12-bil-joint.md), [protocol](research/m12-bil-joint-protocol.md), [#863](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/863)
