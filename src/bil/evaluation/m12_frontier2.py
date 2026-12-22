@@ -350,7 +350,8 @@ def run(
     names = groups["all10" if "all10" in sets else "core6"]
     members = {n: Member(plus / n, poss, games) for n in names}
     blender = Blender(shared, games, poss, members)
-    refs = _refs(references)
+    saved = _refs(references)
+    refs = {"ten": saved["ten_common"], "v10": saved["v10"]}
     first = json.loads((first_ensemble / "results.json").read_text())["selected"]
     refs["frontier_v1"] = _refs(first_ensemble / "predictions.json")[first]
     dev_games = [g for g in games if g.season in DEV]
