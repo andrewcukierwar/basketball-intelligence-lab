@@ -27,15 +27,15 @@ origin.
 | `box` | + last season's per-possession box rates |
 
 - **Score:** squared error of game margins in the target season, using the line-ups that played. Raw points. Paired by game
-  and clustered by week.
+  and clustered by week. One arm is chosen for all five horizons, on their pooled development errors.
 - **Uncertainty:** the spread of true changes around the forecast (one value per side, horizon and group: 2,000+
   recent possessions, fewer, newcomer) is estimated by EM on training target seasons. Check: estimated deviations in the target
   season fall inside their predicted 80% range between 75% and 85% of the time, for players with 1,000 possessions.
 
 ## Part 2: box-score skills 1 to 5 seasons ahead
 
-- Eleven rates from box scores since 1996-97: attempts, free throws, both rebounds, assists, steals, blocks, turnovers and fouls
-  per 36 minutes, three-point share, and percentages for twos, threes and free throws (13 in all).
+- Thirteen rates from box scores since 1996-97: attempts, free throws, both rebounds, assists, steals, blocks, turnovers and fouls
+  per 36 minutes, three-point share, and percentages for twos, threes and free throws.
 - **Skill now:** exposure-weighted average with each older season counting 0.6 as much, pulled to the league rate.
 - **Arms:** `carry` (that average), `regressed` (fitted slope and constant), `aged` (+ the age curve of part 1).
 - Weighted by exposure, capped at 1,000 minutes or 300 attempts. Score: weighted RMSE, equal weight per statistic after dividing by
@@ -89,3 +89,11 @@ Score: CRPS. Check: 80% ranges cover 75–85%.
 - NCAA links are thin before 2019-20 and G League lines start in 2018-19.
 - Birth dates and heights are recent captures of fixed facts.
 - Minutes, line-ups and participation in part 1's target seasons are the real ones. It measures ratings, not rosters.
+
+## Changes after the first run
+
+- The playoff power grid stopped at 2.0 and the best value sat on that edge. It now runs to 3.5. The choice moved from 2.0
+  to 2.0–2.1.
+- Minutes over the last five games were added as a reported reference for part 5. It cannot be chosen.
+- Whole-game ranges for games played hold more than 80% by construction. The share they should hold is reported beside the
+  actual one.
