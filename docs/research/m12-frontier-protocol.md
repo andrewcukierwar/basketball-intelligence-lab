@@ -452,3 +452,38 @@ low minutes, then shifted so each team adds up.
 BPM+, ARC+ and PIPM+ are tuned by error on actual points over the next seven days, 2018-19 to 2020-21.
 BPM+ and PIPM+ have no posterior: their ratings carry no standard deviation. ARC+ reports an
 approximate one that ignores overlap between lineups.
+
+### 11.11 Ensemble v2 (#814)
+
+The first ensemble averaged margins that had each already been through the game head. This one
+blends the members' player ratings and runs the common head once on the blend.
+
+- **Members:** each family's selected v2 variant from its saved ratings. A family that did not
+  advance stops the run. No BIL rating, market input or published rating enters.
+- **Core6:** EPM, xPM, DARKO, OpenRAPM, EI, PULSE. **All ten** adds LEBRON, BPM, ARC, PIPM.
+- **Refits:** weekly, on games finished before the week's first game day.
+
+| Mode | Weights |
+| --- | --- |
+| `equal` | the same for every member |
+| `family_balanced` | equal across three groups, then within them: prior plus lineups (EPM, xPM, DARKO, OpenRAPM, EI, PULSE, LEBRON, ARC), box only (BPM), on/off (PIPM) |
+| `ridge` | Bayesian regression of possession points, net of game context, on the members' lineup sums; normal prior around equal weights; weights may be negative |
+| `constrained` | the same posterior, maximised over nonnegative weights that sum to one |
+| `stacking` | nonnegative weights that maximise the log score of the mixture of member game forecasts, uniform Dirichlet prior; applied to the ratings |
+| `context` | `ridge` plus a second set of weights for each team's first 20 games of a season |
+
+- **Prior strength:** `ridge`, `constrained` and `context` take the standard deviation from
+  {0.01, 0.03, 0.1, 0.3, 1.0} with the highest marginal likelihood each week. `stacking` takes 10,
+  100 or 1,000 prior games by log score on weeks already forecast.
+- **Starting point:** equal weights until 20,000 possessions, or 100 games for `stacking`.
+- **Context and noise:** possession context effects and the noise level come from seasons before
+  2021-22.
+- **Choice:** the all-ten mode with the lowest development RMSE. Core6 is a comparison and cannot
+  be selected. Stress is report-only.
+- **Development caveat:** members were themselves chosen on all of development, so development
+  scores of any blend are slightly favourable. The run reports the cost of choosing members
+  walk-forward instead.
+- **Reported:** error and signal correlations, leave-one-family-out changes, weight movement,
+  negative weights, calibration slope, and paired stress differences against Ten on the common
+  head, v10, the first ensemble and equal weights.
+- **Locked for #781:** the selected signal, weekly weights, blended ratings and prediction hashes.

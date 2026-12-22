@@ -93,5 +93,40 @@ The v1 wrapper kept the replica for this family, so it has no separate row.
 - **Resemblance to xRAPM:** the game signal correlates 0.967 with v10's, against 0.950 for the
   replica. Errors correlate 0.9933 with v10's and 0.9923 with Ten's.
 - **Stability:** year-to-year rating correlation 0.854, against 0.846 for the replica.
-- **Uncertainty:** mean posterior standard deviation of the possession component, 1.51 points per 100.
+- **Uncertainty:** the possession fit's mean posterior standard deviation, scaled by its stack
+  weight, is 1.51 points per 100. It leaves out uncertainty in the prior and in the stack.
 - **Runtime:** 737 seconds. The scored commit is `5ba9cab0`.
+
+## DARKO+ (#812)
+
+**Decision: advance `full`.** It had the best development score and beat its replica.
+
+| Arm | Development | Stress | Stress log loss |
+| --- | ---: | ---: | ---: |
+| DARKO replica | 13.0780 | 13.8968 | 0.5891 |
+| v1 wrapper (superseded) | 13.0505 | 13.8163 | 0.5861 |
+| `native_replica` (not selectable) | 13.1032 | 13.8623 | 0.5863 |
+| `data_refresh` | 13.0950 | 13.8372 | 0.5848 |
+| `ageing` | 13.0939 | not scored | |
+| `shocks` | 13.0929 | not scored | |
+| `oncourt` | 13.0685 | not scored | |
+| **`full`** | **13.0660** | **13.7933** | **0.5831** |
+| Ten, common head | | 13.7756 | 0.5839 |
+| xRAPM v10 | | 13.7058 | 0.5808 |
+
+- **Against the replica:** −0.012 [−0.055, +0.031] on development, which is not a clear gain, and
+  −0.103 [−0.152, −0.055] on stress, which is.
+- **Against the v1 wrapper:** worse on development, and −0.023 [−0.074, +0.027] on stress.
+- **Against Ten and v10 on stress:** +0.018 [−0.045, +0.080], and worse than v10 by 0.088
+  [+0.044, +0.132].
+- **Player possessions, 2022-23 to 2025-26:** no clear change against the replica overall, +0.0012
+  [−0.0030, +0.0055], or in any player group.
+- **What helped:** on development, tuning the on-court fit. Ageing and shocks each moved the score
+  by about 0.001.
+- **Tuning:** a 365-day half-life and penalties of 6,000 on both sides, against the replica's 730
+  days and 6,000/12,000.
+- **Resemblance to xRAPM:** the game signal correlates 0.964 with v10's, against 0.954 for the
+  replica. Errors correlate 0.9939 with v10's and 0.9901 with Ten's.
+- **Stability:** year-to-year rating correlation 0.872, the same as the replica.
+- **Uncertainty:** mean posterior standard deviation of the on-court fit, 1.90 points per 100.
+- **Runtime:** 1,757 seconds. The scored commit is `de60e5d4`.
