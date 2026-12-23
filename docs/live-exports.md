@@ -18,8 +18,11 @@ then only that folder.
 | `day`, `kind`, `as_of` | New York game day, run type, and the time whose information was used |
 | `data_through` | Last day of finished games in the inputs |
 | `model`, `shadows`, `totals` | Models behind the main, `shadow_` and total fields |
+| `written_at`, `made_before_tip` | Real time of writing, and for each game whether that was before tip-off. Use this, not `as_of`, to tell a real forecast from a rebuilt one |
+| `clock_given` | True when someone set the date or time by hand, as in a replay |
 | `source_tree`, `steps` | Code version, and hashes of each step's receipt |
-| `reports` | Injury report captures used, newest report time, teams that had not submitted |
+| `nightly`, `nightly_steps` | The night a refresh continued, and the hashes of its receipts |
+| `reports` | Injury report captures used, newest report time, teams that had not submitted, and reports that came too late for a game |
 | `files` | Rows and SHA-256 of every file |
 
 If outside timestamps are on, `manifest.tsr` is a signed receipt (RFC 3161) for the hash of `manifest.json`. A missing receipt does not affect the data.
@@ -40,8 +43,8 @@ the NBA's numbers. Percentile fields end in `_p05` to `_p95`; `_p10` to `_p90` i
 | `pace` | Expected possessions per team in 48 minutes |
 | `blowout_probability` | Chance of a margin of 20 or more. Known to run low: 18.9% against 21.0% real in 2023-24 to 2025-26 |
 | `home_report_in`, `away_report_in`, `report_published_utc` | Whether each team's injury report was in, and the newest one used |
-| `report_cutoff_utc`, `cutoff_passed` | 30 minutes before tip-off. Later reports are never used |
-| `made_before_tip` | False when the export was made after tip-off, as in a replay |
+| `report_cutoff_utc`, `cutoff_passed` | 30 minutes before tip-off, and whether `as_of` is past it. Later reports are never used |
+| `reports_current` | True when both teams' reports are in and the newest was at most two hours old at `as_of` or the cutoff, whichever came first. Normally false in the morning |
 | `shadow_<model>_margin`, `shadow_<model>_home_win_probability` | The other models, for comparison only |
 
 ## `players`: one row per projected player
@@ -64,6 +67,7 @@ For whole-number stats a range can hold more than 80%, because it must end on wh
 - **`simulation_games`:** `home_win_probability`, `overtime_probability`, `home_away_correlation`, and mean and percentiles of `total` and `margin`.
   `games` holds the main win probability. This one can differ slightly, and it is not the selected forecast.
 - **`simulation_players`:** `stat` is `pra`, `pr`, `pa`, `ra` or `stocks`, with `sum_mean` and percentiles, given that the player appears.
+  A player who appears in fewer than 50 of the 1,000 games has no rows. Join on `game_id`, `team_id` and `player_id`.
   These ranges ran 1–3 points too narrow in tests, and the simulator's home and away link was too strong (0.338 against 0.276).
   Do not price combined bets from them (#800).
 
@@ -73,8 +77,8 @@ Each player the official reports list for the day's games: `game_id`, `team_id`,
 
 ## `ratings`: one row per rostered player
 
-BIL-Joint ratings before the day's games, per 100 possessions: `offense`, `defense` (higher is better), `net`, and standard errors
-`offense_sd`, `defense_sd`, `net_sd`. `team_id` is the roster at the last capture. A nightly run makes them; injury reports do not change them.
+`rated` is false, and the values are null, for a player without a usable possession yet. BIL-Joint ratings before the day's games, per 100 possessions: `offense`, `defense` (higher is better), `net`, and standard errors
+`offense_sd`, `defense_sd`, `net_sd`. `team_id` is the roster at the last capture, or null if two teams list the player. A nightly run makes them; injury reports do not change them.
 
 ## `impact`: hindsight, not a forecast
 
@@ -88,5 +92,5 @@ Game-by-game win probability added is not exported: it needs the live-game state
 
 ## Freshness for readers
 
-Show `as_of` and `data_through`. Hide or label the games when `day` is not today, and label a game while either `_report_in` field is false.
+Show `as_of` and `data_through`. Hide or label the games when `day` is not today, and label a game while `reports_current` is false.
 `python -m bil.live.run status` does the same checks for the operator.
