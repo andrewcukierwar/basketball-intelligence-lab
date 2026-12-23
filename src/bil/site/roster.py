@@ -45,11 +45,13 @@ def wins(points: float, held: Mapping[str, Any]) -> float:
 
 def worth(p: Mapping[str, Any], held: Mapping[str, Any]) -> list[dict[str, float]]:
     """Wins above replacement in a full season, this one and the next five, with 80% ranges."""
-    out = []
+    out: list[dict[str, float]] = []
     for year in range(len(p["net"])):
         mid = wins(value(p, year, held["spare"]), held)
         wide = WIDE * wins(p["sd"][year] * p["minutes"] / 48 * p["share"], held)
-        out.append({"wins": round(mid, 2), "low": round(mid - wide, 2), "high": round(mid + wide, 2)})
+        out.append(
+            {"wins": round(mid, 2), "low": round(mid - wide, 2), "high": round(mid + wide, 2)}
+        )
     return out
 
 
@@ -99,7 +101,10 @@ def trade(held: Mapping[str, Any], moves: Mapping[int, str]) -> dict[str, Any]:
     points: dict[int, list[float]] = {}
     out = []
     for t, parts in sorted(change.items()):
-        mid = [held["move"] * sum(s * value(p, y, held["spare"]) for s, p in parts) for y in range(years)]
+        mid = [
+            held["move"] * sum(s * value(p, y, held["spare"]) for s, p in parts)
+            for y in range(years)
+        ]
         # The players' own ranges, and how sure the worth of a move is.
         wide = [WIDE * sqrt(sum((held["move"] * p["sd"][y] * p["minutes"] / 48 * p["share"]) ** 2 for _, p in parts)
                             + (mid[y] / held["move"] * held["move_sd"]) ** 2) for y in range(years)]  # fmt: skip
@@ -128,7 +133,9 @@ def trade(held: Mapping[str, Any], moves: Mapping[int, str]) -> dict[str, Any]:
     return {"teams": out}
 
 
-def _rest_of_season(held: Mapping[str, Any], points: Mapping[int, list[float]], t: int, more: float) -> float:  # noqa: E501
+def _rest_of_season(
+    held: Mapping[str, Any], points: Mapping[int, list[float]], t: int, more: float
+) -> float:  # noqa: E501
     """Wins gained over the games left on the schedule."""
     gain = 0.0
     for g in held["games"]:
@@ -211,7 +218,9 @@ def contracts(path: Path) -> dict[int, list[float]]:
     return out
 
 
-def deal(held: Mapping[str, Any], who: int, pay: Sequence[float], spend: float, growth: float) -> dict[str, Any]:  # noqa: E501
+def deal(
+    held: Mapping[str, Any], who: int, pay: Sequence[float], spend: float, growth: float
+) -> dict[str, Any]:  # noqa: E501
     """A contract against what its wins usually cost."""
     p = next((p for p in held["players"] if p["id"] == who), None)
     if p is None:
@@ -221,9 +230,11 @@ def deal(held: Mapping[str, Any], who: int, pay: Sequence[float], spend: float, 
     if not 0.5 <= spend <= 2 or not 0 <= growth <= 0.1:
         raise Impossible("spending is 0.5 to 2 caps and growth 0 to 10%")
     per = price(held, spend, growth, len(pay))
-    rows = []
+    rows: list[dict[str, Any]] = []
     for year, (w, cost, each) in enumerate(zip(worth(p, held), pay, per, strict=False)):
-        fair = [MINIMUM * (1 + growth) ** year + max(w[k], 0.0) * each for k in ("wins", "low", "high")]
+        fair = [
+            MINIMUM * (1 + growth) ** year + max(w[k], 0.0) * each for k in ("wins", "low", "high")
+        ]
         rows.append({
             "year": year, **w, "salary": cost, "fair": round(fair[0], 1),
             "surplus": round(fair[0] - cost, 1), "surplus_low": round(fair[1] - cost, 1),

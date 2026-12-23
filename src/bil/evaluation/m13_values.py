@@ -30,6 +30,7 @@ from bil.data import season_extension as extension
 from bil.evaluation import m12_horizon_inputs as given
 from bil.evaluation import m12_impact_horizons as horizons
 from bil.evaluation import m12_live_season as live
+from bil.evaluation import m13_outlook as outlook
 from bil.evaluation import m13_season as season
 from bil.evaluation.m12_skill_horizons import season_rates
 from bil.evaluation.m12_totals import mean_difference
@@ -69,7 +70,9 @@ def coefficients(
     return fit.solve()
 
 
-def moves(cases: Sequence[season.Case], later: Mapping[tuple[int, int], Mapping[int, int]]) -> dict[str, Any]:  # noqa: E501
+def moves(
+    cases: Sequence[season.Case], later: Mapping[tuple[int, int], Mapping[int, int]]
+) -> dict[str, Any]:  # noqa: E501
     """The worth of a point that changed teams, from the margins after four dates a season.
 
     Each game after a date is a row: its margin on the gap in strength and in average margin before
@@ -116,7 +119,6 @@ def picks(d: given.Inputs, r: horizons.Ratings, last: int) -> dict[str, Any]:
 
     Smoothed over the log of the pick. A player who did not play counts as zero.
     """
-    place = {int(p): i for i, p in enumerate(d.ids)}
     floor = np.array(horizons.NEWCOMER)
     rows: list[tuple[int, int, float]] = []
     for who, (year, pick) in d.draft.items():
@@ -124,7 +126,7 @@ def picks(d: given.Inputs, r: horizons.Ratings, last: int) -> dict[str, Any]:
             continue
         for k in range(4):
             t = d.seasons[year + k]
-            at = np.flatnonzero(t.players == place.get(int(who), -1))
+            at = np.flatnonzero(t.players == who)
             points = 0.0
             if at.size:
                 points = float(((r.value[year + k][t.players[at[0]]] - floor)
@@ -139,12 +141,19 @@ def picks(d: given.Inputs, r: horizons.Ratings, last: int) -> dict[str, Any]:
         n = np.arange(1, 31)
         fitted = np.column_stack([np.ones(30), np.log(n), np.log(n) ** 2]) @ beta
         out[str(k + 1)] = [round(float(v), 1) for v in np.minimum.accumulate(fitted)]
-    return {"points": out, "drafted": len(table) // 4, "from": horizons.FIRST_ORIGIN, "to": last - 3}
+    return {
+        "points": out,
+        "drafted": len(table) // 4,
+        "from": horizons.FIRST_ORIGIN,
+        "to": last - 3,
+    }
 
 
-def teams_later(night: Path, cases: Sequence[season.Case], last: int) -> dict[tuple[int, int], dict[int, int]]:  # noqa: E501
+def teams_later(
+    night: Path, cases: Sequence[season.Case], last: int
+) -> dict[tuple[int, int], dict[int, int]]:  # noqa: E501
     """The team of every player's last game after each date."""
-    db = season.outlook.load(night / "season/data", last, season.FIRST)
+    db = outlook.load(night / "season/data", last, season.FIRST)
     out = {}
     for c in cases:
         month, day = season.MOVED.get(c.season, season.DATES)[c.place]
@@ -165,6 +174,7 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
     cells: dict[tuple[int, int], dict[str, FloatArray]] = {}
     spread: dict[int, list[tuple[FloatArray, FloatArray]]] = {}
     inside: dict[int, list[NDArray[np.bool_]]] = {}
+    level: dict[int, list[FloatArray]] = {}
     for h in horizons.HORIZONS:
         for target in range(max(FIRST + h, 2019), last + 1):
             t = d.seasons[target]
@@ -177,6 +187,8 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
                 n: horizons.errors(d, target, h, v)
                 for n, v in (("carried", start), ("changed", forecast), ("#793", simple))
             }
+            two, played = forecast.reshape(2, -1), t.possessions.reshape(2, -1)
+            level.setdefault(h, []).append((two * played).sum(1) / played.sum(1))
             group = horizons.group_of(ours, target - h, t)
             past = spread.setdefault(h, [])
             if past:  # the range that earlier targets would have given
@@ -206,7 +218,9 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
         out["horizons"][h] = found | {"inside_80": float(np.concatenate(inside[h]).mean())
                                       if h in inside else None}  # fmt: skip
         settings[str(h)] = {"beta": coefficients(d, own, rates, last + h, h, last).tolist(),
-                            "sd": np.sqrt(total).tolist()}  # fmt: skip
+                            "sd": np.sqrt(total).tolist(),
+                            # the league's average forecast, newcomers included: a zero to count from
+                            "level": np.mean(level[h], axis=0).tolist()}  # fmt: skip
         print(h, json.dumps(out["horizons"][h]), flush=True)
     made = season.cases(night)[0]
     out["moves"] = moves(made, teams_later(night, made, last))
