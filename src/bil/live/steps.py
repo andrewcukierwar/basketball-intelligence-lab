@@ -1,0 +1,376 @@
+"""The steps of a night's build, each run as its own process (#865).
+
+``python -m bil.live.steps STEP --config FILE --folder F [--day D] [--now T]``. A step reads the
+files earlier steps left in the folder, writes its own and leaves a receipt with their hashes. Any
+problem raises, so the driver stops before an export.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import numpy as np
+
+from bil.data import live_reports, live_slate, sdv_live, season_audit
+from bil.data import season_extension as extension
+from bil.data.pilot_sources import sha256_file
+from bil.evaluation import bil_xrapm_pure_run as weekly
+from bil.evaluation import m12_actual as actual
+from bil.evaluation import m12_line_minutes as lm
+from bil.evaluation import m12_lines as ml
+from bil.evaluation import m12_live_season as live
+from bil.evaluation import m12_pure_families as pure
+from bil.evaluation.sub13_development import write
+from bil.live import export, heads, joint
+from bil.models import m12_live_ratings
+from bil.models.m12_anchored_sim import Constants
+
+ROOT = Path(__file__).resolve().parents[3]
+NO_GAMES, NOT_READY = 3, 4  # exit codes
+MODELS = ("joint_context", "joint", "v10")
+
+
+@dataclass(frozen=True)
+class Config:
+    """Where everything is. Written once per install; docs/refresh.md lists the fields."""
+
+    main: Path  # the reviewed data store
+    panel: Path  # reviewed possession panels up to 2025-26
+    ratings: Path  # the reviewed #684 run
+    sealed: Mapping[str, Path]  # each candidate's sealed forecasts, checked in every pass
+    line_picks: Path  # #792's choice of mean and shape per stat
+    sim_constants: Path  # #839's constants
+    movements: Path  # captures of the league's transactions page
+    reports: Path  # the #55 injury report store
+    output: Path
+    model: str  # #864's choice
+    shadows: tuple[str, ...]
+    totals: str  # ``full`` or ``scorers``, #864's choice
+
+    @classmethod
+    def load(cls, path: Path) -> Config:
+        raw = json.loads(path.read_text())
+        if raw.keys() != cls.__dataclass_fields__.keys():
+            raise ValueError(f"the config needs exactly {sorted(cls.__dataclass_fields__)}")
+        if raw["sealed"].keys() != set(live.SEALED):
+            raise ValueError(f"sealed needs exactly {sorted(live.SEALED)}")
+        plain = ("sealed", "model", "shadows", "totals")
+        found: dict[str, Any] = {k: raw[k] for k in plain}
+        found |= {k: Path(v).expanduser() for k, v in raw.items() if k not in plain}
+        found["sealed"] = {k: Path(v).expanduser() for k, v in raw["sealed"].items()}
+        found["shadows"] = tuple(raw["shadows"])
+        if not {found["model"], *found["shadows"]} <= set(MODELS) or found["totals"] not in (
+            "full", "scorers",
+        ):  # fmt: skip
+            raise ValueError("unknown model or totals choice")
+        return cls(**found)
+
+
+# --- season data ----------------------------------------------------------------
+
+
+def newest_movement(store: Path, now: datetime) -> tuple[Path, datetime]:
+    """The last good capture of the transactions page made by ``now``."""
+    for folder in sorted((store / "captures/pregame").iterdir(), reverse=True):
+        manifest = folder / "manifest.json"
+        if not manifest.is_file():
+            continue
+        for entry in json.loads(manifest.read_text())["entries"]:
+            if entry["key"] == "nba_player_movement" and entry["ok"]:
+                seen = datetime.fromisoformat(entry["observed_utc"])
+                path = store / entry["object_relpath"]
+                if seen <= now and sha256_file(path) == entry["sha256"]:
+                    return path, seen
+    raise ValueError("no usable capture of the transactions page")
+
+
+def missing_games(capture: Path, through: date) -> dict[str, list[str]]:
+    """Finished regular-season games that a source does not have yet."""
+    with duckdb.connect() as db:
+        for name in ("schedule", "team_logs", "player_logs", "pbp"):
+            db.read_parquet(str(capture / f"{name}.parquet")).create_view(name)
+        db.execute(
+            "CREATE TEMP TABLE due AS SELECT game_id, home_pts, away_pts FROM schedule "
+            "WHERE game_id LIKE '002%' AND game_date::DATE <= ?", [through],
+        )  # fmt: skip
+        tests = {
+            "schedule": "SELECT game_id FROM due WHERE home_pts IS NULL OR away_pts IS NULL",
+            "team_logs": "SELECT game_id FROM due LEFT JOIN team_logs t USING (game_id) "
+            "GROUP BY 1 HAVING count(t.team_id) <> 2",
+            "player_logs": "SELECT game_id FROM due LEFT JOIN player_logs p USING (game_id) "
+            "GROUP BY 1 HAVING count(p.player_id) < 10",
+            "pbp": "SELECT game_id FROM due WHERE game_id NOT IN (SELECT game_id FROM pbp)",
+        }
+        if not db.sql("SELECT count(*) FROM due").fetchall()[0][0]:
+            raise ValueError("the schedule has no finished games")
+        found = {k: sorted(g for (g,) in db.sql(q).fetchall()) for k, q in tests.items()}
+    return {k: v for k, v in found.items() if v}
+
+
+def revisions(new: Path, old: Path) -> dict[str, dict[str, int]]:
+    """How the source changed games that the last good night already had.
+
+    ``lost`` rows are gone; ``changed`` rows have another value, such as a corrected stat.
+    """
+    record = json.loads((old / "extension.json").read_text())
+    slate = [g["game_id"] for g in record.get("slate", {}).get("games", [])]
+    out = {}
+    with duckdb.connect() as db:
+        for name in ("team_logs", "player_logs", "possession_context"):
+            key = season_audit.TABLES[name][1]
+            for view, folder in (("a", new), ("b", old)):
+                file = season_audit._read(season_audit.path(folder / "data", name))
+                db.execute(f"CREATE OR REPLACE TEMP TABLE {view} AS SELECT * FROM {file}")
+            db.execute("DELETE FROM b WHERE game_id IN (SELECT unnest(?))", [slate])
+            db.execute("DELETE FROM a WHERE game_id NOT IN (SELECT game_id FROM b)")
+            lost = db.sql(f"SELECT count(*) FROM b ANTI JOIN a USING ({key})").fetchall()[0][0]
+            moved = db.sql(season_audit._moved(db, key)).fetchall()[0][0]
+            out[name] = {"lost": int(lost), "changed": int(moved - lost)}
+    return out
+
+
+class NotReady(ValueError):
+    """The source has not caught up with yesterday's games yet."""
+
+
+def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """Yesterday's data, checked, then today's games and the newest injury reports."""
+    day, folder = a.day, a.folder / "season"
+    capture = a.capture or a.folder / "capture"
+    if a.capture is None:
+        sdv_live.capture(capture)
+    through = day - timedelta(days=1)
+    if not live_slate.scheduled(capture, day):
+        raise live_slate.NoGames(f"no regular-season games on {day}")
+    missing = missing_games(capture, through)
+    unexpected = {k: [g for g in v if g not in a.allow_missing] for k, v in missing.items()}
+    if any(unexpected.values()):
+        raise NotReady(f"source not complete through {through}: {unexpected}")
+    commit = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    movement = newest_movement(c.movements, a.now)
+    extension.build(c.main, folder, capture, movement, c.panel, through, commit, ROOT)
+    audit = season_audit.run(folder, [])
+    problems = [
+        f for f in audit["failures"] if f != "no earlier extension with ratings was compared"
+    ]  # noqa: E501
+    if problems:
+        raise ValueError(f"the season data failed its checks: {problems}")
+    changed = revisions(folder, a.previous) if a.previous else None
+    if changed and any(v["lost"] for v in changed.values()) and not a.accept_lost_rows:
+        raise ValueError(f"the source dropped rows the last build had: {changed}")
+    slate = live_slate.add(folder, c.main, capture, day, ROOT)
+    reports = live_reports.update(folder, capture, c.reports, day, a.now)
+    return {
+        "through": through.isoformat(), "games": len(slate["games"]), "missing": missing,
+        "movement": {"path": str(movement[0]), "observed": movement[1].isoformat()},
+        "possession_coverage": audit["possession_coverage"], "revisions": changed,
+        "reports": reports, "capture_sha256": sha256_file(capture / "capture.json"),
+    }  # fmt: skip
+
+
+def ratings(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    folder = a.folder / "season"
+    extension.register(folder)
+    panel = live_slate.rating_panel(folder, a.day)
+    config = c.ratings / "dev/m12-v2-config.json"
+    return m12_live_ratings.build(folder / "data", panel, c.ratings, config, folder / "684")
+
+
+def reports(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """A copy of the night's season folder with the newest injury reports."""
+    folder = a.folder / "season"
+    # -c clones on APFS, so the copy takes almost no space; links stay links.
+    subprocess.run(["/bin/cp", "-Rc", str(a.nightly / "season"), str(folder)], check=True)
+    capture = a.capture or a.nightly / "capture"
+    return live_reports.update(folder, capture, c.reports, a.day, a.now)
+
+
+# --- forecasts ---------------------------------------------------------------------
+
+
+def enter(a: argparse.Namespace) -> Path:
+    folder: Path = a.folder / "season"
+    live.enter(
+        folder, sha256_file(folder / "extension.json"), sha256_file(folder / "684/ratings.csv")
+    )
+    return folder
+
+
+def stage(name: str) -> Any:
+    """One of #864's stages, unchanged, with its check against the sealed forecasts."""
+
+    def run(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+        paths = {f"sealed_{k}": v for k, v in c.sealed.items()}
+        made = live.run_stage(
+            argparse.Namespace(stage=name, season=a.folder / "season", output=a.folder, **paths)
+        )
+        checks: dict[str, Any] = made["checks"]
+        return checks
+
+    return run
+
+
+def prepare(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    folder = enter(a)
+    shared = live.load(a.folder / "shared.pkl")
+    data = live.isolate(folder / "data", a.folder / "isolated")
+    made = joint.prepare(
+        shared, data, folder / "684/ratings.csv", folder / extension.PANEL_CACHE,
+        a.folder / "ratings.parquet",
+    )  # fmt: skip
+    live.save(a.folder / "prepared.pkl", made)
+    return {
+        "days": len(made.snapshots),
+        "last_day": date.fromordinal(max(made.snapshots)).isoformat(),
+    }  # noqa: E501
+
+
+def joint_games(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    enter(a)
+    made = joint.refresh(
+        live.load((a.nightly or a.folder) / "prepared.pkl"), live.load(a.folder / "shared.pkl")
+    )
+    live.forecasts(a.folder / "joint.json", made)
+    return {"gap": {k: live.gap(f, c.sealed["joint"], k) for k, f in made.items()}}
+
+
+def played(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    enter(a)
+    shared, kept = live.load(a.folder / "shared.pkl"), live.load(a.folder / "kept.pkl")
+    found = heads.played_minutes(shared, kept["reports"], kept["index"])
+    live.save(a.folder / "played.pkl", found)
+    return {"rows": len(found)}
+
+
+def downstream(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """Totals, lines and simulation for the day, on the chosen model's margins."""
+    folder = enter(a)
+    out = a.folder
+    shared = live.load(out / "shared.pkl")
+    saved = json.loads((out / ("v10.json" if c.model == "v10" else "joint.json")).read_text())
+    margins = {int(k): v[0] for k, v in saved[c.model].items()}
+    totals = json.loads((out / "totals.json").read_text())[c.totals]
+    env = heads.environment(
+        shared, pure.load_suite(out / "suite.pkl").weeks, folder / "data", margins,
+        {int(k): v for k, v in totals.items()},
+    )  # fmt: skip
+    rows: dict[str, Any] = ml.load_rows(out / "rows.npz")
+    given = env.for_lines()
+    rows["environment"] = np.array([given.get(int(i), [np.nan] * 4) for i in rows["game_id"]])
+    minutes = lm.columns(rows, live.load(out / "learned.pkl")["projected"]["trees"], live.load(out / "played.pkl"))  # noqa: E501  # fmt: skip
+    at = np.flatnonzero(rows["day"] == a.day.toordinal())
+    picks = json.loads(c.line_picks.read_text())["stats"]
+    found = heads.lines({**rows, "minutes": minutes["played"]}, picks, at)
+    means = np.column_stack([f["mean"] for f in found])
+    skills = heads.day_skills(
+        folder / "data", folder / extension.PANEL_CACHE, c.sealed["darko"], a.day, extension.YEAR,
+        [int(p) for p in rows["player_id"][at]],
+    )  # fmt: skip
+    places = [i for i, g in enumerate(env.games) if g.day == a.day]
+    anchors = {
+        env.games[i].game_id: ((env.total[i] + env.margin[i]) / 2,
+                               (env.total[i] - env.margin[i]) / 2, env.pace[i])
+        for i in places
+    }  # fmt: skip
+    if (
+        set(anchors) != {int(g) for g in rows["game_id"][at]}
+        or not np.isfinite(np.array(list(anchors.values()))).all()
+    ):
+        raise ValueError("a game of the day has no totals or no player rows")
+    games = heads.simulator_inputs(rows, at, minutes["trees"], means, skills, anchors)
+    constants = Constants.load(json.loads(c.sim_constants.read_text())["constants"]["anchored"])
+    live.save(out / "day.pkl", {
+        "games": [
+            {"id": g.game_id, "home": g.home_team, "away": g.away_team, "neutral": bool(g.neutral)}
+            for g in (env.games[i] for i in places)  # never the stand-in result
+        ],
+        "pace": env.pace[places],
+        "total": env.total[places], "margin": env.margin[places],
+        "quantiles": {k: s.quantiles[places] for k, s in env.spreads.items()},
+        "blowout": env.spreads["margin"].tail[places],
+        "rows": {k: rows[k][at] for k in ("game_id", "team", "home", "player_id", "uncertain")},
+        "minutes": {k: minutes[k][at] for k in ("trees", "played")},
+        "lines": found,
+        "draws": {g.game_id: heads.simulate(g, constants) for g in games},
+    })  # fmt: skip
+    return {"games": len(places), "players": int(at.size)}
+
+
+def impact(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """#794's season part: what players' minutes were worth so far. Hindsight, not a forecast."""
+    folder = enter(a)
+    weeks = pure.load_suite(a.folder / "suite.pkl").weeks
+    slim = [w[:5] for w in weeks if w[0] < a.day]
+    made = actual.season_impact(folder / extension.PANEL_CACHE, slim, extension.YEAR)
+    rows = [actual.postgame(r) for r in made["players"]]
+    write(a.folder / "impact.json", {"players": rows, "checks": made["checks"], "prior_day": made["prior_day"]})  # noqa: E501  # fmt: skip
+    return dict(made["checks"])
+
+
+def publish(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    return export.publish(c, a.folder, a.nightly or a.folder, a.day, a.now, weekly.source_tree())
+
+
+#: every step, with the files it leaves for later ones
+STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
+    "season": (season, ("season/extension.json",)),
+    "ratings": (ratings, ("season/684/ratings.csv",)),
+    "reports": (reports, ("season/extension.json",)),
+    "shared": (stage("shared"), live.WRITES["shared"]),
+    "v10": (stage("v10"), live.WRITES["v10"]),
+    "minutes": (stage("minutes"), live.WRITES["minutes"]),
+    "totals": (stage("totals"), live.WRITES["totals"]),
+    "prepare": (prepare, ("prepared.pkl", "ratings.parquet")),
+    "joint": (joint_games, ("joint.json",)),
+    "played": (played, ("played.pkl",)),
+    "downstream": (downstream, ("day.pkl",)),
+    "impact": (impact, ("impact.json",)),
+    "export": (publish, ()),
+}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("step", choices=STEPS)
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--day", type=date.fromisoformat, required=True)
+    parser.add_argument("--now", type=datetime.fromisoformat, required=True)
+    parser.add_argument("--nightly", type=Path, help="the night's folder, for a refresh")
+    parser.add_argument("--previous", type=Path, help="the last good night's season folder")
+    parser.add_argument("--capture", type=Path, help="use this capture; download nothing")
+    parser.add_argument("--allow-missing", nargs="*", default=[], metavar="GAME")
+    parser.add_argument("--accept-lost-rows", action="store_true")
+    a = parser.parse_args(argv)
+    if a.now.tzinfo is None:
+        parser.error("--now needs a time zone")
+    run, files = STEPS[a.step]
+    try:
+        checks = run(Config.load(a.config), a)
+    except live_slate.NoGames as reason:
+        print(reason)
+        return NO_GAMES
+    except NotReady as reason:
+        print(reason)
+        return NOT_READY
+    receipts = a.folder / "steps"
+    receipts.mkdir(exist_ok=True)
+    write(receipts / f"{a.step}.json", {
+        "step": a.step, "source_tree": weekly.source_tree(), "checks": checks,
+        "files": {f: sha256_file(a.folder / f) for f in files},
+    })  # fmt: skip
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
