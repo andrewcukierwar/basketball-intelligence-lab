@@ -515,6 +515,80 @@ def test_refuses_changed_files(tmp_path: Path, file: str, message: str) -> None:
     assert not (tmp_path / "site").exists()
 
 
+def _refresh(root: Path, night: Path) -> Path:
+    """A pre-game refresh of ``night``. As in a real one, its export lists only four of its steps."""
+    run = night.with_name("refresh-20261024T210000Z")
+    (run / "steps").mkdir(parents=True)
+    [(first, sealed)] = [(f, d) for r, f, d in source.runs(root) if r == night]
+    assert sha256_file(first / "manifest.json") == sealed
+    made = json.loads((first / "manifest.json").read_text())
+    for step in ("shared", "joint", "props", "whatif", "downstream"):
+        receipt = night / f"steps/{step}.json"
+        if receipt.exists():
+            (run / f"steps/{step}.json").write_bytes(receipt.read_bytes())
+            for name in json.loads(receipt.read_text())["files"]:
+                (run / name).write_bytes((night / name).read_bytes())
+    folder = first.with_name("20261024T210000Z-refresh")
+    shutil.copytree(first, folder)
+    shared = {k: made["steps"][k] for k in ("season", "ratings", "prepare", "impact")
+              if k in made["steps"]}  # fmt: skip
+    (folder / "manifest.json").write_text(json.dumps(made | {
+        "as_of": "2026-10-24T21:00:00+00:00", "written_at": "2026-10-24T21:10:00+00:00",
+        "nightly_steps": shared, "kind": "refresh",
+        "steps": {p.stem: sha256_file(p) for p in (run / "steps").glob("*.json")},
+    }))  # fmt: skip
+    digest = sha256_file(folder / "manifest.json")
+    (run / "done.json").write_text(json.dumps(
+        {"export": {"folder": str(folder), "manifest_sha256": digest}, "no_games": False}
+    ))  # fmt: skip
+    export.point(root, folder, digest)
+    return run
+
+
+def test_builds_from_a_refresh(tmp_path: Path) -> None:
+    """The first real refresh left the site with the morning's forecasts (#905)."""
+    night = _live(tmp_path)
+    run = _refresh(tmp_path, night)
+    e = source.Edition.open(tmp_path)
+    assert (e.run, e.night) == (run, night)
+    assert e.file("shared", "shared.pkl").parent == run  # its own forecasts first
+    for step, name in (("attribution", "attribution.parquet"), ("playout", "playout.json"),
+                       ("outlook", "outlook.json"), ("replays", "inplay.json")):  # fmt: skip
+        assert e.file(step, name).parent == night
+    made = build.build(tmp_path, datetime(2026, 10, 24, 22, tzinfo=UTC))
+    assert _page(made, "edition")["as_of"] == "2026-10-24T21:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [("attribution.parquet", "changed after"), ("steps/playout.json", "receipt changed"),
+     ("export", "nightly build's export changed"), ("done.json", "did not finish"),
+     ("other", "different receipts")],
+)  # fmt: skip
+def test_a_refresh_still_checks_its_night(tmp_path: Path, change: str, message: str) -> None:
+    night = _live(tmp_path)
+    run = _refresh(tmp_path, night)
+    [(first, _)] = [(f, d) for r, f, d in source.runs(tmp_path) if r == night]
+    if change == "done.json":
+        (night / change).unlink()
+    elif change == "other":
+        target = tmp_path / json.loads((tmp_path / "latest.json").read_text())["folder"]
+        made = json.loads((target / "manifest.json").read_text())
+        made["nightly_steps"]["prepare"] = "0" * 64
+        (target / "manifest.json").write_text(json.dumps(made))
+        digest = sha256_file(target / "manifest.json")
+        done = json.loads((run / "done.json").read_text())
+        done["export"]["manifest_sha256"] = digest
+        (run / "done.json").write_text(json.dumps(done))
+        export.point(tmp_path, target, digest)
+    else:
+        with (first / "manifest.json" if change == "export" else night / change).open("ab") as f:
+            f.write(b" ")
+    with pytest.raises(source.SourceError, match=message):
+        build.build(tmp_path, datetime(2026, 10, 24, 22, tzinfo=UTC))
+    assert not (tmp_path / "site").exists()
+
+
 def test_a_signature_counts_only_from_before_tip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
     _live(tmp_path, early=True)
     folder = next((tmp_path / "exports").glob("*/*"))
