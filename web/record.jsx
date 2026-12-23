@@ -1,0 +1,241 @@
+import React, { useState } from "react";
+import { Lines } from "./charts.jsx";
+import { percent, shortDay, signed, Table } from "./lib.jsx";
+
+const ARMS = {
+  jalen: { name: "JALEN", className: "main" },
+  elo: { name: "Simple Elo", className: "dark" },
+  home: { name: "Home edge", className: "quiet" },
+};
+
+function Scores({ rows }) {
+  const best = (key, dir) =>
+    Math[dir > 0 ? "max" : "min"](...rows.map((r) => r[key]));
+  const cell = (key, dir, show) => (r) =>
+    r[key] === best(key, dir) ? <b>{show(r[key])}</b> : show(r[key]);
+  return (
+    <Table
+      rows={rows.map((r) => ({ ...r, id: r.key }))}
+      columns={[
+        {
+          key: "key",
+          title: "Forecast",
+          text: true,
+          show: (r) => ARMS[r.key].name,
+        },
+        {
+          key: "rmse",
+          title: "Margin RMSE",
+          show: cell("rmse", -1, (v) => v.toFixed(2)),
+        },
+        {
+          key: "log_loss",
+          title: "Win log loss",
+          show: cell("log_loss", -1, (v) => v.toFixed(3)),
+        },
+        {
+          key: "brier",
+          title: "Brier",
+          show: cell("brier", -1, (v) => v.toFixed(3)),
+        },
+        {
+          key: "winners",
+          title: "Winners picked",
+          show: cell("winners", 1, percent),
+        },
+      ]}
+    />
+  );
+}
+
+function Calibration({ bins }) {
+  const width = 420,
+    left = 44,
+    height = 330,
+    bottom = 38;
+  const x = (v) => left + v * (width - left - 20),
+    y = (v) => 10 + (1 - v) * (height - bottom - 10);
+  return (
+    <svg
+      className="chart calibration"
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="Forecast against actual home win rates"
+    >
+      {[0, 0.25, 0.5, 0.75, 1].map((t) => (
+        <g key={t}>
+          <path
+            className="grid"
+            d={`M${left} ${y(t)}H${x(1)}M${x(t)} ${y(1)}V${y(0)}`}
+          />
+          <text x={left - 6} y={y(t) + 4} textAnchor="end">
+            {percent(t)}
+          </text>
+          <text x={x(t)} y={height - 21} textAnchor="middle">
+            {percent(t)}
+          </text>
+        </g>
+      ))}
+      <path className="reference" d={`M${x(0)} ${y(0)}L${x(1)} ${y(1)}`} />
+      <text x={x(0.5)} y={height - 4} textAnchor="middle">
+        Forecast chance of a home win
+      </text>
+      <text
+        transform={`translate(10 ${y(0.5)}) rotate(-90)`}
+        textAnchor="middle"
+      >
+        Home teams that won
+      </text>
+      {bins.map((b) => (
+        <g key={b.from} className="main">
+          <path
+            className="error"
+            d={`M${x(b.forecast)} ${y(b.low)}V${y(b.high)}`}
+          />
+          <circle
+            className="mark"
+            cx={x(b.forecast)}
+            cy={y(b.actual)}
+            r={3 + Math.sqrt(b.games) / 2.5}
+          >
+            <title>
+              {b.games} games: forecast {percent(b.forecast)}, actual{" "}
+              {percent(b.actual)}
+            </title>
+          </circle>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+export function Record({ data }) {
+  const [measure, setMeasure] = useState("rmse"),
+    [all, setAll] = useState(false);
+  if (!data.games)
+    return (
+      <>
+        <h1>Track Record</h1>
+        <p>No finished games yet.</p>
+      </>
+    );
+  const days = data.running.slice(
+    data.running.findIndex((r) => r.games >= Math.min(50, data.games)),
+  );
+  const log = all ? data.log : data.log.slice(0, 20);
+  const left = data.played - data.games;
+  return (
+    <>
+      <small>
+        Track record · {data.season}–{(data.season + 1) % 100}
+      </small>
+      <h1>How good are the forecasts?</h1>
+      <p className="lede">
+        Every forecast of {data.games} games from {shortDay(data.first)} to{" "}
+        {shortDay(data.last)}, scored against the final result.
+      </p>
+      <div className="disclosure">
+        <b>
+          {data.sealed
+            ? `${data.sealed} of ${data.games} forecasts were saved before tip-off.`
+            : "None of these forecasts were saved before tip-off."}
+        </b>{" "}
+        {data.sealed ? "The others" : "They"} were made later, using only games,
+        ratings and injury reports dated before each game. The model was chosen
+        partly on this season’s games, so its score here can flatter it a
+        little.
+        {left > 0 &&
+          ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
+      </div>
+      <Scores rows={data.rows} />
+      <p className="note">
+        Lower is better, except for winners picked. RMSE is the typical miss on
+        the final margin, in points. Log loss and Brier punish confident win
+        chances that turn out wrong. <b>Simple Elo</b> knows only past results.{" "}
+        <b>Home edge</b> gives every home team the average margin of the last
+        three seasons.
+      </p>
+      {data.sealed_rows.length > 0 && (
+        <>
+          <h2>Only forecasts saved before tip-off</h2>
+          <Scores rows={data.sealed_rows} />
+        </>
+      )}
+      <div className="bar">
+        <h2>Error so far</h2>
+        <label>
+          Measure{" "}
+          <select value={measure} onChange={(e) => setMeasure(e.target.value)}>
+            <option value="rmse">Margin RMSE</option>
+            <option value="log_loss">Win log loss</option>
+          </select>
+        </label>
+      </div>
+      <Lines
+        label="Error over all games so far"
+        days={days.map((r) => r.day)}
+        format={(v) => v.toFixed(measure === "rmse" ? 1 : 2)}
+        series={Object.entries(ARMS).map(([key, arm]) => ({
+          key,
+          ...arm,
+          values: days.map((r) => r[measure][key]),
+        }))}
+      />
+      <p className="note">
+        Over all games up to each day. The first {days[0].games} games are left
+        out because early averages jump around.
+      </p>
+      <h2>When JALEN says 70%, does it happen 70% of the time?</h2>
+      <section className="linked">
+        <Calibration bins={data.calibration} />
+        <p>
+          Dots on the dashed line are perfect. Bigger dots hold more games. The
+          bars show how far luck alone could move each dot, at 95%.
+        </p>
+      </section>
+      <h2>Game by game</h2>
+      <Table
+        rows={log.map((g) => ({ ...g, id: g.game_id }))}
+        columns={[
+          {
+            key: "date",
+            title: "Date",
+            text: true,
+            show: (g) => shortDay(g.date),
+          },
+          {
+            key: "home",
+            title: "Game",
+            text: true,
+            show: (g) => `${g.away} at ${g.home}`,
+          },
+          {
+            key: "margin",
+            title: "Home by, forecast",
+            show: (g) => signed(g.margin),
+          },
+          {
+            key: "chance",
+            title: "Home win chance",
+            show: (g) => percent(g.chance),
+          },
+          {
+            key: "actual",
+            title: "Home by, actual",
+            show: (g) => signed(g.actual, 0),
+          },
+          {
+            key: "sealed",
+            title: "Saved before tip",
+            show: (g) => (g.sealed ? "Yes" : "No"),
+          },
+        ]}
+      />
+      {!all && data.log.length > log.length && (
+        <button className="more" onClick={() => setAll(true)}>
+          Show all {data.log.length} games
+        </button>
+      )}
+    </>
+  );
+}

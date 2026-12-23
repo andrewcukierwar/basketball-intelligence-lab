@@ -1786,3 +1786,12 @@ V2 remains the event source of record.
 - **Alternatives.** Separate live code would be faster but could drift from the tested models. A nightly refit is simpler but slower, and gives the same numbers.
 - **Consequences.** About 8 minutes a night and 6 per refresh, under 6 GB for the largest step. An export appears whole or not at all. Betting data is never read.
 - **Links:** [report](research/m12-live-runner.md), [runbook](refresh.md#nightly-runner-for-2026-27-865), [export fields](live-exports.md), [#865](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/865)
+
+## ADR-0103 — Serve the website from checked JSON files, and say which forecasts were saved before tip-off (#873)
+
+- **Status.** Accepted 2026-12-22. **Evidence class:** Inferred. The site stays local; publishing needs #49.
+- **Context.** M13's pages need real model output, but web code must not fit models, read private pickles or show stale or invented numbers by accident.
+- **Decision.** `bil.site.build` turns a sealed export and its run into JSON after checking every hash. The API only serves those files. Missing data is an error, never a fixture. The headline rating is JALEN's current estimate, compared with the same estimate before opening night.
+- **Track Record.** A live forecast written before tip-off replaces the one rebuilt later from dated information. Both kinds are counted openly, next to an untuned Elo and a home edge.
+- **Consequences.** The site must be rebuilt after each nightly run. Until a live job is installed, every scored forecast is a rebuilt one.
+- **Links:** [guide](site.md), [#873](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/873)

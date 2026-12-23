@@ -1,0 +1,132 @@
+"""The one door between the nightly runner (#865) and the website (#873).
+
+``Edition.open`` finds the newest export and the run behind it. Every file read through it is first
+checked against the receipts that the export's manifest lists, so the site can only show what the
+runner sealed.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from bil.data import sdv_live
+from bil.data.pilot_sources import sha256_file
+from bil.live import export
+
+
+class SourceError(ValueError):
+    """An export is missing, broken or changed. The site must not be built from it."""
+
+
+def _json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def runs(root: Path) -> Iterator[tuple[Path, Path, str]]:
+    """Each finished run with its export folder and the manifest hash it recorded."""
+    for path in sorted((root / "runs").glob("*/*/done.json")):
+        made = _json(path).get("export")
+        if made:
+            yield path.parent, Path(made["folder"]), made["manifest_sha256"]
+
+
+@dataclass(frozen=True)
+class Edition:
+    root: Path
+    run: Path  # the nightly build or refresh behind the newest export
+    night: Path  # the nightly build it rests on
+    export: Path
+    manifest: Mapping[str, Any]
+
+    @classmethod
+    def open(cls, root: Path) -> Edition:
+        pointer = root / "latest.json"
+        if not pointer.exists():
+            raise SourceError(f"no export in {root}")
+        latest = _json(pointer)
+        folder, digest = root / latest["folder"], latest["manifest_sha256"]
+        if sha256_file(folder / "manifest.json") != digest:
+            raise SourceError("latest.json does not match its export")
+        manifest = export.verify(folder)
+        if manifest["schema"].split(".")[0] != export.SCHEMA.split(".")[0]:
+            raise SourceError(f"cannot read export schema {manifest['schema']}")
+        run = next((r for r, _, sealed in runs(root) if sealed == digest), None)
+        if run is None:
+            raise SourceError("no finished run made the newest export")
+        return cls(root, run, run.parent / manifest["nightly"], folder, manifest)
+
+    @property
+    def day(self) -> date:
+        return date.fromisoformat(self.manifest["day"])
+
+    def table(self, name: str) -> list[dict[str, Any]]:
+        """A table of the export. ``open`` has checked it."""
+        if f"{name}.json" not in self.manifest["files"]:
+            return []
+        rows: list[dict[str, Any]] = _json(self.export / f"{name}.json")
+        return rows
+
+    def _receipt(self, step: str) -> tuple[Path, dict[str, Any]]:
+        for folder, listed in (
+            (self.run, self.manifest["steps"]), (self.night, self.manifest["nightly_steps"] or {}),
+        ):  # fmt: skip
+            if step in listed:
+                path = folder / f"steps/{step}.json"
+                if sha256_file(path) != listed[step]:
+                    raise SourceError(f"the {step} receipt changed after the export")
+                return folder, _json(path)
+        raise SourceError(f"the export lists no {step} step")
+
+    def file(self, step: str, name: str) -> Path:
+        """A file that ``step`` made, if it is unchanged."""
+        folder, receipt = self._receipt(step)
+        if sha256_file(folder / name) != receipt["files"].get(name):
+            raise SourceError(f"{name} changed after the export")
+        return folder / name
+
+    def capture(self) -> Path:
+        """The night's download, with every file checked."""
+        folder, receipt = self._receipt("season")
+        path = folder / "capture"
+        if sha256_file(path / "capture.json") != receipt["checks"]["capture_sha256"]:
+            raise SourceError("the download changed after the export")
+        sdv_live.load_capture(path)
+        return path
+
+
+def rows(sql: str, *parameters: Any) -> list[dict[str, Any]]:
+    with duckdb.connect() as db:
+        cursor = db.execute(sql, [str(p) if isinstance(p, Path) else p for p in parameters])
+        names = [c[0] for c in cursor.description]
+        return [dict(zip(names, r, strict=True)) for r in cursor.fetchall()]
+
+
+def sealed_forecasts(root: Path) -> dict[str, dict[str, Any]]:
+    """The last forecast of each game that was really written before its tip-off.
+
+    A replay, or any run whose clock was set by hand, never counts.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    newest: dict[str, str] = {}
+    for _, folder, digest in runs(root):
+        if sha256_file(folder / "manifest.json") != digest:
+            raise SourceError(f"the manifest of {folder.name} changed after it was made")
+        manifest = _json(folder / "manifest.json")
+        early = {g for g, before in manifest["made_before_tip"].items() if before}
+        if manifest["clock_given"] or not early:
+            continue
+        if sha256_file(folder / "games.json") != manifest["files"]["games.json"]["sha256"]:
+            raise SourceError(f"the games of {folder.name} changed after they were made")
+        for g in _json(folder / "games.json"):
+            game = g["game_id"]
+            if game in early and manifest["written_at"] > newest.get(game, ""):
+                newest[game] = manifest["written_at"]
+                found[game] = g
+    return found

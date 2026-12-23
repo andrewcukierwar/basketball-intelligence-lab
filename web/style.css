@@ -7,7 +7,8 @@
   background: var(--paper);
   color: var(--ink);
   font:
-    16px/1.45 Arial,
+    16px/1.5 "Inter Variable",
+    Arial,
     sans-serif;
   font-variant-numeric: tabular-nums;
 }
@@ -31,9 +32,10 @@ button {
 h1,
 h2 {
   font:
-    bold 2rem/1 Georgia,
+    650 1.7rem/1.1 "Source Serif 4 Variable",
+    Georgia,
     serif;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
   margin: 10px 0;
 }
 .logo {
@@ -74,7 +76,7 @@ main {
 h1 {
   font-size: clamp(2.4rem, 5vw, 4rem);
 }
-section {
+.linked {
   display: grid;
   grid-template-columns: 3fr 2fr;
   align-items: center;
@@ -82,23 +84,135 @@ section {
   border-top: 1px solid;
   padding: 16px 0;
 }
-.plot {
+.lede {
+  font-size: 1.05rem;
+  max-width: 46em;
+}
+.note {
+  font-size: 0.85rem;
+  color: #46566b;
+  max-width: 58em;
+}
+.notice,
+.disclosure {
+  background: var(--stone);
+  border-left: 4px solid var(--blue);
+  padding: 10px 14px;
+  margin: 16px 0;
+}
+.plot,
+.chart {
   width: 100%;
-  max-height: 375px;
+  display: block;
   fill: currentColor;
   font-size: 11px;
 }
-circle {
+figure .chart {
+  max-width: 860px;
+  touch-action: pan-y;
+}
+.grid {
+  stroke: #ddd8cb;
+  stroke-width: 1;
+}
+.reference {
+  stroke: currentColor;
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+.zone {
+  font-style: italic;
+  fill: #46566b;
+}
+.name {
+  font-weight: 700;
+  font-size: 13px;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4px;
+}
+.main {
+  --series: var(--blue);
+}
+.dark {
+  --series: var(--ink);
+}
+.quiet {
+  --series: #8a7f69;
+}
+.pick {
+  --series: var(--pick);
+}
+.line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.band {
+  fill: var(--series);
+  opacity: 0.13;
+}
+.end {
+  font-weight: 600;
+}
+.error {
+  stroke: var(--series);
+  stroke-width: 1.5;
+}
+.mark {
+  fill: var(--series);
+}
+.calibration {
+  max-width: 460px;
+}
+figure {
+  margin: 0;
+}
+figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 0.85rem;
+  padding: 4px 0;
+}
+figcaption span {
+  border-left: 4px solid var(--series);
+  padding-left: 6px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0 24px;
+}
+.tiles div {
+  border-top: 1px solid;
+  padding: 10px 0;
+}
+.tiles dt {
+  font-size: 0.85rem;
+}
+.tiles dd {
+  margin: 0;
+  font:
+    600 2rem/1.1 "Source Serif 4 Variable",
+    Georgia,
+    serif;
+}
+.plot circle {
   fill: var(--blue);
+  fill-opacity: 0.75;
   cursor: pointer;
   stroke: var(--paper);
 }
-circle:hover,
-circle:focus {
+.plot circle:hover,
+.plot circle:focus {
   stroke: var(--ink);
+  outline: none;
 }
-circle[aria-pressed="true"] {
+.plot circle[aria-pressed="true"] {
   fill: var(--pick);
+  fill-opacity: 1;
   stroke: var(--ink);
 }
 aside {
@@ -122,12 +236,17 @@ aside a {
   display: inline-block;
   margin-top: 15px;
 }
-input {
+input,
+select {
   padding: 10px;
   background: transparent;
   border: 1px solid;
   font: inherit;
   max-width: 100%;
+}
+.controls {
+  border: 0;
+  gap: 12px;
 }
 .scroll {
   overflow: auto;
@@ -146,7 +265,7 @@ td {
 th {
   background: var(--stone);
 }
-:is(td, th):nth-child(-n + 2) {
+.text {
   text-align: left;
 }
 button {
@@ -156,11 +275,23 @@ button {
   cursor: pointer;
   padding: 4px;
 }
-tbody svg {
+.spark {
   vertical-align: middle;
   color: var(--blue);
 }
-tr:has(button) {
+.spark polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.plain {
+  color: inherit;
+  text-align: left;
+}
+.more {
+  margin: 12px 0;
+}
+tbody tr:has(button) {
   cursor: pointer;
 }
 tbody tr:hover {
@@ -170,7 +301,7 @@ tbody tr.selected {
   background: #f5842626;
   box-shadow: inset 4px 0 var(--pick);
 }
-.selected svg {
+.selected .spark {
   color: var(--pick);
 }
 footer {
@@ -179,11 +310,12 @@ footer {
   font-size: 0.9rem;
 }
 @media (max-width: 700px) {
-  section {
+  .linked {
     display: block;
   }
   nav {
-    font-size: 0.86rem;
+    font-size: 0.8rem;
+    gap: 0 2.4vw;
   }
   aside {
     padding: 16px;
