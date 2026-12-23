@@ -48,9 +48,11 @@ test("one player still has the line to compare with, and shows focus", async ({
   page,
 }) => {
   await page.goto("/");
+  await expect(page.locator(".plot circle").first()).toBeVisible();
   const names = await page
     .locator(".plot circle")
     .evaluateAll((all) => all.map((c) => c.getAttribute("aria-label")));
+  expect(names.length).toBeGreaterThan(5);
   for (const name of names) {
     await page.getByRole("searchbox").fill(name);
     await expect(page.locator(".plot circle")).toHaveCount(1);
