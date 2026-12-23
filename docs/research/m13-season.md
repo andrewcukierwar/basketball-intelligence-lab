@@ -68,7 +68,7 @@ Ours / rival. The strength was not chosen on the later seasons. Chances of a rou
 | | 2018-19 to 2022-23 | 2023-24 to 2025-26 |
 | --- | ---: | ---: |
 | Win total, RMSE | 4.56 / 5.04 | 5.32 / 5.36 |
-| Win total, CRPS | 2.52 / 2.78 | 2.96 / 2.98 |
+| Win total, CRPS | 2.52 / 2.78 | 2.95 / 2.98 |
 | Real total inside the 80% range | 83% / 82% | 79% / 78% |
 | Playoffs, Brier | 0.122 / 0.139 | 0.088 / 0.087 |
 | Playoffs, log loss | 0.371 / 0.420 | 0.276 / 0.274 |

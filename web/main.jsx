@@ -45,7 +45,7 @@ const tools = [
   [
     "/research/props",
     "Player chances",
-    "The chance of any stat line, alone or together with others in the same game, and how players’ fantasy nights move together.",
+    "The chance of any stat line, alone or together with others in the same game, and the range of two or three players’ fantasy points.",
   ],
   [
     "/research/fantasy",
