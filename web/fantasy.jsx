@@ -195,6 +195,10 @@ export function Fantasy({ data }) {
       </fieldset>
       {found.length ? (
         <Table
+          copy={{
+            title: "Fantasy rankings from JALEN and DARKO+",
+            kind: "estimate",
+          }}
           columns={[
             { key: "rank", title: "Rank" },
             {

@@ -12,13 +12,18 @@ const NAMES = Object.fromEntries(
 );
 NAMES.close = "Closing line";
 
-function Scores({ rows }) {
+function Scores({ rows, title }) {
   const best = (key, dir) =>
     Math[dir > 0 ? "max" : "min"](...rows.map((r) => r[key]));
   const cell = (key, dir, show) => (r) =>
     r[key] === best(key, dir) ? <b>{show(r[key])}</b> : show(r[key]);
   return (
     <Table
+      copy={{
+        title,
+        kind: "record",
+        note: "Lower is better, except for winners picked.",
+      }}
       rows={rows.map((r) => ({ ...r, id: r.key }))}
       columns={[
         {
@@ -138,7 +143,10 @@ function Market({ data }) {
         than the line’s (95% range {signed(gap.low, 2)} to {signed(gap.high, 2)}
         ).
       </p>
-      <Scores rows={data.rows.filter((r) => r.key !== "home")} />
+      <Scores
+        title={`Forecasts against closing lines, ${data.games} games to ${data.last}`}
+        rows={data.rows.filter((r) => r.key !== "home")}
+      />
       <p className="note">
         This is not a fair race. JALEN uses injury reports from at least 30
         minutes before tip-off, while the closing line can use news up to the
@@ -202,7 +210,10 @@ export function Record({ data }) {
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
-      <Scores rows={data.rows} />
+      <Scores
+        title={`JALEN track record, ${data.games} games, ${data.sealed} of them forecast before tip-off`}
+        rows={data.rows}
+      />
       <p className="note">
         Lower is better, except for winners picked. RMSE is the typical miss on
         the final margin, in points. Log loss and Brier punish confident win
@@ -213,7 +224,10 @@ export function Record({ data }) {
       {data.sealed_rows.length > 0 && (
         <>
           <h2>Only forecasts saved before tip-off</h2>
-          <Scores rows={data.sealed_rows} />
+          <Scores
+            title={`Forecasts saved before tip-off, ${data.sealed} games`}
+            rows={data.sealed_rows}
+          />
         </>
       )}
       <Market data={data.market} />

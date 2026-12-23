@@ -91,6 +91,11 @@ export function Impact({ data }) {
         to {shortDay(board.scored_through)}.
       </p>
       <Table
+        copy={{
+          title: `Player ratings on Hoop Impact Bench (${BOARDS[chosen].name.toLowerCase()})`,
+          kind: "record",
+          note: "Net error: lower is better. JALEN is scored by BILL on HIB's rules; it is not an official submission. Data: hoopimpactbench.org, LUMA Basketball Research, CC BY 4.0.",
+        }}
         selected="jalen"
         rows={rows}
         columns={[

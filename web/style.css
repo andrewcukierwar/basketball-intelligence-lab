@@ -719,3 +719,6 @@ pre.warn {
   font-size: 1.3rem;
   padding: 0 8px;
 }
+.copy {
+  font-size: 0.85rem;
+}

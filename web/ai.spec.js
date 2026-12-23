@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+import { markdown, words } from "./ai.js";
+
+test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+async function copied(page, address) {
+  await page.goto(address);
+  await page.getByRole("button", { name: "Copy for AI" }).first().click();
+  await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+  return page.evaluate(() => navigator.clipboard.readText());
+}
+
+test("a copied table keeps what the page shows", () => {
+  const text = markdown(
+    [
+      { key: "name", title: "Name" },
+      { key: "net", title: ["Net ", { props: { children: "±" } }] },
+      { key: "spark", title: "", fixed: true },
+    ],
+    [{ name: "A | B\nC", net: 0, spark: {} }],
+  );
+  expect(text).toBe("| Name | Net ± |\n| --- | --- |\n| A \\| B C | 0 |");
+  expect(words([null, false, 0, "x"])).toBe("0x");
+  const long = Array.from({ length: 201 }, (_, i) => ({ name: `${i}` }));
+  expect(markdown([{ key: "name", title: "Name" }], long)).toContain(
+    "(The first 200 of 201 rows.)",
+  );
+});
+
+test("every main table and page can be copied with its edition", async ({
+  page,
+  request,
+}) => {
+  const edition = await (await request.get("/api/edition")).json();
+  for (const [address, kind] of [
+    ["/", "Model estimates"],
+    ["/teams", "Model estimates"],
+    ["/forecasts", "Model estimates"],
+    ["/research/season", "Model estimates"],
+    ["/research/fantasy", "Model estimates"],
+    ["/track-record", "How earlier forecasts"],
+    ["/research/ratings", "How earlier forecasts"],
+  ]) {
+    const text = await copied(page, address);
+    expect(text, address).toMatch(/^# .+\n\n\*\*INVENTED TEST DATA/);
+    expect(text, address).toContain(kind);
+    expect(text, address).toContain(
+      `${edition.day} edition (${edition.id || "no id"})`,
+    );
+    expect(text, address).not.toMatch(/undefined|\[object Object\]|NaN/);
+  }
+});
+
+test("a copied table follows the filter", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("searchbox").fill("nyk");
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await page.getByRole("button", { name: "Copy for AI" }).last().click();
+  await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text.match(/^\| /gm)).toHaveLength(4); // the names, the line and two players
+});
+
+test("a copied profile puts hindsight last, under its warning", async ({
+  page,
+  request,
+}) => {
+  const { players } = await (await request.get("/api/players")).json();
+  await page.goto(`/players/${players[0].id}`);
+  await page.getByRole("button", { name: "Copy for AI" }).first().click();
+  await expect(page.getByText("Copied", { exact: true })).toBeVisible();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  const [ahead, back] = text.split("## What actually happened");
+  expect(text).toContain(`# ${players[0].name}: JALEN profile`);
+  expect(back).toContain("HINDSIGHT");
+  expect(ahead).not.toMatch(/happened|"credit"|hindsight/i);
+  JSON.parse(ahead.match(/```json\n(.+)\n```/)[1]);
+  JSON.parse(back.match(/```json\n(.+)\n```/)[1]);
+});
+
+test("llms.txt and the OpenAPI file are served by the site", async ({
+  request,
+}) => {
+  const guide = await (await request.get("/llms.txt")).text();
+  expect(guide).toMatch(/^# BILL/);
+  const { paths } = await (await request.get("/api/openapi.json")).json();
+  expect(Object.keys(paths).length).toBeGreaterThan(10);
+  for (const path of Object.keys(paths)) expect(guide).toContain(path);
+});

@@ -199,6 +199,17 @@ picks gave.
 - **Copy schema for your AI** copies the tables, column meanings, sample rows and rules of the current edition, for use in any assistant. The site calls no language model.
 - A text color gets three colors for its most common values and grey for the rest; more could not be told apart. A chart draws at most 3,000 points or 30 bars.
 
+## For AI assistants (#891)
+
+BILL calls no language model. Readers can hand its numbers to their own:
+
+- **Copy for AI** on profiles, forecasts and the main tables copies Markdown with the edition, the units and whether the numbers look ahead or back. A profile's hindsight comes last, under its own warning.
+- **`/llms.txt`** explains the numbers and lists every address. `/api/openapi.json` is the same list for programs. Both are made from `api.py`, so a new address appears by itself; it needs a docstring.
+- **`web/mcp_server.py`** offers eight read-only tools over the Model Context Protocol ([setup](../web/README.md#connect-an-ai-assistant-891)). Each calls the function behind a web page, so there is no second copy
+  of the arithmetic. A call reads one edition and names it. Missing, broken or outdated site data is an error. Hindsight comes only under `hindsight` in a profile.
+
+What an assistant receives leaves this machine. The tool for trades includes payrolls from the private salary file ([ADR-0113](DECISIONS.md)) with a note; remove `salaries.json` to keep them out.
+
 ## Track Record
 
 A forecast is **saved before tip-off** if a live run that used the real clock wrote it before the game started. The last such

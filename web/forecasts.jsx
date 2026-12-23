@@ -1,5 +1,14 @@
 import React, { useContext, useMemo, useState } from "react";
-import { Edition, percent, signed, Table, useApi } from "./lib.jsx";
+import { game, games } from "./ai.js";
+import {
+  About,
+  Copy,
+  Edition,
+  percent,
+  signed,
+  Table,
+  useApi,
+} from "./lib.jsx";
 
 const clock = (iso) =>
   new Date(iso).toLocaleTimeString("en-US", {
@@ -60,6 +69,7 @@ function reportLine(g) {
 }
 
 export function Forecasts({ data }) {
+  const edition = useContext(About);
   return (
     <>
       <small>JALEN · Forecasts</small>
@@ -91,6 +101,9 @@ export function Forecasts({ data }) {
           </article>
         ))}
       </div>
+      <p className="copy">
+        <Copy text={() => games(data, edition)}>Copy for AI</Copy>
+      </p>
     </>
   );
 }
@@ -293,6 +306,7 @@ function WhatIf({ g }) {
 }
 
 export function Game({ g }) {
+  const edition = useContext(About);
   const whole = (v) => v.toFixed(0);
   return (
     <>
@@ -320,6 +334,9 @@ export function Game({ g }) {
       <p className="note">
         {reportLine(g)} The forecast uses nothing after {clock(g.report.cutoff)}
         , 30 minutes before tip-off, and no betting data.
+      </p>
+      <p className="copy">
+        <Copy text={() => game(g, edition)}>Copy for AI</Copy>
       </p>
       <h2>How sure is it?</h2>
       <div className="scroll" tabIndex="0" role="region" aria-label="Ranges">

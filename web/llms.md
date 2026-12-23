@@ -1,0 +1,27 @@
+BILL (Basketball Intelligence Learning Lab) is a private, noncommercial research site. Its numbers come from JALEN,
+an **experimental** model, and are rebuilt every night. Do not republish them.
+
+## Rules for using the numbers
+
+- **Name the edition.** `/api/edition` gives its day, cutoff and version. Other addresses take `?edition=<id>`, so that several answers come from the same one.
+- **If `synthetic` is true, every name and number is invented.**
+- **Give the uncertainty.** `net_sd` is a standard deviation: the 95% range is 1.96 times that. `low` and `high` are 80% ranges for wins, WAR and trades, and 95% ranges in `/api/record`. `p10` to `p90` is an 80% range.
+- **Keep hindsight apart.** `happened` in a profile and the `hindsight` table say what finished games were worth. They are not ratings or forecasts, and nothing in a forecast uses them.
+- **Forecasts can be replays.** In `/api/record`, `sealed` counts the forecasts saved before tip-off and `signed` those with an outside timestamp. The others were made later from information dated before each game.
+- What-if answers are hypothetical. Chances of stat lines are model estimates, not betting advice.
+- Salaries, where present, are for private use only.
+
+## What the words mean
+
+| Word | Meaning |
+| --- | --- |
+| `offense`, `defense`, `net` | Rating in points per 100 possessions. 0 is the average of all rated players. Higher defense is better |
+| `projection` | The same rating before opening night, or before a later starter's first game |
+| `war` | Projected wins above a replacement player (rated -1.5) over a full 82 games. `happened.war` is hindsight: wins so far |
+| `parts` | What a rating is made of. `on_court` is what results with the player on court add to the box score |
+| `percentile` | Among regular players; 100 is best |
+| `margin` | Home points minus away points. `home_win_probability` runs from 0 to 1 |
+| `share` | Share of games played, or of possessions, from 0 to 1 |
+| `rmse`, `log_loss`, `brier` | Forecast errors; lower is better |
+
+`/api/explore` lists flat tables with the meaning of every column, and `/api/explore/{table}` holds their values, column by column.

@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { Bars } from "./profile.jsx";
-import { Edition, shortDay, sorted, Table } from "./lib.jsx";
+import { Copy, Edition, shortDay, sorted, Table } from "./lib.jsx";
 import {
   axis,
   BARS,
@@ -340,7 +340,7 @@ function Scatter({ rows, columns, state, whole }) {
   );
 }
 
-function Results({ rows, columns, state, change, whole }) {
+function Results({ rows, columns, state, change, whole, back }) {
   const by = Object.fromEntries(columns.map((c) => [c.name, c]));
   const axes = (kinds, name) => by[name] && kinds.includes(by[name].type);
   const names =
@@ -411,6 +411,10 @@ function Results({ rows, columns, state, change, whole }) {
           rows={shown.map((r, i) => ({ id: i, r }))}
           sort={state.sort ?? {}}
           setSort={(sort) => change({ sort })}
+          copy={{
+            title: "BILL explore result",
+            kind: back ? "hindsight" : "estimate",
+          }}
         />
       )}
     </>
@@ -545,26 +549,7 @@ function Filters({ state, columns, change }) {
   );
 }
 
-function Copy({ children, text }) {
-  const [said, say] = useState("");
-  return (
-    <>
-      <button
-        onClick={() =>
-          navigator.clipboard
-            .writeText(text())
-            .then(() => say("Copied"))
-            .catch(() => say("The browser did not allow copying"))
-        }
-      >
-        {children}
-      </button>
-      <span role="status">{said}</span>
-    </>
-  );
-}
-
-function Sql({ tables, state, change, draft, setDraft, setReads }) {
+function Sql({ tables, state, change, draft, setDraft, setReads, back }) {
   const id = useContext(Edition);
   const [answer, setAnswer] = useState({});
   const [again, setAgain] = useState(0);
@@ -631,6 +616,7 @@ function Sql({ tables, state, change, draft, setDraft, setReads }) {
             state={state}
             change={change}
             whole={found.rows.map((r) => r[state.color])}
+            back={back}
           />
         </>
       )}
@@ -638,7 +624,7 @@ function Sql({ tables, state, change, draft, setDraft, setReads }) {
   );
 }
 
-function Builder({ tables, state, change }) {
+function Builder({ tables, state, change, back }) {
   const id = useContext(Edition);
   const table = tables.find((t) => t.name === state.table);
   const [answer, setAnswer] = useState({});
@@ -688,6 +674,7 @@ function Builder({ tables, state, change }) {
           columns={table.columns}
           state={state}
           change={change}
+          back={back}
           whole={
             state.color ? data.values[data.columns.indexOf(state.color)] : []
           }
@@ -797,14 +784,24 @@ export function Explore({ data, edition }) {
       </div>
       {looksBack && (
         <p className="notice" role="note">
-          <b>Hindsight.</b> This says what happened in finished games. It is not
-          a rating and not a forecast.
+          <b>May include hindsight.</b> Hindsight says what happened in finished
+          games. It is not a rating and not a forecast.
         </p>
       )}
       {state.sql == null ? (
-        <Builder {...{ tables, state, change }} />
+        <Builder {...{ tables, state, change, back: looksBack }} />
       ) : (
-        <Sql {...{ tables, state, change, draft, setDraft, setReads }} />
+        <Sql
+          {...{
+            tables,
+            state,
+            change,
+            draft,
+            setDraft,
+            setReads,
+            back: looksBack,
+          }}
+        />
       )}
       <p className="note">
         Ratings are JALEN’s estimates in points per 100 possessions. A link
