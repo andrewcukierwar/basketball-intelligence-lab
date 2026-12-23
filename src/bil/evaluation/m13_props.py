@@ -43,11 +43,11 @@ from bil.evaluation.sub13_development import private_output, write
 from bil.live import heads
 from bil.live.steps import Config, enter
 from bil.models.m12_anchored_sim import Constants
+from bil.site.props import PLAYS
 
 FloatArray = NDArray[np.float64]
 SEASONS, CHOOSE = (2021, 2022, 2023, 2024, 2025), (2021, 2022)
 DRAWS = 2000
-PLAYS = 12.0  # projected minutes that make a player worth a question
 SUMS = {"pra": (0, 1, 2), "pr": (0, 1), "pa": (0, 2), "ra": (1, 2), "stocks": (4, 5)}
 #: DraftKings' published scoring, in the order of ``STATS``
 DFS = np.array([1.0, 1.25, 1.5, 0.5, 2.0, 2.0, -0.5, 0.0])

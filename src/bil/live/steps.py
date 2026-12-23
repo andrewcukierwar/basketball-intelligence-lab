@@ -36,6 +36,7 @@ from bil.models.m12_anchored_sim import Constants
 
 ROOT = Path(__file__).resolve().parents[3]
 NO_GAMES, NOT_READY = 3, 4  # exit codes
+PROP_DRAWS = 5000  # per game, for chances of player stats together
 MOVEMENT_AGE = timedelta(hours=36)  # the page is captured twice a day
 MODELS = ("joint_context", "joint", "v10")
 
@@ -450,7 +451,7 @@ def props(c: Config, a: argparse.Namespace) -> dict[str, Any]:
             raise ValueError("the simulator has other players than the stat lines")
         found[f"{g.game_id:010d}"] = {
             "players": [int(p) for p in np.concatenate(order)], "draws": PROP_DRAWS,
-            "data": pack(d.points, d.active, d.players),
+            "data": heads.packed(d),
         }  # fmt: skip
     live.save(a.folder / "props.pkl", found)
     return {"games": len(found), "draws": PROP_DRAWS}

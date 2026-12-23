@@ -32,6 +32,7 @@ from bil.models import m12_anchored_sim as sim
 from bil.models import m12_direct_margin_v2 as v2
 from bil.models.plus2 import darko
 from bil.models.plus2.data import Players, load_possessions
+from bil.site import props
 
 FloatArray = NDArray[np.float64]
 LINE_ARM = "all"  # #845's choice
@@ -213,3 +214,12 @@ def simulator_inputs(
 def simulate(g: anchored.Game, k: sim.Constants, draws: int = anchored.DRAWS) -> sim.Draws:
     """The same draws as #795 and #839: one fixed seed per game."""
     return sim.simulate(g.sides[0], g.sides[1], g.pace, k, draws, (795, g.game_id))
+
+
+def packed(d: sim.Draws) -> bytes:
+    """The draws as ``bil.site.props`` reads them, without a numeric library."""
+    parts = [d.points.T]
+    for there, stats in zip(d.active, d.players, strict=True):
+        wide = np.where(there[:, :, None], np.minimum(stats, props.OUT - 1), props.OUT)
+        parts.append(wide.transpose(1, 2, 0).reshape(-1, len(d.points)))
+    return bytes(np.concatenate(parts).astype(np.uint8).tobytes())

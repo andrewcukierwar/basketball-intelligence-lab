@@ -12,7 +12,7 @@ from pathlib import Path
 
 from invented import synthetic
 
-SCHEMA = "1.3"  # of bil.site.build
+SCHEMA = "1.4"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
@@ -22,14 +22,26 @@ class NoData(Exception):
 
 def page(name: str, edition: str | None = None) -> object:
     """A page of the newest edition, or of the one that the reader's other pages came from."""
+    found = _find(f"{name}.json", edition)
+    return json.loads(found.read_text()) if isinstance(found, Path) else found
+
+
+def draws(game: str, edition: str | None = None) -> bytes:
+    """A game's simulated draws, as ``bil.site.props`` reads them."""
+    found = _find(f"props/{game}.bin", edition)
+    data = found.read_bytes() if isinstance(found, Path) else found
+    assert isinstance(data, bytes)
+    return data
+
+
+def _find(name: str, edition: str | None) -> object:
+    """The file, or the made-up page itself."""
     source = os.environ.get("BILL_LIVE")
     if not source:
         raise NoData("Set BILL_LIVE to the nightly runner's output folder")
     if source == "synthetic":
         pages = synthetic()
-        if name not in pages:
-            raise KeyError(name)
-        return pages[name]
+        return pages[name.removesuffix(".json")]
     site = Path(source) / "site"
     try:
         chosen = edition or json.loads((site / "latest.json").read_text())["folder"]
@@ -41,7 +53,7 @@ def page(name: str, edition: str | None = None) -> object:
         raise NoData("No site data yet: run python -m bil.site.build") from error
     if schema != SCHEMA:
         raise NoData(f"Site data has schema {schema}: rebuild it")
-    path = folder / f"{name}.json"
+    path = folder / name
     if not path.is_file():
         raise KeyError(name)
-    return json.loads(path.read_text())
+    return path

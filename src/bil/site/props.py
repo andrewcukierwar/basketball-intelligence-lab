@@ -21,6 +21,7 @@ DFS, FANTASY = (4, 5, 6, 2, 8, 8, -2, 0), "fantasy"
 TENS = (0, 1, 2, 4, 5)
 MOST_LEGS = 5  # the most that was tested
 FEWEST = 1000  # draws in which all named players appear
+PLAYS = 12.0  # projected minutes of the players that were tested
 OUT = 255  # what every stat says in a draw the player sits out
 
 
@@ -28,22 +29,11 @@ class Unanswerable(ValueError):
     """The question names no player, asks a kind that was not tested, or has too few draws."""
 
 
-def pack(points: Any, active: Any, players: Any) -> bytes:
-    """One game's draws as bytes: home points, away points, then each player's eight stats.
-
-    ``points`` is draws x 2; ``active`` and ``players`` hold one array per side, as in ``Draws``.
-    """
-    import numpy as np
-
-    parts = [points.T]
-    for there, stats in zip(active, players, strict=True):
-        wide = np.where(there[:, :, None], np.minimum(stats, OUT - 1), OUT)
-        parts.append(wide.transpose(1, 2, 0).reshape(-1, len(points)))
-    return bytes(np.concatenate(parts).astype(np.uint8).tobytes())
-
-
 class Draws:
-    """One game's draws. ``people`` are the player ids in the file's order."""
+    """One game's draws, one byte a number: home points, away points, then each player's stats.
+
+    ``people`` are the player ids in the file's order. ``bil.live.heads.packed`` writes the bytes.
+    """
 
     def __init__(self, data: bytes, people: Sequence[int], draws: int) -> None:
         if len(data) != draws * (2 + len(STATS) * len(people)):
@@ -154,9 +144,7 @@ def stack(d: Draws, players: Sequence[int]) -> dict[str, Any]:
     n = len(nights[0])
     # Pairing each player's draw with a later draw of the next player breaks the link.
     moved = [night[i * n // 7 :] + night[: i * n // 7] for i, night in enumerate(nights)]
-    summed, loose = (
-        sorted(sum(v) / 4 for v in zip(*x, strict=True)) for x in (nights, moved)
-    )
+    summed, loose = (sorted(sum(v) / 4 for v in zip(*x, strict=True)) for x in (nights, moved))
     return {
         "mean": sum(summed) / n, **_levels(summed), "unrelated": _levels(loose), "draws": n,
     }  # fmt: skip

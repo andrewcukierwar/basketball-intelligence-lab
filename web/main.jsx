@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
 import { Fantasy } from "./fantasy.jsx";
+import { Props } from "./props.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
 import { Record } from "./record.jsx";
@@ -29,6 +30,11 @@ const section = path.startsWith("/players/")
         : path;
 
 const tools = [
+  [
+    "/research/props",
+    "Player chances",
+    "The chance of any stat line, alone or together with others in the same game, and how players’ fantasy nights move together.",
+  ],
   [
     "/research/fantasy",
     "Fantasy",
@@ -88,6 +94,8 @@ function Page() {
   if (path === "/research") return <Hub />;
   if (path === "/research/fantasy")
     return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
+  if (path === "/research/props")
+    return <Load url="/api/games">{(data) => <Props data={data} />}</Load>;
   if (path === "/track-record")
     return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;
   return (

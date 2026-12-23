@@ -73,3 +73,20 @@ def test_serves_the_newest_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     (old / "players.json").write_text('{"day": "old"}')
     assert client.get("/api/players?edition=20261221T000000Z").json() == {"day": "old"}
     assert client.get("/api/players?edition=../20261221T000000Z").status_code == 503
+
+
+def test_props(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BILL_LIVE", "synthetic")
+    url = "/api/props/0022600500"
+    listed = client.get(url).json()
+    assert "order" not in listed and len(listed["players"]) == 18
+    made = client.get(url + "/chance?leg=100:pts:over:25&leg=101:pts:over:20").json()
+    assert made["all"] > made["unrelated"] + 0.02  # these two score together
+    assert made["draws"] == 1200  # the second plays four games in five
+    assert client.get(url + "/chance?leg=total:under:225").json()["all"] > 0.3
+    assert client.get(url + "/stack?player=100&player=101").json()["p90"] > 50
+    for bad in ("chance", "chance?leg=100:pts:over", "chance?leg=999:pts:over:5",
+                "chance?leg=100:win:over:5", "chance?leg=100:pts:over:nan", "chance?leg=x:pts:over:5",
+                "stack?player=100", "stack?player=100&player=100"):  # fmt: skip
+        assert client.get(f"{url}/{bad}").status_code == 422, bad
+    assert client.get("/api/props/..%2f").status_code == 404

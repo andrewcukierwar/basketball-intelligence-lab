@@ -7,11 +7,11 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from loader import NoData, page
+from loader import NoData, draws, page
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import scenario  # noqa: E402
+from bil.site import props, scenario  # noqa: E402
 
 app = FastAPI(title="BILL")
 
@@ -93,6 +93,65 @@ def what_if(
             "after": scenario.forecast(held["game"], errors, changes),
         }
     except (scenario.Impossible, ValueError) as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/api/props/{game}")
+def prop_list(game: str, edition: str | None = None) -> object:
+    return {k: v for k, v in _props(game, edition).items() if k != "order"}
+
+
+def _props(game: str, edition: str | None) -> dict[str, Any]:
+    if not re.fullmatch(r"\d{10}", game):
+        raise HTTPException(404, "No such game today")
+    try:
+        found = page(f"props/{game}", edition)
+    except KeyError as error:
+        raise HTTPException(404, "No such game today") from error
+    assert isinstance(found, dict)
+    return found
+
+
+def _draws(game: str, edition: str | None, players: list[int]) -> props.Draws:
+    held = _props(game, edition)
+    shown = {p["id"] for p in held["players"]}
+    if not shown.issuperset(players):
+        raise props.Unanswerable("chances are only given for players with 12 or more minutes")
+    return props.Draws(draws(game, edition), held["order"], held["draws"])
+
+
+@app.get("/api/props/{game}/chance")
+def chance(
+    game: str,
+    leg: Annotated[list[str], Query(min_length=1, max_length=props.MOST_LEGS)],
+    edition: str | None = None,
+) -> object:
+    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``."""
+    try:
+        legs: list[dict[str, Any]] = []
+        for one in leg:
+            *who, side, at = one.split(":")
+            if side not in ("over", "under") or len(who) != (1 if who == ["total"] else 2):
+                raise props.Unanswerable(f"cannot read {one}")
+            stat = who[-1]
+            legs.append({"stat": stat, "over": side == "over", "at": float(at)}
+                        | ({} if who == ["total"] else {"player": int(who[0])}))  # fmt: skip
+        named = [x["player"] for x in legs if "player" in x]
+        return props.together(_draws(game, edition, named), legs)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/api/props/{game}/stack")
+def stack(
+    game: str,
+    player: Annotated[list[int], Query(min_length=2, max_length=3)],
+    edition: str | None = None,
+) -> object:
+    """The spread of two or three players' fantasy points together."""
+    try:
+        return props.stack(_draws(game, edition, player), player)
+    except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
 

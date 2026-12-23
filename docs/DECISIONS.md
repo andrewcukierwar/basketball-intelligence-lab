@@ -1820,3 +1820,11 @@ V2 remains the event source of record.
 - **Decision.** Multiply DARKO+'s per-36 rates, a regression for minutes and a regression for the share of games played. In walk-forward tests this beat season averages in every category. League settings, punting and points weights stay in the browser.
 - **Consequences.** The nightly run gains an `outlook` step of about 20 seconds. Injury news reaches it only through missed games. Openings show extra minutes at usual rates plus #792's effect of a bigger role, for points and assists only.
 - **Links:** [guide](site.md), [results](research/m13-outlook.md), [#799](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/799)
+
+## ADR-0107 — Publish player-stat chances by counting draws, one tested kind at a time (#800)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
+- **Context.** #800 forbids uncalibrated chances. The simulator failed one of #795's own checks, so passing in general could not be assumed.
+- **Decision.** Test each kind of question on past seasons with limits set first, and offer only the kinds that pass. Count the simulator's draws for every answer; mixtures with the stat lines did no better. Save 5,000 draws a game and count them on request.
+- **Consequences.** A player's stat with a team win is refused (3.3 points off, limit 3). Any change to the simulator or the lines needs a new run of `bil.evaluation.m13_props`. No betting data is involved.
+- **Links:** [guide](site.md), [results](research/m13-props.md), [#800](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/800)
