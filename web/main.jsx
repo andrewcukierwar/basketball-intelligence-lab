@@ -9,6 +9,7 @@ import { Roster } from "./roster.jsx";
 import { InPlay } from "./inplay.jsx";
 import { Season } from "./season.jsx";
 import { Props } from "./props.jsx";
+import { Movers } from "./movers.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
 import { Explore } from "./explore.jsx";
@@ -36,6 +37,11 @@ const section = path.startsWith("/players/")
         : path;
 
 const tools = [
+  [
+    "/research/movers",
+    "Movers and surprises",
+    "Whose rating moved most, whose team does better than their box scores say, and the players tonight’s games depend on.",
+  ],
   [
     "/explore",
     "Explore the numbers",
@@ -139,6 +145,8 @@ function Page({ edition }) {
   if (path === "/research/live") return <InPlay />;
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;
+  if (path === "/research/movers")
+    return <Load url="/api/movers">{(data) => <Movers data={data} />}</Load>;
   if (path === "/research/styles")
     return <Load url="/api/styles">{(data) => <Styles data={data} />}</Load>;
   if (path === "/research/roster")

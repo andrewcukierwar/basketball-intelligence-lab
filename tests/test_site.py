@@ -17,7 +17,20 @@ from test_scenario import invented
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export, outlook
-from bil.site import build, fantasy, games, library, profiles, record, roster, source, styles, teams
+from bil.site import (
+    build,
+    fantasy,
+    games,
+    library,
+    movers,
+    profiles,
+    record,
+    roster,
+    scenario,
+    source,
+    styles,
+    teams,
+)
 from bil.site import season as season_page
 
 TODAY = date(2026, 10, 24)
@@ -417,6 +430,9 @@ def test_build(tmp_path: Path) -> None:
         ("T1", 1, 1),
     ]
     assert [(p["id"], p["team"]) for p in ending["awards"]["mvp"]] == [(7, "T0")]  # 9 is unrated
+    stands_out = _page(made, "movers")
+    assert stands_out["day"] == "2026-10-24" and set(stands_out["moves"]) == {"14", "30"}
+    assert stands_out["swings"]["games"] == 1
     chart = _page(made, "styles")
     held = chart["rows"]
     assert (held["id"][-1], held["season"][-1], held["team"][-1]) == (7, 2026, "T0")
@@ -675,3 +691,79 @@ def test_an_old_library_is_refused(tmp_path: Path) -> None:
     (folder / "manifest.json").write_text(json.dumps(held))
     with pytest.raises(source.SourceError, match="make it again"):
         profiles.Library.open(tmp_path, 2026)
+
+
+def test_movers_leave_out_noise_and_keep_hindsight_apart() -> None:
+    def listed(i: int, net: float, minutes: int = 500, sd: float = 1.5) -> dict[str, Any]:
+        return {
+            "id": i,
+            "name": f"P{i}",
+            "team": "T0",
+            "minutes": minutes,
+            "net": net,
+            "net_sd": sd,
+        }  # noqa: E501
+
+    def person(then: float, on_court: float, luck: float | None) -> dict[str, Any]:
+        h = None if luck is None else {
+            "raw": {"net": 5.0}, "luck": {"net": luck}, "adjusted": {"net": 5.0 - luck}, "sd": 3.0,
+        }  # fmt: skip
+        return {"regular_minutes": 300, "on_court": on_court, "happened": h,
+                "history": [{"day": "2026-12-08", "net": then}]}  # fmt: skip
+
+    rows = [listed(1, 3.0), listed(2, 1.0), listed(3, 9.0, minutes=299), listed(4, 9.0, sd=1.9),
+            listed(5, 2.0), listed(6, 2.0)]  # fmt: skip
+    people = {1: person(1.0, 1.0, 0.5), 2: person(2.5, -1.0, -0.5), 3: person(0.0, 9.0, 9.0),
+              4: person(0.0, 9.0, 9.0), 5: person(0.0, 0.0, None), 6: person(0.0, 0.0, None)}  # fmt: skip
+    made = movers.page(rows, people, {}, "2026-12-22")
+    assert made == movers.page(rows[::-1], people, {}, "2026-12-22")  # the order does not matter
+    assert made["players"] == 4  # 3 played too little, and 4 is too uncertain
+    fortnight = made["moves"]["14"]
+    assert [(r["id"], r["change"]) for r in fortnight["up"]] == [(1, 2.0), (5, 2.0), (6, 2.0)]
+    assert [(r["id"], r["change"]) for r in fortnight["down"]] == [(2, -1.5)]
+    assert made["moves"]["30"] == {"since": "2026-11-22", "players": 0, "up": [], "down": []}
+    assert [(r["id"], r["box"]) for r in made["box"]["above"]] == [(1, 2.0)]
+    assert [r["id"] for r in made["box"]["below"]] == [2]
+    assert [r["id"] for r in made["hindsight"]["lucky"]] == [1]
+    assert [r["id"] for r in made["hindsight"]["unlucky"]] == [2]
+    assert (made["typical"], made["hindsight"]["typical"]) == (2.9, 5.9)
+    for d in people.values():  # other hindsight changes nothing outside its own part
+        d["happened"] = None
+    other = movers.page(rows, people, {}, "2026-12-22")
+    assert other.pop("hindsight") == {"lucky": [], "unlucky": [], "typical": None}
+    assert other == {k: v for k, v in made.items() if k != "hindsight"}
+    assert movers.page([], {}, {}, "2026-12-22")["swings"] == {
+        "games": 0,
+        "most": [],
+        "undecided": [],
+    }  # noqa: E501
+
+
+def test_swings_are_the_what_if_tools_own_numbers(monkeypatch: pytest.MonkeyPatch) -> None:
+    margins = {(1, "available"): 4.0, (1, "out"): 1.0, (2, "available"): 0.0, (2, "out"): 5.0,
+               (3, "available"): 2.0, (3, "out"): 2.0}  # fmt: skip
+
+    def forecast(game: Any, errors: Any, changes: dict[int, dict[str, str]]) -> dict[str, float]:
+        [(who, change)] = changes.items()
+        if who == 4:
+            raise scenario.Impossible("too few")
+        margin = margins[who, change["status"]]
+        return {"margin": margin, "home_win_probability": 0.5 + margin / 100}
+
+    monkeypatch.setattr(movers.scenario, "forecast", forecast)
+
+    def squad(*players: tuple[int, str]) -> dict[str, Any]:
+        return {"players": [{"id": i, "name": f"P{i}", "status": s} for i, s in players]}
+
+    game = {"home": "AAA", "away": "BBB", "made": "before", "report": {"home_in": True, "away_in": False}, "whatif": {"margin_errors": [], "game": {
+        "home": squad((1, "none"), (4, "none")), "away": squad((2, "questionable"), (3, "doubtful")),
+    }}}  # fmt: skip
+    most, undecided = movers.swings({"1": game}, {1, 2})
+    # The away player's team is 5 points better with them, though the home margin falls.
+    assert [(r["id"], r["team"], r["margin"], r["chance"]) for r in most] == [
+        (2, "BBB", 5.0, 0.05), (1, "AAA", 3.0, 0.03), (3, "BBB", 0.0, 0.0),
+    ]  # fmt: skip
+    assert [(r["profile"], r["reported"]) for r in most] == [
+        (True, False), (True, True), (False, False),
+    ]  # fmt: skip
+    assert [r["id"] for r in undecided] == [2]  # 3 would change nothing

@@ -42,6 +42,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `record.json` | Track Record, with the totals against closing lines |
 | `explore.json`, `explore/<table>.json` | The flat tables of the explore page and what each column means |
 | `styles.json` | The style map: eleven style numbers of every player-season since 2001-02 |
+| `movers.json` | What stands out: rating moves, gaps to the box score, tonight's key players, and luck in hindsight |
 | `impact.json` | JALEN next to other public ratings on Hoop Impact Bench's test |
 
 ## Players
@@ -52,6 +53,16 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
   then, such as a rookie, has the rating from before the first game instead, and the page gives that date. If the play-by-play of
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
 - **Minutes** and games count the regular season up to the day before.
+
+## Movers and surprises (#894)
+
+`/research/movers` sorts numbers that the edition already has. Nothing is fitted and no language model is used, so the same edition always gives the same lists. **Original** choices.
+
+- **Who counts:** players with a regular's minutes (300 once the season is under way) and a rating whose standard deviation is at most 1.25 times the middle regular's.
+- **Rating moves** compare today's rating with the one 14 and 30 days ago. Players without a rating that day are left out. Most moves are smaller than the doubt about the rating itself, and the page says so.
+- **Better or worse than the box score** is the "Results with this player on court" part of the rating.
+- **Who tonight's games depend on** asks the what-if tool twice for every listed player, once available and once out. The minutes limits above do not apply, because the forecast already weighs expected minutes.
+- **Luck** is #794's hindsight, in its own box and under `hindsight` in `movers.json`.
 
 ## Player styles (#892)
 
