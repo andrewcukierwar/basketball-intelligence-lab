@@ -28,29 +28,29 @@ export const SPANS = {
   today: "Today",
 };
 
+const KEYS = [...STATS, ...SHOTS];
+
 /** A player's expected stats over a span, or null if the player has no game in it. */
 export function line(p, span) {
-  if (span === "today") {
-    if (!p.today) return null;
-    // Today's lines have no shot attempts, so those come from the rates.
-    const part = p.today.minutes / 36;
-    return {
-      games: 1,
-      minutes: p.today.minutes,
-      ...Object.fromEntries(STATS.map((k) => [k, p.today[k]])),
-      ...Object.fromEntries(SHOTS.map((k) => [k, p.rates[k] * part])),
-    };
-  }
-  const games =
-    span === "game" ? 1 : p.share * (span === "week" ? p.week : p.left);
+  // Today's game has its own forecast, for players who may play. The usual chance of
+  // playing covers the other games. Today's lines have no shots, so those use the rates.
+  const now = span !== "game" && p.today;
+  const rest = {
+    game: 1,
+    today: 0,
+    week: p.share * p.week,
+    season: p.share * p.left,
+  }[span];
+  const games = rest + (now ? now.active : 0);
   if (!games) return null;
   return {
     games,
-    minutes: p.minutes,
+    minutes: span === "today" ? now.minutes : p.minutes,
     ...Object.fromEntries(
-      [...STATS, ...SHOTS].map((k) => [
+      KEYS.map((k) => [
         k,
-        ((p.rates[k] * p.minutes) / 36) * games,
+        ((p.rates[k] * p.minutes) / 36) * rest +
+          (now ? (now[k] ?? (p.rates[k] * now.minutes) / 36) : 0),
       ]),
     ),
   };
@@ -95,11 +95,19 @@ function scored(rows, pool, weights) {
 export function nineCategory(rows, size, weights = {}) {
   if (!rows.length) return [];
   let made = [...rows].sort((a, b) => b.pts - a.pts);
-  // The rostered group depends on the values and the values on the group, so repeat.
-  for (let i = 0; i < 10; i++)
-    made = scored(rows, made.slice(0, size), weights).sort(
-      (a, b) => b.value - a.value,
-    );
+  // The rostered group depends on the values and the values on the group, so repeat until the
+  // group stays the same. Two groups can take turns for ever; then the last one counts.
+  let group = "";
+  for (let i = 0; i < 100; i++) {
+    const pool = made.slice(0, size);
+    const next = pool
+      .map((r) => r.id)
+      .sort((a, b) => a - b)
+      .join();
+    if (next === group) break;
+    group = next;
+    made = scored(rows, pool, weights).sort((a, b) => b.value - a.value);
+  }
   return made;
 }
 

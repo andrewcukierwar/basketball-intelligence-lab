@@ -167,6 +167,19 @@ test("fantasy values follow their definition", async () => {
   expect(rows[0].pts).toBe(400);
   expect(line(people[0], "week").pts).toBe(40);
   expect(line({ ...people[0], left: 0 }, "season")).toBeNull();
+  // Today's forecast replaces the usual chance of playing for that one game.
+  const now = { active: 0.8, minutes: 18, pts: 9, reb: 1, ast: 1 };
+  const busy = {
+    ...people[0],
+    today: { ...now, fg3m: 0, stl: 0, blk: 0, tov: 1 },
+  };
+  expect(line(busy, "week")).toMatchObject({ games: 2.8, pts: 49, fgm: 15 });
+  expect(line(busy, "today")).toMatchObject({
+    games: 0.8,
+    minutes: 18,
+    pts: 9,
+  });
+  expect(line(people[0], "today")).toBeNull();
   const nine = nineCategory(rows, 3);
   const z = Object.fromEntries(nine.map((r) => [r.id, r.z]));
   expect(z[3].pts).toBeCloseTo(Math.sqrt(1.5), 9);

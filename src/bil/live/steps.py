@@ -395,6 +395,12 @@ def downstream(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     picks = json.loads(c.line_picks.read_text())["stats"]
     found = heads.lines({**rows, "minutes": minutes["played"]}, picks, at)
     means = np.column_stack([f["mean"] for f in found])
+    more = heads.usage({**rows, "minutes": minutes["played"]}, picks, at, found)
+    write(out / "usage.json", {"players": [
+        {"game_id": f"{int(rows['game_id'][i]):010d}", "player_id": int(rows["player_id"][i]),
+         **{k: float(v[j]) for k, v in more.items()}}
+        for j, i in enumerate(at)
+    ]})  # fmt: skip
     skills = heads.day_skills(
         folder / "data", folder / extension.PANEL_CACHE, c.sealed["darko"], a.day, extension.YEAR,
         [int(p) for p in rows["player_id"][at]],
@@ -448,7 +454,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     ),
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
-    "downstream": (downstream, ("day.pkl",)),
+    "downstream": (downstream, ("day.pkl", "usage.json")),
     "whatif": (what_if, ("whatif.json",)),
     "outlook": (rest_of_season, ("outlook.json",)),
     "export": (publish, ()),

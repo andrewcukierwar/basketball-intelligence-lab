@@ -5,6 +5,7 @@ nightly run's season folder. At fixed dates of each season it forecasts every re
 remaining games, minutes and stats from what was known that morning:
 
 * per-36 rates: DARKO+'s filter, as #792 uses it;
+* games left: the planned season length less the team's games so far;
 * minutes when playing and share of games played: two small regressions, refitted each season on
   earlier seasons only.
 
@@ -36,6 +37,8 @@ DATES = ((12, 1), (12, 22), (1, 15), (2, 15))
 MOVED = {2020: ((1, 20), (2, 10), (3, 1), (3, 20))}  # 2020-21 began on December 22
 SHOTS = ("fgm", "fga", "ftm", "fta")
 COUNTS = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov")
+#: Games a team was due to play. 2019-20 was cut short in March, which no forecast could know.
+PLANNED, SHORT, STOPPED = 82, {2020: 72}, 2019
 REGULAR = 12.0  # minutes a game, this season or over the last eight games
 RIDGE = 1e-3
 #: what the two regressions read; docs/research/m13-outlook.md explains each
@@ -209,6 +212,7 @@ def score(rows: list[dict[str, Any]], last: int) -> dict[str, Any]:
         for r in (r for r in rows if r["season"] == year):
             f, real = r["facts"], r["real"]
             m, share = clip(r["minutes"] @ beta["minutes"], r["share"] @ beta["share"])
+            due = np.maximum(SHORT.get(year, PLANNED) - f["team_played"], 0)
             simple = np.minimum(f["games"] / np.maximum(f["team_played"], 1), 1)
             ours = {k: v * m / 36 for k, v in r["rates"].items()}
             theirs = {k: f[k] / f["games"] for k in (*COUNTS, *SHOTS)}
@@ -221,7 +225,6 @@ def score(rows: list[dict[str, Any]], last: int) -> dict[str, Any]:
                     (w * (a - y) ** 2, w * (b - y) ** 2, w)
                 )
 
-            add("games", share * r["left"], simple * r["left"], real["games"], np.ones(len(m)))
             add(
                 "minutes",
                 m[played],
@@ -232,9 +235,12 @@ def score(rows: list[dict[str, Any]], last: int) -> dict[str, Any]:
             per = [values({k: v[played] for k, v in x.items()}) for x in (ours, theirs, truth)]
             for k in per[0]:
                 add(f"per_game_{k}", per[0][k], per[1][k], per[2][k], real["games"][played])
+            if year == STOPPED:
+                continue
+            add("games", share * due, simple * due, real["games"], np.ones(len(m)))
             whole = [
                 values({k: v * n for k, v in x.items()})
-                for x, n in ((ours, share * r["left"]), (theirs, simple * r["left"]),
+                for x, n in ((ours, share * due), (theirs, simple * due),
                              (truth, real["games"]))
             ]  # fmt: skip
             for k in whole[0]:

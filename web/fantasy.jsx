@@ -36,8 +36,11 @@ function Alerts({ alerts }) {
                 {p.extra && (
                   <em>
                     {" "}
-                    {signed(p.extra.pts)} pts, {signed(p.extra.reb)} reb,{" "}
-                    {signed(p.extra.ast)} ast
+                    {signed(p.extra.pts + p.role.pts)} pts,{" "}
+                    {signed(p.extra.reb)} reb,{" "}
+                    {signed(p.extra.ast + p.role.ast)} ast
+                    {Math.abs(p.role.pts) >= 0.1 &&
+                      ` (${signed(p.role.pts)} pts from a bigger role)`}
                   </em>
                 )}
               </li>
@@ -106,8 +109,11 @@ export function Fantasy({ data }) {
       <p className="note">
         Minutes in brackets are per team game over the last 10. Extra minutes
         compare with the same game if the rotation players who are out were
-        playing. Extra stats are at each player’s usual rate, so they leave out
-        any change in role; the day’s own lines on the forecast page include it.
+        playing. Extra stats are the extra minutes at the player’s usual rate,
+        plus the shots and passes that absent teammates leave behind. The table
+        below uses a second minutes model, so its minutes for today can differ.
+        Someone who has been out for weeks still counts while the last 10 games
+        include them.
       </p>
       <h2>Player values</h2>
       <div className="bar controls">
@@ -232,11 +238,11 @@ export function Fantasy({ data }) {
         “Punt” leaves a category out.
       </p>
       <p className="note">
-        In past seasons these projections missed rest-of-season totals by 15% to
-        27% less than season averages did, depending on the stat. They still
-        miss by a lot: a typical error is about 10 games played. Players under
-        12 minutes a game, and anyone who has not played this season, are left
-        out.
+        In 2023–24 to 2025–26 the typical (root-mean-square) error of
+        rest-of-season totals was 15% to 27% smaller than with season averages,
+        depending on the stat. It is still large: about 11 games played and 174
+        points. Players under 12 minutes a game, and anyone who has not played
+        this season, are left out.
       </p>
     </>
   );
