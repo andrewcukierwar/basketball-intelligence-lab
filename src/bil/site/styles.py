@@ -64,6 +64,7 @@ def page(
     saved = json.loads(lib.TYPES.read_text())["types"]
     names = [t["name"] for t in saved]
     family = {name: group for group, held in FAMILIES.items() for name in held}
+    spots = (every - middle) @ two.T
     centre = (np.array([t["centre"] for t in saved]) - middle) @ two.T
 
     last = past["season"] == library.last
@@ -100,6 +101,7 @@ def page(
             "minutes": np.rint(past["minutes"]).astype(int).tolist() + [p["minutes"] for p in now],
             "net": known(past["net"], 2) + [p["net"] for p in now],
             "type": [names.index(t[0]["name"]) for t in lib.player_types(every)],
+            "x": known(spots[:, 0], 3), "y": known(spots[:, 1], 3),
             "z": np.rint(100 * every).astype(int).T.tolist(),
         },
     }  # fmt: skip

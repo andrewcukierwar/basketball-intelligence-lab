@@ -5,10 +5,9 @@ export const YEARS = 5;
 
 /** One object per player and season from the page's columns. */
 export function open(data) {
-  const { id, season, team, age, minutes, net, type, z } = data.rows;
+  const { id, season, team, age, minutes, net, type, z, x, y } = data.rows;
   return id.map((who, i) => {
     const style = z.map((column) => column[i] / 100);
-    const [x, y] = place(data, style);
     return {
       key: `${who}-${season[i]}`,
       id: who,
@@ -20,13 +19,13 @@ export function open(data) {
       net: net[i],
       type: data.types[type[i]],
       style,
-      x,
-      y,
+      x: x[i],
+      y: y[i],
     };
   });
 }
 
-/** Where a style falls on the map. A number left open counts as average. */
+/** Where a style of your own falls on the map the build made. A number left open counts as average. */
 export const place = ({ axes, middle }, style) =>
   axes.map(({ weights }) =>
     weights.reduce((sum, w, i) => sum + w * ((style[i] ?? 0) - middle[i]), 0),
@@ -68,31 +67,34 @@ export const followed = (rows, wish, now, without) =>
   nearest(rows, wish, {
     without,
     keep: (r) => r.net != null && r.season < now - 1,
-  }).map((r) => ({ ...r, later: later(rows, r, now) }));
+  }).map((r) => ({ ...r, ...later(rows, r, now) }));
 
 /**
- * A season's rating and those of the next five years. `null` is a season under 500 minutes, and
- * `undefined` one that is not finished.
+ * A season and the five after it. `later` has the ratings: `null` where there is none, `undefined`
+ * where the season has not finished. `played` says whether they had 500 minutes, rated or not.
  */
 export function later(rows, comp, now) {
   const by = new Map(
     rows.filter((r) => r.id === comp.id).map((r) => [r.season, r.net]),
   );
-  return Array.from({ length: YEARS + 1 }, (_, n) =>
-    comp.season + n >= now ? undefined : (by.get(comp.season + n) ?? null),
-  );
+  const years = Array.from({ length: YEARS + 1 }, (_, n) => comp.season + n);
+  return {
+    later: years.map((y) => (y >= now ? undefined : (by.get(y) ?? null))),
+    played: years.map((y) => (y >= now ? undefined : by.has(y))),
+  };
 }
 
-/** For each year after: how many could have played, how many did, and their average change. */
+/** For each year after: how many could have played, how many did, and the rated ones' average change. */
 export const aged = (comps) =>
   Array.from({ length: YEARS }, (_, n) => {
-    const past = comps.filter((c) => c.later[n + 1] !== undefined);
-    const still = past.filter((c) => c.later[n + 1] != null);
-    const change = still.map((c) => c.later[n + 1] - c.later[0]);
+    const past = comps.filter((c) => c.played[n + 1] !== undefined);
+    const change = past
+      .filter((c) => c.later[n + 1] != null)
+      .map((c) => c.later[n + 1] - c.later[0]);
     return {
       year: n + 1,
       possible: past.length,
-      played: still.length,
+      played: past.filter((c) => c.played[n + 1]).length,
       change: change.length
         ? change.reduce((a, b) => a + b, 0) / change.length
         : null,

@@ -424,6 +424,9 @@ def test_build(tmp_path: Path) -> None:
     assert [len(c) for c in held["z"]] == [7] * len(library.STYLE) == [7] * len(chart["style"])
     assert held["team"][0] is None and held["net"] == [1.0] * 6 + [vet["net"]]  # no team 1
     assert chart["types"][held["type"][-1]]["name"] == vet["type"]
+    style = np.array(held["z"]).T / 100 - chart["middle"]
+    for axis, at in zip(chart["axes"], ("x", "y"), strict=True):  # the build places every player
+        np.testing.assert_allclose(held[at], style @ axis["weights"], atol=0.03)
     trades = _page(made, "roster")
     assert (trades["teams"][:2], len(trades["teams"])) == (["T0", "T1"], 30)
     assert [(p["id"], p["name"]) for p in trades["players"]] == [(7, "Vet")]  # 999 is unknown

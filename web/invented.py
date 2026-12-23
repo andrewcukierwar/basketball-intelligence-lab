@@ -331,7 +331,9 @@ def styles(players: list[dict[str, Any]]) -> dict[str, object]:
         families=["Guards", "Bigs"],
         names={str(i): n for i, n in past.items()} | {str(p["id"]): p["name"] for p in seen},
         rows=dict(id=ids, season=seasons, team=teams, age=ages, minutes=minutes, net=nets,
-                  type=[int(s > 0) for s in sizes], z=z),
+                  type=[int(s > 0) for s in sizes], z=z,
+                  x=[round(sum(b / 3 * c[n] for b, c in zip(big, z, strict=True)) / 100, 3) for n in range(len(ids))],
+                  y=[round(sum(b / 2.2 * c[n] for b, c in zip(busy, z, strict=True)) / 100, 3) for n in range(len(ids))]),
     )  # fmt: skip
 
 

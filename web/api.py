@@ -363,7 +363,8 @@ def styles(edition: str | None = None) -> object:
     """The style map: eleven style numbers of every player-season since 2001-02, by column.
 
     ``rows.z`` has one list per entry of ``style``, in hundredths of a standard deviation from
-    that season's average. ``net`` is the rating at the season's end, from 2016-17 on.
+    that season's average. ``net`` is the rating at the season's end, from
+    2016-17 on, and this edition's rating for the season in progress. ``x`` and ``y`` are the map.
     """
     return page("styles", edition)
 

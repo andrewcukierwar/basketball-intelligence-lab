@@ -390,11 +390,18 @@ export function Styles({ data }) {
   const every = useMemo(() => open(data), [data]);
   const byKey = useMemo(() => new Map(every.map((r) => [r.key, r])), [every]);
   const nothing = { style: data.style.map(() => null), age: null };
+  const asked = useMemo(
+    () => new URLSearchParams(location.search).get("player"),
+    [],
+  );
+  const wanted = byKey.get(
+    /^\d+$/.test(asked ?? "") ? `${asked}-${now}` : asked,
+  );
+  const [missing, setMissing] = useState(asked != null && !wanted);
   const [wish, setWish] = useState(() => {
-    const asked = new URLSearchParams(location.search).get("player");
-    const key = /^\d+$/.test(asked ?? "") ? `${asked}-${now}` : asked;
+    if (missing) return nothing;
     const first =
-      byKey.get(key) ??
+      wanted ??
       every
         .filter((r) => r.season === now)
         .reduce((a, b) => ((b.net ?? -99) > (a?.net ?? -99) ? b : a), null);
@@ -409,6 +416,7 @@ export function Styles({ data }) {
     [query, setQuery] = useState("");
   const change = (next) => {
     setWish(next);
+    setMissing(false);
     const at = next.from && byKey.get(next.from);
     history.replaceState(
       null,
@@ -564,6 +572,12 @@ export function Styles({ data }) {
           </select>
         </label>
       </div>
+      {missing && (
+        <p className="notice" role="alert">
+          The player in this link is not on the map. A season needs 500 minutes,
+          and this season 100. Pick someone else below.
+        </p>
+      )}
       <div className="linked">
         <StyleMap
           {...{ data, every, shown, target, near, choose, by }}
@@ -645,7 +659,14 @@ export function Styles({ data }) {
               copy={{
                 title: `Most similar past seasons: ${title}`,
                 kind: "estimate",
-                note: "Similarity compares style, height and age, not quality; 100 would be identical.",
+                note: `Similarity compares only ${[
+                  ...data.style.filter((_, i) => wish.style[i] != null),
+                  ...(wish.age == null ? [] : [{ name: "Age" }]),
+                ]
+                  .map((s) => s.name.toLowerCase())
+                  .join(
+                    "; ",
+                  )}. It says nothing about quality. 100 is the same or nearly the same in these.`,
               }}
               columns={table}
               rows={past}
@@ -690,7 +711,11 @@ export function Styles({ data }) {
                       key: n,
                       title: n ? `+${n}` : "Then",
                       show: (r) =>
-                        r.later[n] === undefined ? "" : signed(r.later[n]),
+                        r.later[n] === undefined
+                          ? ""
+                          : r.played[n] && r.later[n] == null
+                            ? "no rating"
+                            : signed(r.later[n]),
                     })),
                   ]}
                   rows={comps}

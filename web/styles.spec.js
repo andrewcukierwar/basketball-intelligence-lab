@@ -37,26 +37,23 @@ test("later years tell a missed season from one still to come", () => {
   const rows = [
     row(1, 2022, [0], { net: 2 }),
     row(1, 2024, [0], { net: 1 }),
+    row(1, 2025, [0], { net: null }), // played, but has no rating
     row(1, 2026, [0], { net: 9 }), // this season, not finished
     row(2, 2023, [0.1], { net: 3 }),
     row(2, 2024, [0.1], { net: 1 }),
     row(3, 2025, [0], { net: 1 }), // nothing after it yet
     row(4, 2015, [0], { net: null }),
   ];
-  expect(later(rows, rows[0], 2026)).toEqual([
-    2,
-    null,
-    1,
-    null,
-    undefined,
-    undefined,
-  ]);
+  expect(later(rows, rows[0], 2026)).toEqual({
+    later: [2, null, 1, null, undefined, undefined],
+    played: [true, false, true, true, undefined, undefined],
+  });
   const comps = followed(rows, { style: [0], age: null }, 2026);
   expect(comps.map((c) => c.key)).toEqual(["1-2022", "2-2023"]);
   expect(aged(comps).slice(0, 4)).toEqual([
     { year: 1, possible: 2, played: 1, change: -2 },
     { year: 2, possible: 2, played: 1, change: -1 },
-    { year: 3, possible: 1, played: 0, change: null },
+    { year: 3, possible: 1, played: 1, change: null },
     { year: 4, possible: 0, played: 0, change: null },
   ]);
 });
@@ -134,3 +131,13 @@ for (const width of [390, 1280])
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
   });
+
+test("a link to someone who is not on the map says so", async ({ page }) => {
+  for (const bad of ["999999999", "abc", "1-1990", ""]) {
+    await page.goto(`/research/styles?player=${bad}`);
+    await expect(page.getByRole("alert")).toContainText("not on the map");
+    await expect(page.locator("aside h2")).toHaveText("Your own style");
+  }
+  await page.locator(".styles circle").first().click({ force: true });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
