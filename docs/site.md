@@ -24,7 +24,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 
 | File | Content |
 | --- | --- |
-| `edition.json` | Day, model, code version, export, freshness and sources |
+| `edition.json` | Its id, day, model, code version, export, freshness and sources |
 | `players.json` | One row per rated player, with 30 days of ratings |
 | `players/<id>.json` | One player's rating on every day of the season |
 | `record.json` | Track Record |

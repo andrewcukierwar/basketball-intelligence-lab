@@ -7,18 +7,21 @@ never replaced by made-up data.
 
 import json
 import os
+import re
 from datetime import date, timedelta
 from math import sin
 from pathlib import Path
 
 SCHEMA = "1"
+FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
 class NoData(Exception):
     pass
 
 
-def page(name: str) -> object:
+def page(name: str, edition: str | None = None) -> object:
+    """A page of the newest edition, or of the one that the reader's other pages came from."""
     source = os.environ.get("BILL_LIVE")
     if not source:
         raise NoData("Set BILL_LIVE to the nightly runner's output folder")
@@ -29,12 +32,15 @@ def page(name: str) -> object:
         return pages[name]
     site = Path(source) / "site"
     try:
-        folder = site / json.loads((site / "latest.json").read_text())["folder"]
-        edition = json.loads((folder / "edition.json").read_text())
+        chosen = edition or json.loads((site / "latest.json").read_text())["folder"]
+        if not FOLDER.fullmatch(chosen):
+            raise ValueError(chosen)
+        folder = site / chosen
+        schema = json.loads((folder / "edition.json").read_text())["schema"]
     except (OSError, ValueError, KeyError) as error:
         raise NoData("No site data yet: run python -m bil.site.build") from error
-    if edition["schema"].split(".")[0] != SCHEMA:
-        raise NoData(f"Site data has schema {edition['schema']}: rebuild it")
+    if schema.split(".")[0] != SCHEMA:
+        raise NoData(f"Site data has schema {schema}: rebuild it")
     path = folder / f"{name}.json"
     if not path.is_file():
         raise KeyError(name)
@@ -90,7 +96,7 @@ def synthetic() -> dict[str, object]:
     arms = {"jalen": (11.4, 0.61), "elo": (12.2, 0.64), "home": (13.1, 0.69)}
     pages |= {
         "edition": dict(
-            schema="1.0", synthetic=True, label="Synthetic", season="2026-27",
+            id="", schema="1.0", synthetic=True, label="Synthetic", season="2026-27",
             opening="2026-10-20", day=today.isoformat(), as_of="2026-12-21T17:00:00+00:00",
             written_at="2026-12-21T17:10:00+00:00", data_through="2026-12-20", clock_given=False,
             model="Invented numbers", version="none", export="none", manifest_sha256="",

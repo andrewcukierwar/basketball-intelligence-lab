@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 
 export const signed = (n, digits = 1) => {
   if (n == null) return "—";
@@ -33,8 +33,12 @@ export function useApi(url) {
   return answer;
 }
 
+export const Edition = createContext("");
+
+/** One page of the edition that the masthead describes, even if a newer one appears. */
 export function Load({ url, children }) {
-  const { data, error } = useApi(url);
+  const id = useContext(Edition);
+  const { data, error } = useApi(id ? `${url}?edition=${id}` : url);
   if (error) return <p role="alert">{error}</p>;
   return data ? children(data) : <p>Loading…</p>;
 }

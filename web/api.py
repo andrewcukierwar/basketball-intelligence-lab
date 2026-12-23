@@ -18,18 +18,18 @@ def edition() -> object:
 
 
 @app.get("/api/players")
-def players() -> object:
-    return page("players")
+def players(edition: str | None = None) -> object:
+    return page("players", edition)
 
 
 @app.get("/api/players/{player_id}")
-def player(player_id: int) -> object:
+def player(player_id: int, edition: str | None = None) -> object:
     try:
-        return page(f"players/{player_id}")
+        return page(f"players/{player_id}", edition)
     except KeyError as error:
         raise HTTPException(404, "No rating for this player") from error
 
 
 @app.get("/api/record")
-def record() -> object:
-    return page("record")
+def record(edition: str | None = None) -> object:
+    return page("record", edition)

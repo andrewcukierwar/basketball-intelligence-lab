@@ -119,9 +119,8 @@ export function Record({ data }) {
         <p>No finished games yet.</p>
       </>
     );
-  const days = data.running.slice(
-    data.running.findIndex((r) => r.games >= Math.min(50, data.games)),
-  );
+  const days =
+    data.games > 100 ? data.running.filter((r) => r.games >= 50) : data.running;
   const log = all ? data.log : data.log.slice(0, 20);
   const left = data.played - data.games;
   return (
@@ -174,7 +173,7 @@ export function Record({ data }) {
       <Lines
         label="Error over all games so far"
         days={days.map((r) => r.day)}
-        format={(v) => v.toFixed(measure === "rmse" ? 1 : 2)}
+        format={(v, digits = measure === "rmse" ? 2 : 3) => v.toFixed(digits)}
         series={Object.entries(ARMS).map(([key, arm]) => ({
           key,
           ...arm,
@@ -182,8 +181,9 @@ export function Record({ data }) {
         }))}
       />
       <p className="note">
-        Over all games up to each day. The first {days[0].games} games are left
-        out because early averages jump around.
+        Each point covers every game up to that day.{" "}
+        {days.length < data.running.length &&
+          "The chart starts after 50 games, because earlier averages jump around."}
       </p>
       <h2>When JALEN says 70%, does it happen 70% of the time?</h2>
       <section className="linked">

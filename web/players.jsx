@@ -13,6 +13,7 @@ function Plot({ players, current, select }) {
     high = Math.ceil(Math.max(...values) + 0.5);
   const x = (v) => left + ((v - low) * (size - left - 10)) / (high - low),
     y = (v) => top + ((high - v) * (size - top - bottom)) / (high - low);
+  const scale = ticks(low, high, 8);
   const named = players.find((p) => p.id === near) ?? current;
   return (
     <svg
@@ -21,17 +22,17 @@ function Plot({ players, current, select }) {
       role="group"
       aria-label="Season impact against preseason projection"
     >
-      {ticks(low, high, 8).map((t) => (
+      {scale.at.map((t) => (
         <g key={t}>
           <path
             className="grid"
             d={`M${left} ${y(t)}H${size - 10}M${x(t)} ${top}V${size - bottom}`}
           />
           <text x={left - 6} y={y(t) + 4} textAnchor="end">
-            {signed(t, 0)}
+            {signed(t, scale.digits)}
           </text>
           <text x={x(t)} y={size - bottom + 15} textAnchor="middle">
-            {signed(t, 0)}
+            {signed(t, scale.digits)}
           </text>
         </g>
       ))}
@@ -152,13 +153,17 @@ const columns = [
     show: (p) => <Spark values={p.spark} />,
   },
 ];
-const FLOORS = [0, 100, 300, 600];
+const FLOORS = [0, 100, 300];
 const PAGE = 50;
 
 export function Players({ data }) {
   const [id, setId] = useState(null),
     [query, filter] = useState(""),
-    [floor, setFloor] = useState(300),
+    [floor, setFloor] = useState(() =>
+      FLOORS.findLast(
+        (f) => data.players.filter((p) => p.minutes >= f).length >= 200 || !f,
+      ),
+    ),
     [all, setAll] = useState(false),
     [sort, setSort] = useState({ key: "net", dir: -1 });
   const wanted = query.trim().toLowerCase();
@@ -188,8 +193,8 @@ export function Players({ data }) {
       <h1>Who’s beating their projection?</h1>
       <p className="lede">
         Players above the dashed line are doing better than JALEN expected
-        before opening night. Points per 100 possessions; 0 is the average rated
-        player.
+        before opening night. Points per 100 possessions; 0 is the average of
+        all players JALEN rates.
       </p>
       <div className="bar controls">
         <input
@@ -292,38 +297,34 @@ export function Profile({ id, data }) {
                 ))}
               </dl>
               <h2>Impact this season</h2>
-              {h.length > 1 ? (
-                <Lines
-                  label={`${p.name}’s rating by day`}
-                  days={column((r) => r.day)}
-                  format={(v) => signed(v)}
-                  reference={0}
-                  series={[
-                    {
-                      key: "net",
-                      name: "Impact",
-                      className: "pick",
-                      values: column((r) => r.net),
-                      low: column((r) => r.net - 1.96 * r.net_sd),
-                      high: column((r) => r.net + 1.96 * r.net_sd),
-                    },
-                    {
-                      key: "offense",
-                      name: "Offense",
-                      className: "main",
-                      values: column((r) => r.offense),
-                    },
-                    {
-                      key: "defense",
-                      name: "Defense",
-                      className: "quiet",
-                      values: column((r) => r.defense),
-                    },
-                  ]}
-                />
-              ) : (
-                <p>Only one day of ratings so far.</p>
-              )}
+              <Lines
+                label={`${p.name}’s rating by day`}
+                days={column((r) => r.day)}
+                format={(v, digits) => signed(v, digits)}
+                reference={0}
+                series={[
+                  {
+                    key: "net",
+                    name: "Impact",
+                    className: "pick",
+                    values: column((r) => r.net),
+                    low: column((r) => r.net - 1.96 * r.net_sd),
+                    high: column((r) => r.net + 1.96 * r.net_sd),
+                  },
+                  {
+                    key: "offense",
+                    name: "Offense",
+                    className: "main",
+                    values: column((r) => r.offense),
+                  },
+                  {
+                    key: "defense",
+                    name: "Defense",
+                    className: "quiet",
+                    values: column((r) => r.defense),
+                  },
+                ]}
+              />
               <p className="note">
                 Points per 100 possessions, before each day’s games. The shaded
                 band is the 95% range for impact.

@@ -34,7 +34,10 @@ def runs(root: Path) -> Iterator[tuple[Path, Path, str]]:
     for path in sorted((root / "runs").glob("*/*/done.json")):
         made = _json(path).get("export")
         if made:
-            yield path.parent, Path(made["folder"]), made["manifest_sha256"]
+            # The receipt's path is absolute. Only its place under ``root`` is used, so that a
+            # copied folder reads its own files.
+            day, name = Path(made["folder"]).parts[-2:]
+            yield path.parent, root / "exports" / day / name, made["manifest_sha256"]
 
 
 @dataclass(frozen=True)
@@ -108,8 +111,8 @@ def rows(sql: str, *parameters: Any) -> list[dict[str, Any]]:
         return [dict(zip(names, r, strict=True)) for r in cursor.fetchall()]
 
 
-def sealed_forecasts(root: Path) -> dict[str, dict[str, Any]]:
-    """The last forecast of each game that was really written before its tip-off.
+def sealed_forecasts(root: Path, model: str) -> dict[str, dict[str, Any]]:
+    """``model``'s last forecast of each game that was really written before its tip-off.
 
     A replay, or any run whose clock was set by hand, never counts.
     """
@@ -120,7 +123,7 @@ def sealed_forecasts(root: Path) -> dict[str, dict[str, Any]]:
             raise SourceError(f"the manifest of {folder.name} changed after it was made")
         manifest = _json(folder / "manifest.json")
         early = {g for g, before in manifest["made_before_tip"].items() if before}
-        if manifest["clock_given"] or not early:
+        if manifest["clock_given"] or manifest["model"] != model or not early:
             continue
         if sha256_file(folder / "games.json") != manifest["files"]["games.json"]["sha256"]:
             raise SourceError(f"the games of {folder.name} changed after they were made")

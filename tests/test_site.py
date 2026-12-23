@@ -3,6 +3,7 @@
 import json
 import math
 import pickle
+import shutil
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -184,6 +185,30 @@ def test_refuses_changed_files(tmp_path: Path, file: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
     assert not (tmp_path / "site").exists()
+
+
+def test_a_copy_reads_only_itself(tmp_path: Path) -> None:
+    _live(tmp_path / "a", early=True)
+    (tmp_path / "a").rename(tmp_path / "b")
+    made = build.build(tmp_path / "b", datetime(2026, 10, 24, 17, tzinfo=UTC))
+    assert _page(made, "record")["sealed"] == 1
+
+
+def test_another_models_later_forecast_does_not_hide_the_saved_one(tmp_path: Path) -> None:
+    run = _live(tmp_path, early=True)
+    other = tmp_path / "exports/2026-10-24/20261024T170000Z-refresh"
+    shutil.copytree(tmp_path / "exports/2026-10-24/20261024T160000Z-nightly", other)
+    manifest = json.loads((other / "manifest.json").read_text())
+    later = {"model": "v10", "written_at": "2026-10-24T17:10:00+00:00"}
+    (other / "manifest.json").write_text(json.dumps(manifest | later))
+    refresh = run.with_name("refresh-20261024T170000Z")
+    refresh.mkdir()
+    (refresh / "done.json").write_text(json.dumps({"no_games": False, "export": {
+        "folder": str(other), "manifest_sha256": sha256_file(other / "manifest.json"),
+    }}))  # fmt: skip
+    assert source.sealed_forecasts(tmp_path, "joint_context").keys() == {"0022600003"}
+    assert source.sealed_forecasts(tmp_path, "v10").keys() == {"0022600003"}
+    assert source.sealed_forecasts(tmp_path, "joint") == {}
 
 
 def test_refuses_an_export_no_run_made(tmp_path: Path) -> None:

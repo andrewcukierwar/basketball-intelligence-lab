@@ -23,17 +23,24 @@ export function Spark({ values }) {
 }
 
 const steps = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10];
+/** Round numbers between two values, and how many decimals tell them apart. */
 export function ticks(low, high, count = 5) {
   const step =
     steps.find((s) => (high - low) / s <= count) ?? steps[steps.length - 1];
   const out = [];
   for (let t = Math.ceil(low / step); t * step <= high + 1e-9; t++)
     out.push(Number((t * step).toFixed(2)));
-  return out;
+  return { at: out, digits: step < 0.1 ? 2 : step < 1 ? 1 : 0 };
 }
 
 /** Lines over days. `series` is `{key, name, className, values, low, high}`; the bounds are optional. */
-export function Lines({ days, series, label, format, reference }) {
+export function Lines(props) {
+  if (props.days.length < 2)
+    return <p>The chart starts after the second day.</p>;
+  return <Drawn {...props} />;
+}
+
+function Drawn({ days, series, label, format, reference }) {
   const [at, setAt] = useState(null);
   const narrow = window.innerWidth < 700;
   const width = narrow ? 380 : 640,
@@ -60,6 +67,7 @@ export function Lines({ days, series, label, format, reference }) {
       .map((v, i) => (v == null ? null : `${x(i)},${y(v)}`))
       .filter(Boolean)
       .join(" ");
+  const scale = ticks(low, high);
   const last = days.length - 1,
     shown = at ?? last;
   // End labels, pushed apart so that they never overlap
@@ -86,24 +94,28 @@ export function Lines({ days, series, label, format, reference }) {
         }}
         onPointerLeave={() => setAt(null)}
       >
-        {ticks(low, high).map((t) => (
+        {scale.at.map((t) => (
           <g key={t}>
             <path className="grid" d={`M${left} ${y(t)}H${width - right}`} />
             <text x={left - 7} y={y(t) + 4} textAnchor="end">
-              {format(t)}
+              {format(t, scale.digits)}
             </text>
           </g>
         ))}
-        {[0, Math.round(last / 2), last].map((i, n) => (
-          <text
-            key={n}
-            x={x(i)}
-            y={height - 8}
-            textAnchor={["start", "middle", "end"][n]}
-          >
-            {shortDay(days[i])}
-          </text>
-        ))}
+        {(last > 1 ? [0, Math.round(last / 2), last] : [0, last]).map(
+          (i, n, all) => (
+            <text
+              key={n}
+              x={x(i)}
+              y={height - 8}
+              textAnchor={
+                n === 0 ? "start" : n === all.length - 1 ? "end" : "middle"
+              }
+            >
+              {shortDay(days[i])}
+            </text>
+          ),
+        )}
         {reference != null && (
           <path
             className="reference"

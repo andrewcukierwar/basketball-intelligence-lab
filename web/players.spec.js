@@ -28,6 +28,10 @@ for (const width of [390, 1280])
       expect(box.width).toBeGreaterThan(280);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
+    const labels = await page
+      .locator(".plot text[text-anchor=end]")
+      .allTextContents();
+    expect(new Set(labels).size).toBe(labels.length);
     await noOverflow(page, width);
     await page.getByRole("searchbox").fill("nobody");
     await page.getByRole("button", { name: "Show everyone" }).click();

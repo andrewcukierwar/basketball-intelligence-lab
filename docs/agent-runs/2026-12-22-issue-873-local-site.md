@@ -25,7 +25,7 @@ A local website on #865's exports: linked player chart, card and table, and a Tr
 
 | Check | Actual result |
 | --- | --- |
-| `tests/test_site.py` | 14 passed |
+| `tests/test_site.py` | 16 passed |
 | Web API tests, strict mypy, Prettier | Passed |
 | Browser tests at 390 and 1280 pixels | 6 passed |
 | Real pages, December 22 export | Players, a profile and Track Record looked at in both sizes |

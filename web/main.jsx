@@ -2,7 +2,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/source-serif-4";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { Load, shortDay, useApi } from "./lib.jsx";
+import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Record } from "./record.jsx";
 import "./style.css";
@@ -99,7 +99,9 @@ function App() {
       </nav>
       <Notice edition={edition} />
       <main>
-        <Page />
+        <Edition value={edition.id}>
+          <Page />
+        </Edition>
       </main>
       <footer>
         <p>

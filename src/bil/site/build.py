@@ -153,7 +153,7 @@ def track_record(e: Edition, s: Season, capture: Path) -> Made:
         done, s.start,
         {g: (v[0], v[1]) for k, v in saved.items() if (g := f"{int(k):010d}") in names},
         {g: (v["margin"], v["home_win_probability"])
-         for g, v in sealed_forecasts(e.root).items() if g in names and v["model"] == model},
+         for g, v in sealed_forecasts(e.root, model).items() if g in names},
         played,
     )  # fmt: skip
 
@@ -164,8 +164,10 @@ def build(root: Path, now: datetime) -> Path:
     capture = e.capture()
     s = season(capture, e.day)
     listed, profiles, recent = players(e, s, capture)
+    target = root / "site" / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    private_output(target)
     meta = {
-        "schema": SCHEMA, "synthetic": False, "label": e.manifest["label"],
+        "id": target.name, "schema": SCHEMA, "synthetic": False, "label": e.manifest["label"],
         "season": f"{s.start}-{(s.start + 1) % 100:02d}", "opening": s.opening.isoformat(),
         **{k: e.manifest[k] for k in ("day", "as_of", "written_at", "data_through", "clock_given")},
         "model": MODEL_NAMES.get(e.manifest["model"], e.manifest["model"]),
@@ -178,8 +180,6 @@ def build(root: Path, now: datetime) -> Path:
         "record": track_record(e, s, capture),
         **{f"players/{i}": p for i, p in profiles.items()},
     }
-    target = root / "site" / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
-    private_output(target)
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)
     (staging / "players").mkdir(parents=True)
