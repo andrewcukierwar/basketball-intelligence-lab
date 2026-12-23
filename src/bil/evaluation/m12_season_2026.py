@@ -110,6 +110,9 @@ def seal(output: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
     checks = {}
     for stage in live.STAGES:
         receipt = json.loads((output / f"{stage}-receipt.json").read_text())
+        parts = receipt["stage"], set(receipt["read"]), set(receipt["files"])
+        if parts != (stage, set(live.READS[stage]), set(live.WRITES[stage])):
+            raise ValueError(f"the {stage} receipt is incomplete or belongs to another stage")
         for key in ("source_tree", "inputs"):
             if receipt[key] != manifest[key]:
                 raise ValueError(f"{stage} was built from a different {key}")
@@ -136,6 +139,8 @@ def check_seal(output: Path) -> dict[str, Any]:
     sealed: dict[str, Any] = json.loads(weekly.committed(SEAL))
     if sealed["manifest_sha256"] != manifest_hash():
         raise ValueError("the seal belongs to another freeze")
+    if set(sealed["files"]) != {f for names in live.WRITES.values() for f in names}:
+        raise ValueError("the seal does not cover every built file")
     check_files(output, sealed["files"])
     return sealed
 

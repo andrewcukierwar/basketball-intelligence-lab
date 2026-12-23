@@ -124,6 +124,7 @@ def test_seal_needs_one_consistent_build(tmp_path: Path, monkeypatch: Any) -> No
             (tmp_path / name).write_text(name)
             made[name] = run.sha256_file(tmp_path / name)
         receipt = {
+            "stage": stage,
             **manifest,
             "read": {f: made[f] for f in live.READS[stage]},
             "files": {f: made[f] for f in live.WRITES[stage]},
@@ -134,6 +135,15 @@ def test_seal_needs_one_consistent_build(tmp_path: Path, monkeypatch: Any) -> No
     assert sealed["files"] == made
     with pytest.raises(ValueError, match="different source_tree"):
         run.seal(tmp_path, {**manifest, "source_tree": "b"})
+    pure = (tmp_path / "pure-receipt.json").read_text()
+    (tmp_path / "pure-receipt.json").write_text((tmp_path / "joint-receipt.json").read_text())
+    with pytest.raises(ValueError, match="pure receipt"):
+        run.seal(tmp_path, manifest)
+    (tmp_path / "pure-receipt.json").write_text(pure)
+    short = {**sealed, "files": {k: v for k, v in made.items() if k != "pure.json"}}
+    monkeypatch.setattr(run.weekly, "committed", lambda _: json.dumps(short).encode())
+    with pytest.raises(ValueError, match="does not cover"):
+        run.check_seal(tmp_path)
     monkeypatch.setattr(run.weekly, "committed", lambda _: json.dumps(sealed).encode())
     assert run.check_seal(tmp_path) == sealed
     (tmp_path / "joint.json").write_text("changed")
