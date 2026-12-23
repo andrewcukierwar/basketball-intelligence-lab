@@ -269,8 +269,8 @@ def query_prop_chances(
 
 @server.tool(annotations=READ_ONLY)
 def get_track_record() -> dict[str, Any]:
-    """How good the forecasts were: errors against simple rivals and closing lines, calibration, and
-    how many forecasts were saved and signed before tip-off instead of replayed later."""
+    """How good the forecasts were: errors against simple rivals and closing lines, for the
+    season and its last 7 and 30 days (`windows`), calibration, and how many forecasts were saved and signed before tip-off instead of replayed later."""
 
     def made(edition: str | None) -> dict[str, Any]:
         found = _dict(api.record(edition))

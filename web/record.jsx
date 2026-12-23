@@ -1,7 +1,14 @@
 import React, { useState } from "react";
 import { Card } from "./card.jsx";
 import { Lines } from "./charts.jsx";
-import { percent, shortDay, signed, Table } from "./lib.jsx";
+import {
+  percent,
+  shortDay,
+  signed,
+  Table,
+  WindowPicker,
+  WINDOWS,
+} from "./lib.jsx";
 
 const ARMS = {
   jalen: { name: "JALEN", className: "main" },
@@ -11,13 +18,18 @@ const ARMS = {
 const NAMES = Object.fromEntries(
   Object.entries(ARMS).map(([key, arm]) => [key, arm.name]),
 );
+NAMES.joint = "BIL-Joint";
 NAMES.close = "Closing line";
 
-function Scores({ rows, title }) {
+function Scores({ rows, title, games }) {
   const best = (key, dir) =>
     Math[dir > 0 ? "max" : "min"](...rows.map((r) => r[key]));
   const cell = (key, dir, show) => (r) =>
-    r[key] === best(key, dir) ? <b>{show(r[key])}</b> : show(r[key]);
+    show(r[key]) === show(best(key, dir)) ? (
+      <b>{show(r[key])}</b>
+    ) : (
+      show(r[key])
+    );
   return (
     <Table
       copy={{
@@ -53,6 +65,16 @@ function Scores({ rows, title }) {
           title: "Winners picked",
           show: cell("winners", 1, percent),
         },
+        ...(rows.some((r) => r.right != null)
+          ? [
+              {
+                key: "right",
+                title: "W–L",
+                help: "Games in which the forecast favored the winner, and the others",
+                show: (r) => `${r.right}–${games - r.right}`,
+              },
+            ]
+          : []),
       ]}
     />
   );
@@ -142,12 +164,9 @@ function Market({ data }) {
           {gap.rmse > 0 ? "larger" : "smaller"}
         </b>{" "}
         than the line’s (95% range {signed(gap.low, 2)} to {signed(gap.high, 2)}
-        ).
+        ) over the whole season. The first table on this page has the line’s
+        scores for each period.
       </p>
-      <Scores
-        title={`Forecasts against closing lines, ${data.games} games to ${data.last}`}
-        rows={data.rows.filter((r) => r.key !== "home")}
-      />
       <p className="note">
         This is not a fair race. JALEN uses injury reports from at least 30
         minutes before tip-off, while the closing line can use news up to the
@@ -174,7 +193,8 @@ function Market({ data }) {
 
 export function Record({ data }) {
   const [measure, setMeasure] = useState("rmse"),
-    [all, setAll] = useState(false);
+    [all, setAll] = useState(false),
+    [period, setPeriod] = useState("season");
   if (!data.games)
     return (
       <>
@@ -184,12 +204,19 @@ export function Record({ data }) {
     );
   const days =
     data.games > 100 ? data.running.filter((r) => r.games >= 50) : data.running;
-  const log = all ? data.log : data.log.slice(0, 20);
+  // Every row covers the same games. With the closing line, those are the games that have one.
+  const own = data.windows?.[period] ?? data;
+  const priced = data.market?.windows?.[period];
+  const shown = priced?.rows.length ? priced : own;
+  const listed = data.log.filter((g) => g.date >= own.first);
+  const log = all ? listed : listed.slice(0, 20);
   const left = data.played - data.games;
-  const made =
-    data.sealed === data.games
+  const howMade = (sealed, games) =>
+    sealed === games
       ? "All forecasts were saved before tip-off."
-      : `${data.sealed} of ${data.games} forecasts were saved before tip-off. The others are REPLAYS, made later from information dated before each game.`;
+      : `${sealed} of ${games} forecasts were saved before tip-off. The others are REPLAYS, made later from information dated before each game.`;
+  const made = howMade(data.sealed, data.games);
+  const sealed = listed.filter((g) => g.sealed).length;
   return (
     <>
       <small>
@@ -215,24 +242,44 @@ export function Record({ data }) {
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
+      {data.windows && (
+        <div className="leg">
+          <WindowPicker value={period} choose={setPeriod} />
+        </div>
+      )}
+      <p>
+        <b>{WINDOWS[period]}:</b> {shown.games} games, {shortDay(shown.first)}{" "}
+        to {shortDay(shown.last)}. Every row is scored on the same games.
+        {priced?.without_line > 0 &&
+          shown === priced &&
+          ` ${priced.without_line} without a closing line ${priced.without_line === 1 ? "is" : "are"} left out.`}
+        {shown !== priced &&
+          (priced
+            ? " The closing line is shown from 20 games on."
+            : " The closing line is not available for this update.")}
+        {period === "week" && " A week is few games: small gaps mean little."}
+      </p>
       <Card
-        title={`Forecast errors in ${data.games} games, ${shortDay(data.first)} to ${shortDay(data.last)}`}
+        title={`Forecast errors in ${shown.games} games, ${shortDay(shown.first)} to ${shortDay(shown.last)}`}
         kind="record"
-        made={made}
+        made={howMade(sealed, listed.length)}
         range="Lower is better, except for winners picked. The errors have no range here."
-        data={data.rows}
+        data={shown.rows}
       >
         <Scores
-          title={`JALEN track record, ${data.games} games, ${data.sealed} of them forecast before tip-off`}
-          rows={data.rows}
+          title={`JALEN track record, ${WINDOWS[period].toLowerCase()}, ${shown.games} games, ${sealed} forecast before tip-off`}
+          rows={shown.rows}
+          games={shown.games}
         />
       </Card>
       <p className="note">
         Lower is better, except for winners picked. RMSE is the typical miss on
         the final margin, in points. Log loss and Brier punish confident win
-        chances that turn out wrong. <b>Simple Elo</b> knows only past results.{" "}
+        chances that turn out wrong. W–L counts the games in which a forecast
+        favored the winner. <b>BIL-Joint</b> is JALEN’s simpler sister model,
+        without game context. <b>Simple Elo</b> knows only past results.{" "}
         <b>Home edge</b> gives every home team the average margin of the last
-        three seasons.
+        three seasons. The <b>closing line</b> may use news up to tip-off.
       </p>
       {data.sealed_rows.length > 0 && (
         <>
@@ -298,7 +345,7 @@ export function Record({ data }) {
           bars are the 95% range for the true share of home wins in each group.
         </p>
       </section>
-      <h2>Game by game</h2>
+      <h2>Game by game, {WINDOWS[period].toLowerCase()}</h2>
       <Table
         rows={log.map((g) => ({ ...g, id: g.game_id }))}
         columns={[
@@ -336,9 +383,9 @@ export function Record({ data }) {
           },
         ]}
       />
-      {!all && data.log.length > log.length && (
+      {!all && listed.length > log.length && (
         <button className="more" onClick={() => setAll(true)}>
-          Show all {data.log.length} games
+          Show all {listed.length} games
         </button>
       )}
     </>

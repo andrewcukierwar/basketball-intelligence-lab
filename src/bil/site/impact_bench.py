@@ -34,6 +34,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bil.data.pilot_sources import sha256_file
+from bil.site import build, record
 from bil.site.source import Edition, rows
 
 SITE = "https://hoopimpactbench.org/"
@@ -41,6 +42,7 @@ SEASON, OPENING = "2026-27", "2026-10-20"  # the preseason board uses ratings fr
 #: board -> its published results; the games it scored are in the file beside it
 BOARDS = {"daily": "live/results/daily.json", "preseason": "live/results/frozen_full.json"}
 NAMES = {"daily": "daily", "preseason": "frozen"}  # what HIB calls them in the files
+PER_GAME = "live/results/daily_games.csv"
 GAMES, MINUTES = "live/data/games_2026-27.csv", "live/data/minutes_2026-27.csv"
 RAPM = "live/reference/rapm_last_season_2026-27.csv"
 FILES = (*BOARDS.values(), *(b.replace(".json", "_games.csv") for b in BOARDS.values()), GAMES, MINUTES, RAPM)  # noqa: E501  # fmt: skip
@@ -135,6 +137,16 @@ class Season:
         return made
 
 
+def game_gap(s: Season, value: Floats) -> Floats:
+    """The home team's rating less the away team's, for one rating per player-game."""
+    teams, n = int(np.max(s.home)) + 1, len(s.games)
+    key = s.game * teams + s.team
+    of_team = np.bincount(key, s.minutes, n * teams)[key]
+    side = np.where(s.team == s.home[s.game], 5.0, -5.0)
+    gap: Floats = np.bincount(s.game, side * s.minutes / of_team * value, n)
+    return gap
+
+
 def _r(a: Floats, b: Floats) -> float:
     a, b = a - a.mean(), b - b.mean()
     size = np.sqrt((a @ a) * (b @ b))
@@ -158,10 +170,7 @@ def score(s: Season, value: Floats) -> dict[str, Any]:
     target = strength - strength.mean()
     count = np.bincount(s.home, minlength=teams) + np.bincount(s.away, minlength=teams)
     share = (np.bincount(s.home, s.margin > 0, teams) + np.bincount(s.away, s.margin < 0, teams)) / count  # noqa: E501  # fmt: skip
-    key = s.game * teams + s.team
-    of_team = np.bincount(key, s.minutes, n * teams)[key]
-    side = np.where(s.team == s.home[s.game], 5.0, -5.0)
-    gap = np.bincount(s.game, side * s.minutes / of_team * value, n)
+    gap = game_gap(s, value)
     team = 5 * np.bincount(s.team, value * s.minutes, teams) / np.bincount(s.team, s.minutes, teams)
     middle = team - team.mean()
 
@@ -187,12 +196,17 @@ def score(s: Season, value: Floats) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
-    """HIB's own numbers for last season's RAPM must come out of this code."""
+def last_rapm(s: Season, folder: Path) -> Floats:
+    """The one row whose ratings HIB publishes, for each player-game."""
     text = (folder / RAPM).read_text(encoding="utf-8-sig")
     rated = {int(r["nba_id"]): float(r["rating"]) for r in csv.DictReader(io.StringIO(text))
              if r["season"] == SEASON}  # fmt: skip
-    ours = score(s, np.array([rated.get(int(p), UNRATED) for p in s.player]))
+    return np.array([rated.get(int(p), UNRATED) for p in s.player])
+
+
+def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
+    """HIB's own numbers for last season's RAPM must come out of this code."""
+    ours = score(s, last_rapm(s, folder))
     [theirs] = [r for r in published["reference"] if r["id"] == "rapm_last_season"]
     pairs = [(ours["offset"], theirs["offset"])]
     for k in TESTS:
@@ -203,6 +217,83 @@ def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
 
 
 Ratings = Mapping[tuple[str, int], float]  # (day, player) -> net rating before that day's games
+
+
+def fitted(s: Season, value: Floats) -> Floats:
+    """Expected margins as in HIB's per-game file: a line through all the season's games."""
+    gap = game_gap(s, value)
+    if np.ptp(gap) < 1e-9:
+        raise BenchError("the ratings give every game the same margin")
+    slope = float(np.cov(gap, s.margin, bias=True)[0, 1] / np.var(gap))
+    made: Floats = s.margin.mean() + slope * (gap - gap.mean())
+    return made
+
+
+def _values(s: Season, days: Sequence[str], ratings: Ratings) -> Floats:
+    """JALEN's rating of each player-game; missing ones are not a number."""
+    return np.array([ratings.get((days[g], int(p)), np.nan)
+                     for g, p in zip(s.game, s.player, strict=True)])  # fmt: skip
+
+
+def expected(folder: Path, ratings: Ratings) -> tuple[list[dict[str, str]], dict[str, dict[str, float]]]:  # noqa: E501  # fmt: skip
+    """Each rating's expected home margin in each game of the daily board, from HIB's own file, and
+    JALEN's made the same way. The code must first give HIB's column for last season's RAPM."""
+    published = json.loads((folder / BOARDS["daily"]).read_text())
+    s = Season.read(folder, "daily")
+    text = (folder / BOARDS["daily"].replace(".json", "_games.csv")).read_text(encoding="utf-8-sig")
+    theirs = {r["game_id"]: r for r in csv.DictReader(io.StringIO(text)) if r["season"] == SEASON}
+    ids = [g["game_id"] for g in s.games]
+
+    def column(name: str) -> Floats:
+        try:
+            values = np.array([float(theirs[i][name]) for i in ids])
+        except (KeyError, ValueError):
+            raise BenchError(f"HIB's games lack a forecast of {name}") from None
+        if not np.isfinite(values).all():
+            raise BenchError(f"HIB's games lack a forecast of {name}")
+        return values
+
+    if np.abs(fitted(s, last_rapm(s, folder)) - column("rapm_last_season")).max() > 0.0051:
+        raise BenchError("this code no longer gives Hoop Impact Bench's own game forecasts")
+    value = _values(s, [g["date"] for g in s.games], ratings)
+    made = {"jalen": fitted(s, np.where(np.isnan(value), UNRATED, value))}
+    made |= {m["id"]: column(m["id"]) for m in published["metrics"]}
+    made["consensus"] = column("consensus")
+    return s.games, {k: dict(zip(ids, v.tolist(), strict=True)) for k, v in made.items()}
+
+
+def margin_windows(
+    games: Sequence[Mapping[str, str]], made: Mapping[str, Mapping[str, float]], fewest: int = 1
+) -> dict[str, Any]:  # fmt: skip
+    """Margin RMSE of every row in each window, on the games that every row has."""
+    days = {g["game_id"]: date.fromisoformat(g["date"]) for g in games}
+    actual = {g["game_id"]: float(g["home_pts"]) - float(g["away_pts"]) for g in games}
+    out = {}
+    for name in record.WINDOWS:
+        inside = record.within(days, name)
+        both = [i for i in inside if all(i in v for v in made.values())]
+        end = np.array([actual[i] for i in both])
+        out[name] = {
+            "games": len(both), "left_out": len(inside) - len(both),
+            "first": min(days[i] for i in both).isoformat() if both else None,
+            "last": max(days[i] for i in both).isoformat() if both else None,
+            "rows": [
+                {"id": k, "rmse": round(float(np.sqrt(np.mean((np.array([v[i] for i in both]) - end) ** 2))), 2)}  # noqa: E501
+                for k, v in made.items()
+            ] if both and len(both) >= fewest else [],
+        }  # fmt: skip
+    return out
+
+
+def with_pregame(e: Edition, folder: Path) -> tuple[list[dict[str, str]], dict[str, dict[str, float]]]:  # noqa: E501  # fmt: skip
+    """``expected`` and the Track Record's own forecasts, which know no minutes in advance."""
+    games, made = expected(folder, morning_ratings(e))
+    capture = e.capture()
+    done, arms = build.scored(e, build.season(capture, e.day), capture)
+    ends = {g["game_id"]: float(g["home_pts"]) - float(g["away_pts"]) for g in games}
+    if any(ends.get(g.game, g.margin) != g.margin for g in done):
+        raise BenchError("HIB and the Track Record disagree on a final score")
+    return games, {**made, "pregame": {g.game: arms["jalen"][g.game][0] for g in done}}
 
 
 def board(folder: Path, name: str, ratings: Ratings) -> dict[str, Any]:
@@ -232,8 +323,7 @@ def board(folder: Path, name: str, ratings: Ratings) -> dict[str, Any]:
         known = {d for d, _ in ratings}
         if late := sorted(set(days) - known):
             raise BenchError(f"JALEN has no ratings for {late[0]}")
-        value = np.array([ratings.get((days[g], int(p)), np.nan)
-                          for g, p in zip(s.game, s.player, strict=True)])  # fmt: skip
+        value = _values(s, days, ratings)
         rated = ~np.isnan(value)
         out["jalen"] = {
             "coverage": round(float(s.minutes[rated].sum() / s.minutes.sum()), 4),
@@ -277,7 +367,15 @@ def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> d
         "season": SEASON, "model": e.manifest["model"], "url": SITE,
         "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
         "boards": {k: board(folder, k, ratings) for k in BOARDS},
+        "edition": sha256_file(e.export / "manifest.json"), "games_sha256": sha256_file(folder / PER_GAME),  # noqa: E501
+        "margins": None, "margins_why": None,
     }  # fmt: skip
+    try:
+        if page["boards"]["daily"]["why"]:
+            raise BenchError(page["boards"]["daily"]["why"])
+        page["margins"] = margin_windows(*with_pregame(e, folder))
+    except ValueError as error:  # the rest of the page can do without
+        page["margins_why"] = str(error)
     path = root / "benchmarks/impact.json"
     path.with_suffix(".new").write_text(json.dumps(page, allow_nan=False, indent=1) + "\n")
     os.replace(path.with_suffix(".new"), path)
@@ -289,6 +387,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--live", type=Path, required=True, help="the nightly runner's output")
     page = make(parser.parse_args(argv).live, datetime.now(UTC))
     problems = [f"{k}: {b['why']}" for k, b in page["boards"].items() if b["why"]]
+    if page["margins_why"]:
+        problems.append(f"margin errors: {page['margins_why']}")
     if page["fetch_failed"]:
         problems.append(f"kept the copy of {page['retrieved_at']}: {page['fetch_failed']}")
     print("; ".join(problems) or "ok")

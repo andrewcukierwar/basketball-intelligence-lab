@@ -434,22 +434,50 @@ for (const width of [390, 1280])
     await expect(page.locator(".disclosure")).toContainText(
       "None of these forecasts were saved before tip-off",
     );
-    await expect(page.locator("tbody").first().locator("tr")).toHaveCount(3);
-    const market = page.locator("tbody").nth(1);
-    await expect(market.locator("tr")).toHaveCount(3);
-    await expect(market).toContainText("Closing line");
+    const scores = page.locator("tbody").first();
+    const log = page.locator("tbody").last().locator("tr");
+    await expect(scores.locator("tr")).toHaveCount(5);
+    await expect(scores).toContainText("Closing line");
+    await expect(scores).toContainText("BIL-Joint");
+    await expect(log).toHaveCount(3);
+    for (const [period, games, inLog] of [
+      ["month", 34, 2],
+      ["week", 22, 1],
+    ]) {
+      await page
+        .getByLabel("Games", { exact: false })
+        .and(page.locator("select"))
+        .selectOption(period);
+      await expect(page.getByText(`${games} games, `).first()).toBeVisible();
+      await expect(scores).toContainText(`${games / 2}–${games / 2}`);
+      await expect(log).toHaveCount(inLog);
+      await noOverflow(page, width);
+    }
     await expect(page.getByText("0.30 points larger")).toBeVisible();
     await expect(page.getByText("news up to the tip-off itself")).toBeVisible();
     await page.getByLabel("Measure").selectOption("log_loss");
     await expect(page.locator("figcaption")).toContainText("JALEN 0.61");
     await noOverflow(page, width);
     await page.getByRole("link", { name: "against other public" }).click();
-    const rows = page.locator("tbody tr");
+    const rows = page.locator("tbody").first().locator("tr");
     await expect(rows).toHaveCount(4);
+    const margins = page.locator("tbody").nth(1);
+    await expect(margins.locator("tr")).toHaveCount(5);
+    await expect(margins.locator("i", { hasText: "T−30" })).toBeVisible();
+    await expect(margins.locator("i", { hasText: "Vegas" })).toBeVisible();
+    await expect(page.getByText("known only after the game")).toBeVisible();
+    await page
+      .getByLabel("Games", { exact: false })
+      .and(page.locator("select"))
+      .selectOption("week");
+    await expect(page.getByText("22 games")).toBeVisible();
+    await expect(margins).toContainText("12.32");
     await expect(rows.nth(1)).toContainText("JALEN*"); // by net error
     await expect(page.getByText("not yet an official HIB")).toBeVisible();
     await expect(page.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
-    await expect(page.locator(".disclosure")).toContainText("not forecasts");
+    await expect(page.locator(".disclosure").first()).toContainText(
+      "not forecasts",
+    );
     await noOverflow(page, width);
     await page.getByLabel("Ratings").selectOption("preseason");
     await expect(rows).toHaveCount(3);
@@ -469,6 +497,8 @@ test("missing yardsticks leave the rest of the page alone", async ({
   );
   await page.goto("/track-record");
   await expect(page.getByText("No comparison yet")).toBeVisible();
+  await expect(page.getByText("line is not available")).toBeVisible();
+  await expect(page.locator("tbody").first().locator("tr")).toHaveCount(4);
   await expect(page.getByText("Error so far")).toBeVisible();
   await page.goto("/research/ratings");
   await expect(page.getByText("No comparison yet")).toBeVisible();

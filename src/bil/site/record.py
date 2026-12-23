@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -17,6 +17,8 @@ from numpy.typing import NDArray
 
 BINS = ((0.0, 0.2), (0.2, 0.35), (0.35, 0.5), (0.5, 0.65), (0.65, 0.8), (0.8, 1.0))
 EDGE_SEASONS = 3
+#: days up to and including the last game day; ``None`` is the whole season (#899)
+WINDOWS: dict[str, int | None] = {"week": 7, "month": 30, "season": None}
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,32 @@ def score(games: Sequence[Final], made: Made) -> dict[str, Any]:
     }
 
 
+def within(days: Mapping[str, date], name: str) -> list[str]:
+    """The games of one window, given every game's day."""
+    length = WINDOWS[name]
+    if length is None or not days:
+        return list(days)
+    after = max(days.values()) - timedelta(days=length)
+    return [game for game, day in days.items() if day > after]
+
+
+def windows(games: Sequence[Final], made: Mapping[str, Made], fewest: int = 1) -> dict[str, Any]:
+    """Every forecaster's scores in each window, all on the same games."""
+    out = {}
+    for name in WINDOWS:
+        inside = set(within({g.game: g.day for g in games}, name))
+        held = [g for g in games if g.game in inside]
+        rows = []
+        for key, forecasts in made.items() if len(held) >= fewest else ():
+            right = sum((forecasts[g.game][1] > 0.5) == (g.margin > 0) for g in held)
+            rows.append({"key": key, **score(held, forecasts), "right": right})
+        out[name] = {
+            "games": len(held), "first": min(g.day for g in held).isoformat() if held else None,
+            "last": max(g.day for g in held).isoformat() if held else None, "rows": rows,
+        }  # fmt: skip
+    return out
+
+
 def calibration(games: Sequence[Final], made: Made) -> list[dict[str, Any]]:
     """Forecast against actual home win rates. ``low`` and ``high`` bound the actual rate at 95%."""
     chance = np.array([made[g.game][1] for g in games])
@@ -132,13 +160,17 @@ def running(games: Sequence[Final], made: Mapping[str, Made]) -> list[dict[str, 
     return out
 
 
-def forecasters(games: Sequence[Final], season: int, model: Made) -> dict[str, Made]:
-    return {"jalen": model, "elo": elo(games, season), "home": home_edge(games, season)}
+def forecasters(
+    games: Sequence[Final], season: int, model: Made, joint: Made | None = None
+) -> dict[str, Made]:
+    """``joint`` is BIL-Joint, when the site's model is another one."""
+    second = {} if joint is None else {"joint": joint}
+    return {"jalen": model, **second, "elo": elo(games, season), "home": home_edge(games, season)}
 
 
 def track_record(
     games: Sequence[Final], season: int, rebuilt: Made, sealed: Made, played: int,
-    signed: Set[str] = frozenset(),
+    signed: Set[str] = frozenset(), joint: Made | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """The whole page. A sealed forecast replaces the rebuilt one of the same game.
 
@@ -149,7 +181,7 @@ def track_record(
     missing = [g.game for g in done if g.game not in model]
     if missing:
         raise ValueError(f"finished games without a forecast: {missing[:3]}")
-    arms = forecasters(games, season, model)
+    arms = forecasters(games, season, model, joint)
     live = [g for g in done if g.game in sealed]
     return {
         "season": season, "games": len(done), "played": played, "sealed": len(live), "signed": sum(g.game in signed for g in live),
@@ -157,6 +189,7 @@ def track_record(
         "last": done[-1].day.isoformat() if done else None,
         "rows": [{"key": k, **score(done, v)} for k, v in arms.items()] if done else [],
         "sealed_rows": [{"key": k, **score(live, v)} for k, v in arms.items()] if live else [],
+        "windows": windows(done, arms),
         "calibration": calibration(done, model) if done else [],
         "running": running(done, arms) if done else [],
         "log": [

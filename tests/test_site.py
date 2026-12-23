@@ -107,6 +107,26 @@ def test_both_wars_use_one_replacement_player() -> None:
     assert roster.so_far(-3.5 * 20.5, 2050, held) == pytest.approx(0)  # a replacement
 
 
+def test_joint_uses_its_own_saved_forecast_or_no_row(tmp_path: Path) -> None:
+    (tmp_path / "joint.json").write_text(json.dumps({"joint": {"1": [3.0, 0.6], "2": [1.0, 0.5]}}))
+    e: Any = SimpleNamespace(manifest={"model": "joint_context"}, file=lambda s, n: tmp_path / n)
+    games = [final(i, date(2026, 12, 1), 4.0) for i in (1, 2)]
+    sealed = {"2": {"shadow_joint_margin": -2.0, "shadow_joint_home_win_probability": 0.4}}
+    assert build._joint(e, games, sealed) == {"1": (3.0, 0.6), "2": (-2.0, 0.4)}
+    assert build._joint(e, [*games, final(3, date(2026, 12, 1), 4.0)], sealed) is None
+    e.manifest["model"] = "joint"
+    assert build._joint(e, games, sealed) is None
+
+
+def test_windows_end_on_the_last_game_day() -> None:
+    games = [final(i, date(2026, 11, 1) + timedelta(i), 5.0) for i in range(40)]
+    made = record.windows(games, {"a": {g.game: (5.0, 0.9 if i % 2 else 0.1) for i, g in enumerate(games)}})  # noqa: E501  # fmt: skip
+    assert [w["games"] for w in made.values()] == [7, 30, 40]
+    assert made["week"]["first"] == "2026-12-04" and made["week"]["last"] == "2026-12-10"
+    assert made["week"]["rows"][0]["right"] == 4 and made["season"]["rows"][0]["right"] == 20
+    assert record.windows([], {"a": {}})["week"] == {"games": 0, "first": None, "last": None, "rows": []}  # noqa: E501  # fmt: skip
+
+
 def test_record_prefers_sealed_forecasts_and_counts_them() -> None:
     games = [*PAST, final(1, OPENING, 6.0), final(2, TODAY, -4.0)]
     made = record.track_record(games, 2026, {"1": (6.0, 0.7), "2": (0.0, 0.5)}, {"2": (-4.0, 0.3)}, 3)  # fmt: skip  # noqa: E501

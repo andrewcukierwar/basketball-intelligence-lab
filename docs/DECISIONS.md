@@ -1889,3 +1889,15 @@ V2 remains the event source of record.
 - **Consequences.** Neither result may be used to train, select or tune a model. HIB must be credited wherever the table appears. The lines have no license that covers them, so the rights to the market totals need a check before a public site (#874).
 - **Unchanged:** the rest of ADR-0084, ADR-0051 and the bar on using EPM's outputs.
 - **Links:** [site guide](site.md#player-ratings-compared-895), [#895](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/895)
+
+## ADR-0116 — Score rolling windows on matched games, and show pregame forecasts next to HIB's hindsight rows (#899)
+
+- **Status.** Accepted, 2026-12-23. The maintainer asked for it in #899. **Evidence class:** Documented (HIB's per-game forecasts), Original (JALEN's rows, the windows and the market totals).
+- **Context.** Season totals hide recent form. HIB's per-game file allows a margin error for every rating, but it uses realized minutes and a line fitted to the whole season, which no pregame forecast has.
+- **Decision.**
+  - Windows are 7 days, 30 days and the season, counted back from the last scored game. Every row of a window covers the same games.
+  - The closing line appears in a window from 20 games on. This adds shorter totals to ADR-0114's 50-game season rule. Still no line of a single game is shown or leaves the store.
+  - JALEN's per-game margins are fitted as HIB fits its own, and shown only while the same code reproduces HIB's column for last season's RAPM. BILL's pregame forecast and the closing line are italic reference rows under a note that explains the difference.
+- **Consequences.** A 7-day window has around 50 games, so its differences are mostly chance, and the page says so. None of these results may train, select or tune a model. Totals over few games say more about single lines than season totals do, so the rights check before a public site (#874) must cover the windows too.
+- **Unchanged:** ADR-0084, ADR-0051 and the rest of ADR-0114.
+- **Links:** [site guide](site.md#rolling-windows-899), [#899](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/899)

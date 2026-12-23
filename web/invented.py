@@ -337,6 +337,17 @@ def styles(players: list[dict[str, Any]]) -> dict[str, object]:
     )  # fmt: skip
 
 
+WINDOWS = {"week": (22, "2026-12-14"), "month": (34, "2026-11-21"), "season": (42, "2026-10-20")}
+
+
+def windows(arms: dict[str, tuple[float, float]]) -> dict[str, object]:
+    """Made-up scores for each rolling window."""
+    return {k: dict(games=n, first=first, last="2026-12-20", without_line=0,
+                    rows=[dict(key=a, rmse=round(r + n / 100, 2), mae=r - 2, log_loss=p, brier=0.21, winners=0.5, right=n // 2)
+                          for a, (r, p) in arms.items()])
+            for k, (n, first) in WINDOWS.items()}  # fmt: skip
+
+
 def impact() -> dict[str, object]:
     """Made-up yardsticks in the shape of ``bil.site.impact_bench``."""
 
@@ -361,6 +372,11 @@ def impact() -> dict[str, object]:
         season="2026-27", model="none", url="https://hoopimpactbench.org/",
         retrieved_at="2026-12-21T16:00:00+00:00", fetch_failed=None,
         boards=dict(daily=board(42, 3.0), preseason=board(60, None)),
+        margins={k: dict(games=n, left_out=0, first=first, last="2026-12-20",
+                         rows=[dict(id=i, rmse=round(r + n / 100, 2)) for i, r in
+                               (("jalen", 12.1), ("alpha", 11.9), ("beta", 12.4), ("pregame", 12.6), ("close", 12.2))])
+                 for k, (n, first) in WINDOWS.items()},
+        margins_why=None,
     )  # fmt: skip
 
 
@@ -574,6 +590,7 @@ def synthetic() -> dict[str, object]:
             rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)
                   for k, (r, p) in arms.items()],
             sealed_rows=[],
+            windows=windows({**arms, "joint": (11.5, 0.612)}),
             calibration=[
                 {"from": 0.2, "to": 0.5, "games": 20, "forecast": 0.4, "actual": 0.45,
                  "low": 0.26, "high": 0.66},
@@ -583,11 +600,12 @@ def synthetic() -> dict[str, object]:
             running=[dict(day=d, games=2 * n + 2, rmse={k: r + 6 / (n + 2) for k, (r, _) in arms.items()},
                           log_loss={k: p for k, (_, p) in arms.items()})
                      for n, d in enumerate(days[:-1])],
-            log=[dict(game_id="0", date=days[-2], home="NYK", away="DEN", margin=3.5, chance=0.61,
-                      actual=7, sealed=False, signed=False)],
+            log=[dict(game_id=str(n), date=d, home="NYK", away="DEN", margin=3.5, chance=0.61,
+                      actual=7, sealed=False, signed=False) for n, d in enumerate((days[-2], "2026-11-25", "2026-10-25"))],
             market=dict(
                 season=2026, retrieved_at="2026-12-21T16:00:00+00:00", fetch_failed=None, games=42,
                 without_line=0, last=days[-2], gap=dict(rmse=0.3, low=-0.2, high=0.8),
+                windows=windows({**arms, "joint": (11.5, 0.612), "close": (11.1, 0.6)}),
                 rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)
                       for k, (r, p) in {**arms, "close": (11.1, 0.6)}.items()],
                 calibration=[{"from": 0.5, "to": 0.8, "games": 22, "forecast": 0.64, "actual": 0.64,
