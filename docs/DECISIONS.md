@@ -1890,6 +1890,19 @@ V2 remains the event source of record.
 - **Unchanged:** the rest of ADR-0084, ADR-0051 and the bar on using EPM's outputs.
 - **Links:** [site guide](site.md#player-ratings-compared-895), [#895](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/895)
 
+## ADR-0115 — Prune old runs after each nightly build, and start it at 8:00 (#907)
+
+- **Status.** Accepted, 2026-12-23. The maintainer asked for both changes. **Evidence class:** Original (operations).
+- **Context.** ADR-0112 deleted nothing and started at 5:08. A day adds up to 7 GB of runs, and the sources have never been complete before 7:30.
+- **Decision.**
+  - After each nightly build the job keeps the last 14 days with a whole build, or 7 while less than 40 GB is free. From older runs it removes only files on a fixed list, which can be made again.
+  - Exports, signatures, receipts, settings and logs stay for good. So do each run's inputs, about 17 MB for a night, so that any night can still be replayed.
+  - In doubt nothing goes: not the day of a run whose export is missing or changed, nor a folder that the runner did not make. Of the site's old editions, the last one of each day stays.
+  - The main build starts at 8:08 New York time. While the source is late the job looks again every half hour. From 14:00 a build that has not finished gets three new tries, whatever happened in the morning.
+- **Consequences.** Runs take about 50 to 100 GB. An old refresh can no longer be replayed, but its sealed export stays. Pre-game refreshes are unchanged.
+- **Supersedes** the start time and "old runs are not deleted automatically" in ADR-0112.
+- **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#907](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/907)
+
 ## ADR-0116 — Score rolling windows on matched games, and show pregame forecasts next to HIB's hindsight rows (#899)
 
 - **Status.** Accepted, 2026-12-23. The maintainer asked for it in #899. **Evidence class:** Documented (HIB's per-game forecasts), Original (JALEN's rows, the windows and the market totals).

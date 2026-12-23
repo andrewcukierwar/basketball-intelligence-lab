@@ -33,7 +33,7 @@ from bil.data import live_reports
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation import rfc3161_receipts
 from bil.evaluation.sub13_development import private_output, write
-from bil.live import export
+from bil.live import export, prune
 from bil.live.export import REPORT_AGE
 from bil.live.steps import MOVEMENT_AGE, NO_GAMES, NOT_READY, Config, sealed_manifest
 
@@ -43,9 +43,11 @@ AT_ONCE = 3
 SAMPLE = 3.0  # seconds between looks at the memory in use
 THREADS = "2"
 UNFINISHED = "today's nightly build has not finished"
-TRIES = 3  # failed nightly builds in one day before ``tick`` stops repeating them
-FIRST_TRY = 5  # New York hour, after the last West Coast game; the job does nothing earlier
-SOURCE_DUE = 14  # New York hour; the sources have updated between 7:30 and 13:50
+TRIES = 3  # failed nightly builds in a morning, or since ``SOURCE_DUE``, before ``tick`` stops
+FIRST_TRY = 8  # New York hour of the main build; the job builds nothing earlier
+#: New York hour of the fallback. The sources have updated between 7:30 and 13:50. A build that did
+#: not finish by now is late, and gets new tries whatever happened in the morning.
+SOURCE_DUE = 14
 SITE_LIMIT = 900.0  # seconds
 ROOM = 40.0  # GB that must stay free; a day of runs takes up to 7
 
@@ -211,33 +213,44 @@ def clock(folder: Path) -> datetime:
     return datetime.fromisoformat(json.loads((folder / "run.json").read_text())["now"])
 
 
-def failures(root: Path, day: date) -> int:
+def failures(root: Path, day: date, now: datetime) -> int:
     """Nightly builds that broke today, also those cut off by a crash. Waiting does not count.
+
+    From ``SOURCE_DUE`` on, the morning's do not count either.
 
     Nor does one that broke during the download before the sources are due: that is the network or a
     file being replaced, and a new try is cheap. A build that is still going counts as well, so ask only while
     holding the lock.
     """
+    late = now.astimezone(ET).hour >= SOURCE_DUE
     return sum(
-        not ended(p) and not (p / "waiting.json").exists() and not _too_early(p)
+        not ended(p) and not (p / "waiting.json").exists()
+        and not (_in_the_morning(p) and (late or not (p / "capture/capture.json").exists()))
         for p in (root / "runs" / day.isoformat()).glob("nightly-*")
-    )
+    )  # fmt: skip
 
 
-def _too_early(folder: Path) -> bool:
-    if (folder / "capture/capture.json").exists():  # written once every file is there
-        return False
+def _in_the_morning(folder: Path) -> bool:
     try:
-        return clock(folder).astimezone(ET).hour < SOURCE_DUE
-    except (OSError, ValueError, KeyError):
-        return False
+        at = clock(folder)
+    except (OSError, ValueError, KeyError, TypeError):  # cut off before it wrote its record
+        try:
+            stamp = folder.name.partition("-")[2]
+            at = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            return False
+    return at.astimezone(ET).hour < SOURCE_DUE
 
 
 def last_night(root: Path, before: date) -> Path | None:
     days = sorted((root / "runs").glob("*/nightly-*/season/684/ratings.csv"), reverse=True)
     for ratings in days:
         folder = ratings.parents[2]
-        if date.fromisoformat(folder.parent.name) < before and ended(folder):
+        if (
+            date.fromisoformat(folder.parent.name) < before
+            and ended(folder)
+            and not prune.pruned(folder)
+        ):
             return folder / "season"
     return None
 
@@ -317,6 +330,8 @@ def refresh(c: Config, config: Path, day: date, now: datetime, clock_given: bool
     nights = finished(c.output, day, "nightly")
     if not nights:
         raise RunError(f"no finished nightly build for {day}")
+    if prune.pruned(nights[-1]):
+        raise RunError(f"the nightly build for {day} was pruned; its forecasts are in exports/")
     clock_given |= json.loads((nights[-1] / "run.json").read_text()).get("clock_given", False)
     return start(c, config, day, now, "refresh", {
         "nightly": str(nights[-1]), "clock_given": clock_given,
@@ -338,9 +353,9 @@ def due(c: Config, day: date, now: datetime) -> str | None:
     """The run that is needed now, if any."""
     nights = finished(c.output, day, "nightly")
     if not nights:
-        ready = now.astimezone(ET).hour >= FIRST_TRY and failures(c.output, day) < TRIES
+        ready = now.astimezone(ET).hour >= FIRST_TRY and failures(c.output, day, now) < TRIES
         return "nightly" if ready else None
-    if json.loads((nights[-1] / "done.json").read_text())["no_games"]:
+    if prune.pruned(nights[-1]) or json.loads((nights[-1] / "done.json").read_text())["no_games"]:
         return None
     slate = json.loads((nights[-1] / "season/extension.json").read_text())["slate"]["games"]
     if not any(datetime.fromisoformat(g["tip"]) > now for g in slate):
@@ -360,8 +375,10 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
     nights = finished(c.output, day, "nightly")
     if not nights:
         found.append(UNFINISHED)
-        if failures(c.output, day) >= TRIES:
-            found.append(f"it was tried {TRIES} times, so tick no longer starts it")
+        if failures(c.output, day, now) >= TRIES:
+            over = now.astimezone(ET).hour >= SOURCE_DUE
+            until = "no longer starts it" if over else f"waits until {SOURCE_DUE}:00"
+            found.append(f"it was tried {TRIES} times, so tick {until}")
     try:
         latest = last_export(c.output)
     except (RunError, export.ExportError, OSError) as error:
@@ -524,6 +541,30 @@ def watch(c: Config, now: datetime, more: Sequence[str] = ()) -> bool:
     return bool(found)
 
 
+def tidy(root: Path) -> list[str]:
+    """Remove the large files of old runs. Returns what went wrong; it never stops a forecast."""
+
+    def say(message: str) -> None:
+        try:
+            note(root, message)
+        except OSError:  # the disk is full
+            print(message, file=sys.stderr)
+
+    try:
+        short = shutil.disk_usage(root).free < ROOM * 1e9
+        made = prune.prune(root, prune.KEEP_IF_FULL if short else prune.KEEP)
+        free = shutil.disk_usage(root).free / 1e9
+    except Exception as error:
+        say(f"pruning old runs failed: {error}")
+        return ["old runs were not pruned"]
+    if made.remove or made.editions:
+        say(f"pruned {len(made.remove)} runs and {len(made.editions)} site editions from before {made.before}; {free:.0f} GB free")  # noqa: E501  # fmt: skip
+    wrong = [f"{name} and its day were not pruned: its export is missing or changed" for name in made.damaged]  # noqa: E501  # fmt: skip
+    if made.unknown:
+        wrong.append(f"pruning keeps files it does not know: {', '.join(sorted(made.unknown))}")
+    return wrong
+
+
 def differences(a: Path, b: Path) -> list[str]:
     """Files that differ between two exports. Manifests hold clock times, so they are left out."""
     first, second = export.verify(a)["files"], export.verify(b)["files"]
@@ -539,6 +580,8 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     ``fresh``, the rating filter starts from the beginning.
     """
     run = json.loads((folder / "run.json").read_text())
+    if run["nightly"] and prune.pruned(Path(run["nightly"])):
+        raise RunError(f"the night behind {folder.name} was pruned; only its night can be replayed")
     if sha256_file(folder / "config.json") != sealed_manifest(folder)["config_sha256"]:
         raise RunError(f"the settings of {folder.name} changed after it was made")
     output.mkdir(parents=True)
@@ -547,7 +590,9 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
         **json.loads((folder / "config.json").read_text()), "output": str(output), "reports": str(folder / "inputs/reports"),
         "movements": str(folder / "inputs/movements"),
     }, indent=1) + "\n")  # fmt: skip
-    previous = run["previous"] if run["previous"] and Path(run["previous"]).exists() else None
+    previous = run["previous"]
+    if previous and (not Path(previous).exists() or prune.pruned(Path(previous).parent)):
+        previous = None  # it may be half gone
     day, now = date.fromisoformat(run["day"]), datetime.fromisoformat(run["now"])
     made = start(Config.load(config), config, day, now, run["kind"], {
         "capture": str(folder / "capture") if run["kind"] == "nightly" else None,
@@ -644,6 +689,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not (c.output / "library").is_dir():
                 note(c.output, "no site was built: the library of past seasons is missing")
             wrong += show(c)
+            if wanted == "nightly":
+                wrong += tidy(c.output)
             if a.command == "tick":
                 bad = watch(c, a.now or datetime.now(UTC), [*damaged, *wrong])
             else:

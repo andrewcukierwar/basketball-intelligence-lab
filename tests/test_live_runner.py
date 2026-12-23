@@ -13,6 +13,7 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
+from test_live_prune import make as season_day
 
 from bil.data import live_reports, live_slate
 from bil.data import season_extension as extension
@@ -21,7 +22,7 @@ from bil.data.pilot_sources import sha256_file
 from bil.data.season_extension import ExtensionError
 from bil.evaluation import bil_xrapm_pure_run as weekly
 from bil.evaluation import m12_live_season as live
-from bil.live import export, run, steps
+from bil.live import export, prune, run, steps
 
 DAY = date(2026, 12, 21)
 CLOCK = datetime(2026, 12, 21, 23, 0, tzinfo=UTC)
@@ -294,8 +295,8 @@ def test_due_builds_once_then_follows_new_reports_until_the_last_tip(tmp_path: P
     c = settings(tmp_path)
     at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
     assert run.due(c, DAY, at) == "nightly"
-    early = datetime(2026, 12, 21, 9, 38, tzinfo=UTC)
-    assert run.due(c, DAY, early) is None  # 4:38 in New York
+    early = datetime(2026, 12, 21, 12, 38, tzinfo=UTC)
+    assert run.due(c, DAY, early) is None  # 7:38 in New York
     assert run.due(c, DAY, early + timedelta(minutes=30)) == "nightly"
     night(tmp_path)
     assert run.due(c, DAY, at) is None  # no report since the build
@@ -614,6 +615,20 @@ def test_tick_gives_up_after_three_failures_and_status_says_so(tmp_path: Path) -
     assert any("no longer starts it" in p for p in run.problems(c, at)[0])
 
 
+def test_the_afternoon_build_comes_whatever_failed_in_the_morning(tmp_path: Path) -> None:
+    c = settings(tmp_path)
+    morning, afternoon = (datetime(2026, 12, 21, h, 8, tzinfo=UTC) for h in (15, 19))
+    for i in range(run.TRIES):
+        folder = c.output / "runs" / DAY.isoformat() / f"nightly-{i}"
+        (folder / "capture").mkdir(parents=True)
+        (folder / "capture/capture.json").write_text("{}")
+        (folder / "run.json").write_text(json.dumps({"now": morning.isoformat()}))
+    assert run.due(c, DAY, morning) is None
+    assert any("waits until 14:00" in p for p in run.problems(c, morning)[0])
+    assert run.due(c, DAY, afternoon) == "nightly"
+    assert run.problems(c, afternoon)[0] == [run.UNFINISHED, "nothing has been published"]
+
+
 @pytest.mark.parametrize("error", [run.RunError("broken"), run.Waiting("late")])
 def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:  # noqa: E501  # fmt: skip
     def stop(*_: Any) -> None:
@@ -622,21 +637,21 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(run, "run_steps", stop)
     monkeypatch.setattr(run, "private_output", lambda folder: None)
     (tmp_path / "config.json").write_text("{}")
+    morning = CLOCK - timedelta(hours=8)
     with pytest.raises(type(error)):
-        run.nightly(
-            settings(tmp_path), tmp_path / "config.json", DAY, CLOCK - timedelta(hours=8), {}
-        )
+        run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, morning, {})
     waited = isinstance(error, run.Waiting)
     # Before 14:00 New York time a try that broke during the download is free. Later it counts, and
     # so does one that broke further on.
-    assert run.failures(tmp_path / "out", DAY) == 0
+    assert run.failures(tmp_path / "out", DAY, morning) == 0
     with pytest.raises(type(error)):
         run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
-    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 1)
+    assert run.failures(tmp_path / "out", DAY, morning) == (0 if waited else 1)
     for folder in (tmp_path / "out/runs" / DAY.isoformat()).iterdir():
         (folder / "capture").mkdir()  # the download was whole, so something else broke
         (folder / "capture/capture.json").write_text("{}")
-    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 2)
+    assert run.failures(tmp_path / "out", DAY, morning) == (0 if waited else 2)
+    assert run.failures(tmp_path / "out", DAY, CLOCK) == (0 if waited else 1)  # the later one
 
 
 def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
@@ -757,14 +772,27 @@ def test_a_build_cut_off_by_a_crash_counts_but_waiting_does_not(tmp_path: Path) 
         folder.mkdir(parents=True)
         if file:
             (folder / file).write_text("{}")
-    assert run.failures(tmp_path, DAY) == 2
+    assert run.failures(tmp_path, DAY, CLOCK) == 2
+
+
+@pytest.mark.parametrize("record", [None, "", '{"now": null}'])
+def test_mornings_cut_off_at_once_leave_the_fallback_its_tries(tmp_path: Path, record: str | None) -> None:  # noqa: E501  # fmt: skip
+    for stamp in ("130800", "133800", "140800"):  # 8:08, 8:38 and 9:08 in New York
+        folder = tmp_path / f"runs/{DAY}/nightly-20261221T{stamp}Z"
+        folder.mkdir(parents=True)
+        if record is not None:
+            (folder / "run.json").write_text(record)
+    assert run.failures(tmp_path, DAY, datetime(2026, 12, 21, 19, 8, tzinfo=UTC)) == 0
+    (tmp_path / f"runs/{DAY}/nightly-20261221T190800Z").mkdir()  # 14:08
+    assert run.failures(tmp_path, DAY, datetime(2026, 12, 21, 19, 38, tzinfo=UTC)) == 1
 
 
 # --- replay ------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("fresh", [False, True])
-def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool) -> None:  # noqa: E501  # fmt: skip
+@pytest.mark.parametrize("pruned", [False, True])
+def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool, pruned: bool) -> None:  # noqa: E501  # fmt: skip
     """The sources, the settings file and the night before are gone by then."""
     real = steps.Config.load
 
@@ -776,8 +804,10 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
         now = datetime.fromisoformat(given["--now"])
         kept = steps.keep_reports(c.reports, folder / "inputs/reports", DAY, now)
         used = [p.name for p in live_reports.captures(kept, DAY, now)]
-        target = c.output / "exports/a"
+        target = c.output / f"exports/2026-12-21/{folder.name[8:]}-nightly"
         target.mkdir(parents=True)
+        (folder / "season/684").mkdir(parents=True)
+        (folder / "filter.pkl").write_text("large")
         files = export.save(target, {"games": [{
             "used": len(used), "capture": (folder / "capture/x").read_text(), "model": c.model,
         }]})  # fmt: skip
@@ -806,9 +836,15 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
     made = run.start(real(config), config, DAY, CLOCK, "nightly", {
         "capture": str(tmp_path / "download"), "previous": str(tmp_path / "before"),
     })  # fmt: skip
-    games = json.loads((tmp_path / "output/exports/a/games.json").read_text())
+    folder = Path(json.loads((made / "steps/export.json").read_text())["checks"]["folder"])
+    games = json.loads((folder / "games.json").read_text())
     assert games[0]["model"] == "joint"  # as it was when the run started
-    if not fresh:
+    if pruned:  # both nights; the one before only in part
+        season_day(tmp_path / "output", date(2026, 12, 22))
+        prune.prune(tmp_path / "output", 1)
+        assert not (made / "season").exists() and not (made / "filter.pkl").exists()
+        (tmp_path / "pruned.json").write_text("{}")
+    elif not fresh:
         shutil.rmtree(tmp_path / "before")
     stored_report(tmp_path, "2026-12-21T22:35:00+00:00")
     shutil.rmtree(tmp_path / "download")
@@ -873,7 +909,7 @@ def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_pat
     assert (
         run.newest(c.output, DAY) is None and run.last_night(c.output, DAY + timedelta(1)) is None
     )
-    assert run.failures(c.output, DAY) == 1
+    assert run.failures(c.output, DAY, CLOCK - timedelta(hours=8)) == 1
 
     def build(*_: Any) -> Path:
         made = c.output / "runs" / DAY.isoformat() / "nightly-2"

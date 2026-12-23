@@ -388,7 +388,9 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 | When | What |
 | --- | --- |
-| From 5:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and alerts from 14:00. The sources have updated between 7:30 and 13:50, so most days it finishes later in the morning |
+| 8:08 | `tick` starts the main build. If the source still lacks any of yesterday's games, it waits quietly and looks again every half hour, so that a late file is used at once |
+| 14:08 | The fallback. The sources have updated between 7:30 and 13:50, so a build that has not finished by now is late: `tick` alerts, and gives it three new tries even if the morning's failed |
+| After each nightly build | Old runs lose their large files (see Disk below) |
 | After each hourly injury report (:05), until the last tip-off | `tick` refreshes every game of the day |
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
@@ -440,24 +442,34 @@ Every failure adds a line to `<output>/live.log` with the failed step, and each 
 | `misses its sealed forecasts` | The code, a package or a pinned file changed. Go back to the installed revision and its own `.venv` |
 | `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
-| `tick no longer starts it` | The nightly build failed or was cut off three times today. Before 14:00, tries that broke during the download do not count. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
+| `tick waits until 14:00` | The nightly build failed or was cut off three times this morning. Tries that broke during the download do not count. It gets three new tries from 14:00. To have it sooner, fix the cause in `alerts.jsonl` and run `nightly` by hand |
+| `tick no longer starts it` | It failed three times since 14:00 as well. Fix the cause, then run `nightly` by hand |
+| `was not pruned` | The export of an old run is missing or changed, so its run was kept whole. Its whole day was kept too. Restore the export from a backup. If only its files changed and `manifest.json` is intact, `replay` rebuilds them in the new output folder and then stops, because it cannot compare; copy the files back from there. Without the manifest only a backup helps |
+| `pruning keeps files it does not know` | A step writes a new file. Add its name to `LARGE` or `SMALL` in `bil.live.prune` |
+| `old runs were not pruned` | `live.log` has the reason. The next nightly build tries again |
 | `no outside timestamp` | The export is fine but unsigned. Usually nothing to do: the next tick of the day asks again, and `live.log` has the reason |
 | `or its signature is damaged` | The export's manifest or `manifest.tsr` changed. If only the signature is bad, move `manifest.tsr` away and the next tick of the day asks for a new one |
 | `the site was not rebuilt` | The site still shows the last edition. The next tick tries again; `live.log` has the reason |
-| `GB of disk space is free` | Clear old run folders, but keep each `done.json` (see Disk below) |
+| `GB of disk space is free` | The job already keeps only 7 days then. Look for other large files on the disk (see Disk below) |
 | `another run is still going` (only in `live.log` for a tick) | Wait. The lock frees itself when that process ends, including after a crash |
 | The Mac was off or asleep | Nothing to repair: the next `tick` does what is due |
 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
-- **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. An alert comes when less than 40 GB is free. Clear old ones by hand once a newer nightly build has
-  finished: everything in a run folder can go **except `done.json`**, which ties the run to its export. Without it, its forecasts vanish from the Track Record. A cleared run can no longer be replayed. A refresh needs its own night's folder, and the site needs the folders of the newest export (its night and its refresh), so never clear today's. Always keep `exports/`.
+- **Disk.** A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. After each nightly build the job removes the large files of old runs. It keeps the last 14 days
+  with a whole build, or 7 while less than 40 GB is free (`bil.live.prune`). That is about 50 to 100 GB. An alert comes when less than 40 GB is free.
+  - **Kept for good:** everything in `exports/` (forecasts, manifests, signatures), and of every run its `done.json`, receipts, settings, logs, download, transactions page and injury reports. That is about 17 MB for a night.
+  - **Never pruned:** the day on show, the whole day of a run whose export is missing or changed, folders that the runner did not make, and any file that the module does not list. A damaged build does not count as one of the 14 or 7 days. If `latest.json` does not match its export, or `runs`, `site` or anything in `exports` is a link, nothing is removed.
+  - A pruned run has a `pruned.json` that lists what went. Of the site's old editions, the last one of each day stays.
+  - To see what would go now: `python -m bil.live.prune --live <output>`. It removes nothing.
+  - If you clear anything by hand, keep each `done.json`: without it a run's forecasts vanish from the Track Record.
 
 ## Replay
 
 `replay` rebuilds a finished run in a new folder and lists any export file that differs. The list must be empty. Manifests are left out because they hold clock times.
 The run's own folder supplies the settings, download, transactions page, injury reports and clock. The reviewed data and sealed runs named in the settings must still exist. A refresh also reads its night's folder.
 The night before only saves time: without it, the rating filter starts from the beginning and gives the same files.
+A pruned night can still be replayed, because its inputs stay. A refresh of a pruned night cannot; replay the night instead.
 
 ## Checking a signature
 
