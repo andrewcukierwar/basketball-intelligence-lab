@@ -388,14 +388,15 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 | When | What |
 | --- | --- |
-| From 5:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and sends an alert from 14:00. The sources have updated between 7:30 and 13:50, so most days it finishes later in the morning |
+| From 5:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and alerts from 14:00. The sources have updated between 7:30 and 13:50, so most days it finishes later in the morning |
 | After each hourly injury report (:05), until the last tip-off | `tick` refreshes every game of the day |
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
   The daily source file has no retrieval times, so its rows count from the time printed on them.
-- After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed.
+- After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed, and asks for a missing signature before it starts a new run. A command with `--day` or `--now` never asks for one.
+- On a day without games nothing new is published, and the site keeps the last edition.
 - **`<output>/live.log` tells the story in plain lines**, in New York time: starts, waits, finishes, signatures, site rebuilds and alerts.
-- After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`; `health.json` holds the current list.
+- After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`, and one that repeats adds no more; `health.json` holds the current list.
 - The report store captures once an hour, so a 7:00 game uses the 6:00 report. Past-season tests could use the 6:30 one.
 - Early games are the weak spot: the sources updated between 7:30 and 13:50 on the days checked, so a noon game can come too early.
 
@@ -425,7 +426,7 @@ when a game starts within an hour and its own report is missing or over two hour
 
 ## Recovery
 
-Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its full log is `<output>/runs/<day>/<run>/logs/<step>.log`.
+Every failure adds a line to `<output>/live.log` with the failed step, and each new one also to `<output>/alerts.jsonl`. Its full log is `<output>/runs/<day>/<run>/logs/<step>.log`.
 
 | Problem | What to do |
 | --- | --- |
@@ -437,17 +438,17 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 | `misses its sealed forecasts` | The code, a package or a pinned file changed. Go back to the installed revision and its own `.venv` |
 | `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
-| `tick no longer starts it` | The nightly build failed or was cut off three times today. Before 14:00, tries that broke over the download do not count. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
-| `no outside timestamp` | The export is fine but unsigned. Nothing to do: the next tick of the day asks again |
-| `the site was not rebuilt` | The site still shows the last edition. The next tick tries again; the message has the reason |
+| `tick no longer starts it` | The nightly build failed or was cut off three times today. Before 14:00, tries that broke during the download do not count. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
+| `no valid outside timestamp` | The export is fine but unsigned. Usually nothing to do: the next tick of the day asks again, and `live.log` has the reason. If it says a signature is invalid, the file or the manifest changed: move `manifest.tsr` away and the next tick asks for a new one |
+| `the site was not rebuilt` | The site still shows the last edition. The next tick tries again; `live.log` has the reason |
 | `GB of disk space is free` | Clear old run folders, but keep each `done.json` (see Disk below) |
-| `another run is still going` | Wait. The lock frees itself when that process ends, including after a crash |
+| `another run is still going` (only in `live.log` for a tick) | Wait. The lock frees itself when that process ends, including after a crash |
 | The Mac was off or asleep | Nothing to repair: the next `tick` does what is due |
 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
 - **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. An alert comes when less than 40 GB is free. Clear old ones by hand once a newer nightly build has
-  finished: everything in a run folder can go **except `done.json`**, which ties the run to its export. Without it, its forecasts vanish from the Track Record. A cleared run can no longer be replayed. A refresh also needs its own night's folder. Always keep `exports/`.
+  finished: everything in a run folder can go **except `done.json`**, which ties the run to its export. Without it, its forecasts vanish from the Track Record. A cleared run can no longer be replayed. A refresh needs its own night's folder, and the site needs the folders of the newest export (its night and its refresh), so never clear today's. Always keep `exports/`.
 
 ## Replay
 
@@ -460,21 +461,23 @@ The night before only saves time: without it, the rating filter starts from the 
 An export's `manifest.json` lists the hash of every file in it, and `manifest.tsr` is the outside service's signature over that manifest and the time (RFC 3161). Only the manifest's hash was sent. To check one yourself:
 
 ```sh
-cd <output>/exports/<day>/<export>
-python -c "from pathlib import Path; from bil.evaluation.rfc3161_receipts import verify_receipt as v; print(*v(Path('manifest.tsr'), Path('manifest.json')))"
+# from the repository, with its Python
+PYTHONPATH=src python -c "import sys; from pathlib import Path; from bil.evaluation.rfc3161_receipts import verify_receipt as v; f = Path(sys.argv[1]); print(*v(f / 'manifest.tsr', f / 'manifest.json'))" <output>/exports/<day>/<export>
 ```
 
-FreeTSA is asked first, then Sectigo and DigiCert if it fails. A day with games needs one signature for each export, so up to about ten.
-The site checks the signatures again at every build. The Track Record counts a forecast as signed only if the signed time is before tip-off.
+FreeTSA is asked first, then Sectigo and DigiCert if it fails. A day with games needs one signature for each export, so usually up to about ten. If a service fails, the next one is asked, and all again half an hour later.
+The site checks the signatures again at every build. The Track Record counts a forecast as signed only if the signed time is before the scheduled tip-off.
 
-## Installing (needs approval)
+## Installing
 
 ```sh
 scripts/install_live_865_launchd.sh --config ABS/config.json                      # only renders and checks the job file
 scripts/install_live_865_launchd.sh --config ABS/config.json --revision REV --install   # maintainer only
 ```
 
-`--install` pins a separate git worktree with its own `.venv`, so changes to the main checkout cannot affect the job, or the reverse.
+First build the site's library of past seasons once in the output folder ([site guide](site.md)); without it no site is built, and `live.log` says so.
+`--install` pins a separate git worktree with its own `.venv`, so changes to the main checkout cannot affect the job, or the reverse. It still needs the main repository's `.git` and the disk to stay where they are.
+The job belongs to your login session: after a restart it runs once you log in.
 To stop it: `launchctl bootout gui/$(id -u)/com.basketball-intelligence-lab.live-865`, then remove the job file from `~/Library/LaunchAgents`.
 To update it, stop it, remove the old worktree with `git worktree remove`, and install the new revision.
 

@@ -205,7 +205,7 @@ function App() {
           {shortDay(edition.data_through)} · {edition.model}, version{" "}
           {edition.version}
           {edition.signed &&
-            ` · Signed by ${edition.signed.by} on ${easternTime(edition.signed.at)} ET`}
+            ` · Timestamped by ${edition.signed.by} on ${easternTime(edition.signed.at)} ET`}
         </p>
         <p>Sources: {edition.sources}</p>
       </footer>

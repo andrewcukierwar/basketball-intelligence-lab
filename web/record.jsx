@@ -140,11 +140,11 @@ export function Record({ data }) {
             : "None of these forecasts were saved before tip-off."}
         </b>{" "}
         {data.sealed > 0 &&
-          `${data.signed === data.sealed ? "All" : data.signed} of those carry the time of an outside service from before tip-off, so they cannot have been changed since. `}
-        {data.sealed ? "The others" : "They"} were made later, using only games,
-        ratings and injury reports dated before each game. The model was chosen
-        partly on this season’s games, so its score here can flatter it a
-        little.
+          `Of those, ${data.signed} ${data.signed === 1 ? "has" : "have"} a timestamp from an outside service from before the scheduled tip-off, so any later change would show. `}
+        {data.sealed < data.games &&
+          `${data.sealed ? `The other ${data.games - data.sealed}` : "They"} were made later, using only games, ratings and injury reports dated before each game. `}
+        The model was chosen partly on this season’s games, so its score here
+        can flatter it a little.
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
