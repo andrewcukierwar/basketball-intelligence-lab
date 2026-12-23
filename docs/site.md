@@ -130,6 +130,17 @@ Left out: players under 12 minutes a game, players who have not played this seas
 - The build stops if its records disagree with the standings.
 - Picks are the team's own, whoever owns them now. Awards show the six likeliest.
 
+## Trades, contracts and rest (#802)
+
+`/research/roster` shows what a trade does to every team in it, now and for five seasons, what a contract is worth, which games cost least to rest a player, and what first-round
+picks gave.
+
+- The `playout` step writes `roster.json`: ratings now and one to five years ahead, expected minutes, and the games left. `bil.site.roster` answers questions from it; the web server imports that file.
+- Trades are cut to 0.66 of what ratings and minutes say. Tests and assumptions: [m13-values.md](research/m13-values.md).
+- **No salaries come with BILL.** To use your own, set `BILL_CONTRACTS` to a CSV with `player_id` and one column of dollars per season, such as `2026-27`. Then the page starts from
+  them and shows both teams' payrolls against the cap, tax and aprons. Keep that file out of the repository.
+- A player's rest plan counts wins only. No gain in health has been measured.
+
 ## Track Record
 
 A forecast is **saved before tip-off** if a live run that used the real clock wrote it before the game started. The last such

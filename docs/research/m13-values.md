@@ -1,0 +1,64 @@
+# What a player is worth in trades and contracts (#802)
+
+**Experimental**, `retrospective_exposed`: these seasons were used in earlier work. No EPM, market or salary data.
+
+## Questions
+
+1. Do #793's one-to-five-year changes work on JALEN's ratings?
+2. When players changed teams in mid-season, did margins change as much as their ratings and minutes say?
+3. What did first-round picks give?
+
+`bil.evaluation.m13_values` answers them.
+
+## Ratings one to five years ahead
+
+#793 learned how ratings change with age and experience from its own ratings, which go back to 2003. JALEN's start in 2016. So #793's changes are fitted on finished earlier seasons and
+added to JALEN's rating at a season's end. Each target season is scored on game margins with the real line-ups. The rival carries JALEN's rating forward unchanged.
+
+Error in points (RMSE), changed / carried:
+
+| Years ahead | Targets to 2022-23 | 2023-24 to 2025-26 | Real rating inside the 80% range |
+| --- | ---: | ---: | ---: |
+| 1 | 13.39 / 13.55 | 14.15 / 14.28 | 81% |
+| 2 | 13.46 / 13.79 | 14.42 / 14.70 | 80% |
+| 3 | 13.55 / 13.98 | 14.90 / 15.35 | 81% |
+| 4 | 13.83 / 14.42 | 15.08 / 15.69 | 80% |
+| 5 | 14.08 / 15.13 | 15.12 / 15.93 | 82% |
+
+**Better at every distance in both periods**, with every 95% interval of the difference below zero. Starting from JALEN instead of #793's own ratings gives a smaller error in the later seasons at every
+distance, with the interval clear of zero at one, two and five years. The ranges cover players with 1,000 or more possessions in the target season who were not newcomers.
+
+## Moves
+
+At four dates a season, 2016-17 to 2025-26 without 2019-20, every player's points above replacement are rating above −1.5, times expected minutes and share of games. Margins after the
+date are regressed on the strength gap, average margin so far, and the points of players who later changed teams. A result of 1 would mean that points move in full.
+
+| Seasons | Moves | Worth of a point | Standard error |
+| --- | ---: | ---: | ---: |
+| To 2022-23 | 1,342 | 0.89 | 0.22 |
+| 2023-24 to 2025-26 | 695 | **0.25** | 0.34 |
+| All nine | 2,037 | 0.66 | 0.22 |
+
+The site uses 0.66 and adds its standard error to the ranges. **In the last three seasons the worth cannot be told from zero.** Moves are counted at each date, so one move can count up to four
+times; the standard error leaves out whole seasons to allow for that. Teams that trade may also change in other ways, so this is not a clean experiment.
+
+## Picks
+
+Average points above replacement of the 600 first-round picks of 2003 to 2022 in each of their first four seasons, smoothed over the pick. Those who did not play count as zero. They
+use #793's ratings and its newcomer level as replacement, so they do not compare exactly with the values of active players.
+
+## Assumptions of the page
+
+- **Wins.** A point a game is worth the slope of a win chance near 50%, about 2.3 wins in 82 games. Rest-of-season wins use each game's own forecast.
+- **Trades** keep every player's minutes and share of games, and replacements fill the rest. The numbers are the average case, not a line-up.
+- **Money.** A win's price is what teams pay above the minimum, over all wins above replacement in the league. Spending of 1.1 caps and 7% growth are assumptions the reader can
+  change. Contract values take ratings in full, without the cut for moves, because the price is a ratio and would cancel most of it.
+- **The cap** for 2026-27 is $164.961M, the tax $200.428M and the aprons $209.015M and $221.686M ([NBA](https://pr.nba.com/2026-27-salary-cap/),
+  [Bleacher Report](https://bleacherreport.com/articles/25448479-2026-27-nba-salary-cap-1st-and-2nd-aprons-luxury-tax-levels-revealed-fa)). Trade rules, exceptions and the rookie scale are not modelled.
+- **Rest.** The cost of a game off is the fall in the chance to win. **A gain in health is not measured**, so the page never says that rest pays.
+
+## Limits
+
+- No salaries come with the project. The page takes typed ones, or a reader's own file.
+- Playoffs are left out of every value.
+- Ratings credit some players with more than they can carry to another team. The moves show it, and three seasons are not enough to say how much.

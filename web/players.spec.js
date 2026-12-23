@@ -230,6 +230,28 @@ for (const width of [390, 1280])
     await noOverflow(page, width);
   });
 
+for (const width of [390, 1280])
+  test(`trades, contracts and rest at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/research");
+    await page.getByRole("link", { name: "Trades, contracts" }).click();
+    const tables = page.locator("table");
+    await expect(tables.first().locator("tbody tr")).toHaveCount(2);
+    await page.getByLabel("New team").first().selectOption("");
+    await page.getByRole("button", { name: "Remove" }).last().click();
+    await expect(tables.first().locator("tbody tr")).toHaveCount(1);
+    await expect(page.getByText("BILL has no salary data")).toBeVisible();
+    await page.getByRole("button", { name: "Drop a year" }).click();
+    await expect(page.getByText("over 2 seasons")).toBeVisible();
+    await page.getByLabel("Games off").fill("1");
+    await expect(page.getByText("Resting 1 game costs")).toBeVisible();
+    await page.getByRole("button", { name: "Show all 4 games" }).click();
+    await expect(page.getByText("second night")).toBeVisible();
+    await page.getByRole("button", { name: "Show all 30" }).click();
+    await expect(tables.last().locator("tbody tr")).toHaveCount(30);
+    await noOverflow(page, width);
+  });
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");

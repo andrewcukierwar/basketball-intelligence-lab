@@ -20,6 +20,7 @@ WIDE = 1.2816  # standard deviations to the edge of an 80% range
 MOST_MOVES = 12
 #: 2026-27, in millions: pr.nba.com/2026-27-salary-cap
 CAP = {"cap": 164.961, "tax": 200.428, "first_apron": 209.015, "second_apron": 221.686}
+SPEND = 1.1  # caps a team pays, unless the reader says otherwise
 MINIMUM = 1.358  # for a rookie, in millions
 #: largest first-year salary as a share of the cap, by completed seasons in the league
 LARGEST = ((0, 0.25), (7, 0.30), (10, 0.35))
@@ -106,6 +107,12 @@ def page(
 def listing(held: Mapping[str, Any], pay: Mapping[int, Sequence[float]]) -> dict[str, Any]:
     """What the page shows before any question."""
     day = date.fromisoformat(held["day"])
+    each = price(held, SPEND, 0.0, 1)[0]
+
+    def fair(p: Mapping[str, Any]) -> float:
+        """A salary to start from: what the player is worth, up to the largest allowed."""
+        return min(MINIMUM + max(worth(p, held)[0]["wins"], 0.0) * each, largest(p["experience"]))
+
     return {
         "season": day.year - (day.month < 7),
         "teams": sorted(held["teams"]), "cap": CAP, "picks": picks(held),
@@ -114,7 +121,7 @@ def listing(held: Mapping[str, Any], pay: Mapping[int, Sequence[float]]) -> dict
         "players": [
             {"id": p["id"], "name": p["name"], "team": held["teams"][p["team"]],
              "minutes": p["minutes"], "share": p["share"], "worth": worth(p, held),
-             "largest": round(largest(p["experience"]), 1), "pay": list(pay.get(p["id"], []))}
+             "fair": round(fair(p), 1), "pay": list(pay.get(p["id"], []))}
             for p in sorted(held["players"], key=lambda p: -value(p, 0, held["spare"]))
         ],
     }  # fmt: skip

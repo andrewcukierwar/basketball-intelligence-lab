@@ -160,10 +160,10 @@ function Trade({ data }) {
                       <>
                         <Range r={r.years[y]} />
                         <br />
-                        <small>
+                        <em>
                           Off. {signed(r.years[y].offense)}, def.{" "}
                           {signed(r.years[y].defense)}
-                        </small>
+                        </em>
                       </>
                     ),
                   })),
@@ -194,7 +194,11 @@ function Trade({ data }) {
 
 function Contract({ data, who, change }) {
   const p = data.players.find((x) => x.id === who);
-  const start = (x) => (x.pay.length ? x.pay : [20, 21, 22]).map(String);
+  const start = (x) =>
+    (x.pay.length
+      ? x.pay
+      : [1, 1.05, 1.1].map((g) => (g * x.fair).toFixed(1))
+    ).map(String);
   const [pay, setPay] = useState(() => start(p));
   const [spend, setSpend] = useState(110),
     [growth, setGrowth] = useState(7);
@@ -323,9 +327,11 @@ function Contract({ data, who, change }) {
               % a year. Both are assumptions you can change.{" "}
               {data.salaries
                 ? "Salaries come from your own file."
-                : "BILL has no salary data: the salaries shown are examples to replace."}{" "}
-              A new contract for {p.name} could start at {money(made.largest)}{" "}
-              at most at today’s cap, without award bonuses.
+                : "BILL has no salary data: it starts from what the player is worth, up to the largest contract allowed. Type the real salaries."}{" "}
+              Wins added are taken from the ratings in full, without the cut
+              used for trades. A new contract for {p.name} could start at{" "}
+              {money(made.largest)} at most at today’s cap, without award
+              bonuses.
             </p>
           </>
         )}
@@ -336,7 +342,8 @@ function Contract({ data, who, change }) {
 
 function Rest({ data, who, change }) {
   const [days, setDays] = useState(5),
-    [pairs, setPairs] = useState(false);
+    [pairs, setPairs] = useState(false),
+    [all, setAll] = useState(false);
   return (
     <>
       <h2>Rest days</h2>
@@ -422,8 +429,15 @@ function Rest({ data, who, change }) {
                       .join(", "),
                 },
               ]}
-              rows={made.games.map((g) => ({ id: g.game, ...g }))}
+              rows={made.games
+                .filter((g) => all || g.rest)
+                .map((g) => ({ id: g.game, ...g }))}
             />
+            <button className="more" onClick={() => setAll(!all)}>
+              {all
+                ? "Show only the rest days"
+                : `Show all ${made.games.length} games`}
+            </button>
           </>
         )}
       </Answer>

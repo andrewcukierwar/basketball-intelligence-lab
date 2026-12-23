@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 from statistics import NormalDist
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
+import numpy as np
 import pytest
 
+from bil.evaluation import m13_values as values
+from bil.models import season_sim as sim
 from bil.site import roster
 
 
@@ -93,3 +97,33 @@ def test_a_readers_salary_file(held: dict[str, Any], tmp_path: Path) -> None:
     file.write_text("player_id,2026-27\n1,5\n1,6\n")
     with pytest.raises(ValueError):
         roster.contracts(file)
+
+
+def test_the_worth_of_a_move_is_recovered() -> None:
+    """Margins that follow 0.7 of the points that changed teams give 0.7 back."""
+    rng = np.random.default_rng(802)
+    cases, later = [], {}
+    for year in range(2016, 2026):
+        team = np.repeat(np.arange(30), 9)
+        ids = np.arange(len(team))
+        new = team.copy()
+        gone = rng.random(len(team)) < 0.15
+        new[gone] = rng.integers(0, 30, gone.sum())
+        left = np.array([(0, h, (h + k) % 30) for k in range(1, 28) for h in range(30)])
+        s = sim.Season(
+            team=team, rating=rng.normal(0, 2, len(team)), minutes=np.full(len(team), 26.0),
+            share=np.full(len(team), 0.9), out_now=np.zeros(len(team), dtype=bool), extra=np.zeros(30),
+            done=np.zeros((0, 3), dtype=np.int64), left=left, edge=np.zeros(len(left)), play_in=True,
+        )  # fmt: skip
+        points = (s.rating - sim.SPARE) * s.minutes * s.share / 48
+        came = np.bincount(new, points, 30) - np.bincount(team, points, 30)
+        margin = 0.7 * (came[left[:, 1]] - came[left[:, 2]]) + rng.normal(0, 3, len(left))
+        cases.append(SimpleNamespace(
+            season=year, place=0, start=s, names=ids, pace=rng.normal(0, 1, 30), margin=margin,
+            host=np.ones(len(left)), tired=np.zeros(len(left)) + rng.integers(-1, 2, len(left)),
+        ))  # fmt: skip
+        later[year, 0] = {int(i): sim.FIRST_TEAM + int(t) for i, t in zip(ids, new, strict=True)}
+    found = values.moves(cast(Any, cases), later)
+    assert found["all"]["worth"] == pytest.approx(0.7, abs=0.05)
+    assert found["all"]["seasons"] == 10 and 0 < found["all"]["sd"] < 0.05
+    assert found["later"]["moves"] < found["all"]["moves"]

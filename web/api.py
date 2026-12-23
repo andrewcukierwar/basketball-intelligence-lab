@@ -210,7 +210,7 @@ def trade(
 def deal(
     player: int,
     pay: Annotated[list[float], Query(min_length=1, max_length=6)],
-    spend: float = 1.1,
+    spend: float = roster.SPEND,
     growth: float = 0.07,
     edition: str | None = None,
 ) -> object:
