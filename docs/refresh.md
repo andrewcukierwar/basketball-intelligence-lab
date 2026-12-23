@@ -400,10 +400,10 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 ## Steps
 
 `season` (download, build, checks, today's games, reports) → `ratings` (#684) → `shared` (minutes and context) →
-`prepare` (BIL-Joint's ratings), `v10`, `minutes`, `played` → `joint`, `totals`, `impact` → `downstream` (lines, simulator) → `export`.
+`prepare` (BIL-Joint's ratings), `v10`, `minutes`, `played` → `joint`, `totals`, `impact` → `attribution` (play credit) and `downstream` (lines, simulator) → `export`.
 `prepare` continues the rating filter from the last night's `filter.pkl`. If an old game was corrected it goes back to the start of the season, and if
 the code, settings or an earlier season changed it starts over, which takes about half an hour. `continued_after` in `steps/prepare.json` says which.
-A refresh clones the night's season folder, swaps in the new reports and repeats all but `season`, `ratings`, `prepare` and `impact`.
+A refresh clones the night's season folder, swaps in the new reports and repeats all but `season`, `ratings`, `prepare`, `impact` and `attribution`.
 
 ## When it stops itself
 

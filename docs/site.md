@@ -12,6 +12,12 @@ All model values are **Experimental**, and no page uses betting data.
    uv run python -m bil.site.build --live /path/to/live-output
    ```
 
+   Once a season, first make the library of past seasons that profiles compare players with (about 20 seconds):
+
+   ```sh
+   uv run python -m bil.site.library --data /path/to/data --ratings /path/to/run/ratings.parquet --live /path/to/live-output --last 2025
+   ```
+
 2. Start the server and the pages as [web/README.md](../web/README.md) describes, with `BILL_LIVE` set to the same folder.
 
 ## Where the data comes from
@@ -26,15 +32,41 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | --- | --- |
 | `edition.json` | Its id, day, model, code version, export, freshness and sources |
 | `players.json` | One row per rated player, with 30 days of ratings |
-| `players/<id>.json` | One player's rating on every day of the season |
+| `players/<id>.json` | One player's rating by day, its parts, skills, type, similar seasons, matchups and hindsight credit |
+| `teams.json` | Every team's results, strength, rotation, lineups |
 | `record.json` | Track Record |
 
 ## Players
 
 - **Season impact** is JALEN's rating before the day's games, from the export's `ratings`. It combines this season with earlier ones.
   It is not #794's hindsight value of what happened.
-- **Preseason projection** is the same rating before opening night. A player whom the model could not rate then has none.
+- **Preseason projection** is the same rating before opening night. A player whom the model did not follow
+  then, such as a rookie, has the rating from before the first game instead, and the page gives that date.
 - **Minutes** and games count the regular season up to the day before.
+
+## Player profiles (#797)
+
+The profile has two kinds of numbers and keeps them apart. The rating and its parts look forward. The dark-edged box
+**What actually happened** looks back; nothing in it feeds a rating or a forecast.
+
+- **Parts of the rating** (Original). JALEN's box-score prior comes from trees, which have no exact split into skills. `bil.live.explain`
+  therefore fits a ridge regression of each day's prior on its box-score inputs, grouped into skills. What the regression misses is the
+  line "Everything else in the box score". It explained 97% of the variance of the offense prior and 94% of the defense prior on
+  December 22. **Results with this player on court** is exact: the rating minus the prior. All parts add up to the rating.
+- **Skills** are this season's raw rates with a percentile among regular players.
+- **Type and similar seasons** (Original). Ten types come from k-means on eleven style numbers of player-seasons since 2015-16. Similar
+  seasons go back to 2001-02 and compare style, height and age, never quality. This season's style adds half of last season's possessions.
+- **Play types** (#673) are last season's. The source has no dated files for the current season, and the page says so.
+- **Whom this player guards** uses the NBA's matchup file in the night's download.
+- **What actually happened** is #794's impact on results, its luck part, and per-play credit in points and wins. The nightly
+  `attribution` step makes the credit with #796's frozen win-probability numbers. It covers only games with usable play-by-play.
+
+## Teams (#797)
+
+- **Strength** adds up current ratings by minutes in the last 10 games, compared with the average team.
+- **Order cost** is how many points per 100 possessions a team gave up by not giving its longest shifts to its highest-rated players. It uses
+  the ratings from before each game. Fouls, rest and matchups are ignored, so zero is a bound and not a goal.
+- **Lineups** compare results with the sum of the five ratings. They need 60 possessions on each side.
 
 ## Track Record
 
