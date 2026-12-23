@@ -17,7 +17,7 @@ import math
 import tarfile
 import urllib.request
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -26,8 +26,9 @@ import duckdb
 
 from bil.data import pilot_sources as ps
 from bil.data import pilot_v3_native as native
+from bil.data import pilot_v3_r4 as parser
 from bil.data.pilot_inputs import GameIssue
-from bil.data.pilot_v3_events import Action
+from bil.data.pilot_v3_events import SUB_NAMES, Action
 
 YEAR = 2026
 LABEL = "2026-27"
@@ -194,40 +195,82 @@ def incoming(plays: Sequence[Mapping[str, Any]], at: int, lineups: Lineups) -> f
     return frozenset()
 
 
+_ORIGINALS: dict[str, Any] = {}  # the frozen parser's functions that ``admit`` wraps
+
+
+class NamesByDay:
+    """The printed names the frozen parser may use for a game: those known by its own date.
+
+    The parser learns names from the whole archive, so a later game could make an earlier one
+    readable and add possessions to the past. Here a game sees only names printed up to its date,
+    plus every listed player's own name. A player is listed from the first game he plays, so
+    everyone in a game's box score is listed by then, and later games change nothing.
+    """
+
+    def __init__(
+        self,
+        actions: Iterable[Action],
+        days: Mapping[str, str],
+        listed: Mapping[int, str],
+    ) -> None:
+        self.days = days
+        known: dict[int, set[str]] = {}
+        for person, name in listed.items():
+            first, _, last = native.fold(name).partition(" ")
+            forms = {f"{first} {last}", last, f"{first[0]}. {last}"} if last else {first}
+            known[person] = forms | {native.SUFFIX.sub("", f) for f in forms}
+        by_day: dict[str, list[Action]] = defaultdict(list)
+        for action in actions:
+            by_day[days[action.fields["gameId"].zfill(10)]].append(action)
+        self.on: dict[str, dict[int, set[str]]] = {}
+        for day in sorted(by_day):
+            fresh = native.name_forms(by_day[day])
+            known = {**known, **{p: known.get(p, set()) | f for p, f in fresh.items()}}
+            self.on[day] = known
+
+    def of(self, game_id: str) -> dict[int, set[str]]:
+        return self.on[self.days[game_id.zfill(10)]]
+
+
 def name_substitutes(
-    plays: list[dict[str, Any]], lineups: Lineups, rosters: Mapping[str, Mapping[int, int]]
+    plays: list[dict[str, Any]],
+    lineups: Lineups,
+    rosters: Mapping[str, Mapping[int, int]],
+    names: NamesByDay,
 ) -> int:
-    """Give a substitute whose surname fits two teammates their initial as well.
+    """Give a substitute whose printed name fits two teammates a longer name that fits only one.
 
     Only a name the frozen parser cannot settle is touched. The on-court lists decide who it was,
     and the printed name must be one of that player's own forms. Returns the number changed.
     """
-    actions = [Action(i, _fields(p)) for i, p in enumerate(plays)]
-    forms = native.name_forms(actions)
-    initials = {p["person_id"]: p["player_name_i"] for p in plays if p["player_name_i"]}
-    by_game = {g: native._Names(forms, r) for g, r in rosters.items()}
+    by_game = {g: native._Names(names.of(g), r) for g, r in rosters.items()}
     changed = 0
     for i, play in enumerate(plays):
         if play["action_type"] != "Substitution":
             continue
-        match = native.SUB_NAMES.fullmatch((play["description"] or "").strip())  # type: ignore[attr-defined]
+        match = SUB_NAMES.fullmatch((play["description"] or "").strip())
         if match is None:
             continue
-        names = by_game[play["game_id"]]
+        game = play["game_id"]
         try:
-            names.resolve(match[1], [play["team_id"]], 0)
+            by_game[game].resolve(match[1], [play["team_id"]], 0)
         except GameIssue:
-            surname = native.fold(match[1])
+            surname, forms = native.fold(match[1]), names.of(game)
             fits = [
                 p
                 for p in incoming(plays, i, lineups)
-                if p in initials
-                and any(surname in f for f in forms[p] | {native.fold(initials[p])})
+                if any(surname in f for f in forms.get(p, ()))
             ]
             if len(fits) != 1:
                 continue
-            person = fits[0]
-            play["description"] = play["description"].replace(match[1], initials[person], 1)
+            own = [
+                f
+                for f in forms[fits[0]]
+                if surname in f and by_game[game].by_team.get((play["team_id"], f)) == fits[0]
+            ]
+            if not own:
+                continue
+            play["description"] = play["description"].replace(match[1], min(own, key=len), 1)
             changed += 1
     return changed
 
@@ -270,13 +313,24 @@ def _archive(path: Path, header: Sequence[str], rows: Any) -> None:
         archive.addfile(info, io.BytesIO(body))
 
 
+def _days(db: duckdb.DuckDBPyConnection, snapshot_dir: Path) -> dict[str, str]:
+    logs = str(snapshot_dir / "team_game_logs.parquet")
+    return dict(
+        db.execute(
+            "SELECT DISTINCT game_id, CAST(CAST(game_date AS DATE) AS VARCHAR) "
+            "FROM read_parquet(?)",
+            [logs],
+        ).fetchall()
+    )
+
+
 def convert(
     capture_dir: Path, snapshot_dir: Path, through: date, year: int = YEAR
 ) -> dict[str, Any]:  # noqa: E501
     """Write one capture as an archive snapshot holding regular-season games up to ``through``."""
     receipts = load_capture(capture_dir)
     snapshot_dir.mkdir(parents=True)
-    names = {k: str(capture_dir / f"{k}.parquet") for k in ASSETS}
+    names_of = {k: str(capture_dir / f"{k}.parquet") for k in ASSETS}
     with duckdb.connect() as db:
         db.execute("SET threads = 2")
         for kind in ("team", "player"):
@@ -285,7 +339,7 @@ def convert(
                 f"COPY (SELECT * FROM read_parquet(?) WHERE game_id LIKE '002%' AND game_date <= ? "
                 f"ORDER BY game_date, game_id, team_id{', player_id' if kind == 'player' else ''}) "
                 f"TO '{out}' (FORMAT parquet)",
-                [names[f"{kind}_logs"], through],
+                [names_of[f"{kind}_logs"], through],
             )
         games = {
             g: (d, h, a)
@@ -293,16 +347,18 @@ def convert(
                 "SELECT game_id, strftime(CAST(game_date AS DATE), '%Y%m%d'), "
                 "home_team_abbreviation, away_team_abbreviation FROM read_parquet(?) "
                 "WHERE game_id LIKE '002%'",
-                [names["schedule"]],
+                [names_of["schedule"]],
             ).fetchall()
         }
-        played = {
-            g
-            for (g,) in db.execute(
-                "SELECT DISTINCT game_id FROM read_parquet(?)",
-                [str(snapshot_dir / "team_game_logs.parquet")],
+        days = _days(db, snapshot_dir)
+        played = set(days)
+        listed = dict(
+            db.execute(
+                "SELECT DISTINCT CAST(player_id AS BIGINT), player_name FROM read_parquet(?) "
+                "WHERE player_name IS NOT NULL",
+                [names_of["player_bio"]],
             ).fetchall()
-        }
+        )
         rosters: dict[str, dict[int, int]] = defaultdict(dict)
         for g, player, team in db.execute(
             "SELECT game_id, CAST(player_id AS BIGINT), CAST(team_id AS BIGINT) "
@@ -316,12 +372,12 @@ def convert(
                 "SELECT game_id, action_number, home_player_1, home_player_2, home_player_3, "
                 "home_player_4, home_player_5, away_player_1, away_player_2, away_player_3, "
                 "away_player_4, away_player_5 FROM read_parquet(?)",
-                [names["lineups"]],
+                [names_of["lineups"]],
             ).fetchall()
         }
         cursor = db.execute(
             "SELECT * FROM read_parquet(?) WHERE game_id LIKE '002%' ORDER BY game_id, action_id",
-            [names["pbp"]],
+            [names_of["pbp"]],
         )
         columns = [c[0] for c in cursor.description or []]
         plays = [dict(zip(columns, r, strict=True)) for r in cursor.fetchall()]
@@ -332,7 +388,8 @@ def convert(
         p["sub_type"] = LABELS.get((p["action_type"], p["sub_type"]), p["sub_type"])
     if len({(p["game_id"], p["action_id"]) for p in plays}) != len(plays):
         raise ValueError("an action appears twice")
-    renamed = name_substitutes(plays, lineups, rosters)
+    names = NamesByDay((Action(i, _fields(p)) for i, p in enumerate(plays)), days, listed)
+    renamed = name_substitutes(plays, lineups, rosters, names)
     made: dict[str, tuple[str, Any]] = {}
     for stem, header, rows in (
         (
@@ -381,6 +438,7 @@ def convert(
         "conditional_research": ps.CONDITIONAL_MARKER,
         "through": through.isoformat(),
         "substitutes_named": renamed,
+        "listed_players": {str(p): n for p, n in sorted(listed.items())},
         "artifacts": artifacts,
     }
     ps.write_json(snapshot_dir / "snapshot.json", snapshot)
@@ -388,7 +446,10 @@ def convert(
 
 
 def admit(snapshot_dir: Path) -> None:
-    """Let the frozen source registry accept this snapshot's season, in this process only."""
+    """Let the frozen source registry accept this snapshot's season, in this process only.
+
+    Its parser also gets :class:`NamesByDay` in place of names learned from the whole season.
+    """
     snapshot = json.loads((snapshot_dir / "snapshot.json").read_text())
     year = snapshot["season_start_year"]
     sources = tuple(
@@ -413,3 +474,24 @@ def admit(snapshot_dir: Path) -> None:
     ps.season_sources = season_sources
     if year not in ps.CONDITIONAL_YEARS:
         ps.CONDITIONAL_YEARS = (*ps.CONDITIONAL_YEARS, year)  # type: ignore[assignment]
+    with duckdb.connect() as db:
+        days = _days(db, snapshot_dir)
+    listed = {int(p): n for p, n in snapshot["listed_players"].items()}
+    for name in ("v3_actions", "live_from_v3"):
+        _ORIGINALS.setdefault(name, vars(parser)[name])
+
+    def v3_actions(path: Path) -> dict[str, list[Action]]:
+        actions: dict[str, list[Action]] = _ORIGINALS["v3_actions"](path)
+        for game, rows in actions.items():
+            for action in rows:
+                action.fields["gameId"] = game  # the parser's own reader leaves it out
+        return actions
+
+    def live_from_v3(actions: Any, forms: NamesByDay, roster: Any, blank_jumps: bool) -> Any:
+        known = forms.of(actions[0].fields["gameId"])
+        return _ORIGINALS["live_from_v3"](actions, known, roster, blank_jumps=blank_jumps)
+
+    def name_forms(actions: Iterable[Action]) -> NamesByDay:
+        return NamesByDay((a for a in actions if a.fields["gameId"] in days), days, listed)
+
+    vars(parser).update(v3_actions=v3_actions, live_from_v3=live_from_v3, name_forms=name_forms)

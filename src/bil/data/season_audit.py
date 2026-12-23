@@ -8,6 +8,7 @@ describes a past game may never change because a later game was played.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -24,24 +25,34 @@ from bil.data import season_extension as ext
 YEAR, LABEL = ext.YEAR, ext.LABEL
 # table -> (path for a season, the columns that name a row)
 _F, _S = ext.FEATURES, ext.SPLITS
+_EVENT = "game_id, stream_revision"
 TABLES: dict[str, tuple[str, str]] = {
     "team_logs": ("{raw}/team_game_logs.parquet", "game_id, team_id"),
     "player_logs": ("{raw}/player_game_logs.parquet", "game_id, player_id"),
     "matchups": (ext.MATCHUPS + "/{year}.parquet", "game_id, player_id"),
-    "shots": (_F + "/{label}/shot.parquet", "game_id, stream_revision, seq"),
-    "player_game": (_F + "/{label}/player_game.parquet", ""),
-    "possession_context": (_F + "/{label}/possession_context.parquet", ""),
-    "possession_segment": (_S + "/{label}/possession_segment.parquet", ""),
-    "stint_ledger": (_S + "/{label}/stint_ledger.parquet", ""),
-    "player_bio": (ext.SDV + "/player_bio_{end}.parquet", ""),
+    "shots": (_F + "/{label}/shot.parquet", f"{_EVENT}, seq"),
+    "player_game": (_F + "/{label}/player_game.parquet", f"{_EVENT}, team_id, player_id"),
+    "possession_context": (
+        _F + "/{label}/possession_context.parquet",
+        f"{_EVENT}, possession_seq",
+    ),
+    "possession_segment": (
+        _S + "/{label}/possession_segment.parquet",
+        f"{_EVENT}, possession_seq, stint_seq",
+    ),
+    "stint_ledger": (_S + "/{label}/stint_ledger.parquet", f"{_EVENT}, stint_seq"),
+    "player_bio": (ext.SDV + "/player_bio_{end}.parquet", "player_id"),
     "injury_report": ("raw/sdv-injury-reports-748/injury_report_{end}.parquet", ""),
-    "current_impact": ("raw/sdv-current-impact-756/nba_current_impact_{end}.parquet", ""),
+    "current_impact": (
+        "raw/sdv-current-impact-756/nba_current_impact_{end}.parquet",
+        "player_id, as_of",
+    ),
 }
+# Player-games without a matchup row may rise this far; every other column is held to NULL_JUMP.
+MATCHUP_GAP = 0.05
+FOULS_DRAWN = "_fouls_drawn", "fouls_drawn_matched"  # the sources do not name the fouled player
 RAW = {YEAR: ext.SNAPSHOT, YEAR - 1: "raw/2025-26/issue-133-r3-v1"}
-SUMMED = {
-    "matchups": "game_id, player_id",
-    "player_game": "game_id, stream_revision, team_id, player_id",
-}
+RATINGS = "684/ratings.csv"
 NULL_JUMP = 0.02  # report a column whose empty share moved by more than this
 
 
@@ -91,7 +102,18 @@ def tables(data: Path, through: date) -> dict[str, Any]:
                     if abs(empty[c] - old_empty[c]) > NULL_JUMP
                 },
             }
+            entry["empty_columns"] = sorted(
+                c
+                for c, share in empty.items()
+                if share - old_empty.get(c, 0.0)
+                > (MATCHUP_GAP if name == "matchups" else NULL_JUMP)
+                and not (name == "player_game" and c.endswith(FOULS_DRAWN))
+                and (name, c)
+                != ("matchups", "raw_position_pp")  # empty when no raw position is used
+            )
             if key:
+                if any(empty[c] for c in key.split(", ")):
+                    raise ext.ExtensionError(f"{name}: a row lacks part of its key")
                 repeated = db.sql(
                     f"SELECT count(*) - count(DISTINCT ({key})) FROM {_read(new)}"
                 ).fetchall()[0][0]
@@ -157,6 +179,39 @@ def reports(data: Path, year: int = YEAR) -> dict[str, Any]:
     }
 
 
+def clocks(data: Path) -> dict[str, Any]:
+    """Load the auxiliary inputs through the frozen loaders, which refuse a broken clock or pin."""
+    from bil.models.sub13_v7 import load_roster_events_index
+    from bil.models.sub13_v9 import load_causal_player_bio
+    from bil.models.sub13_v10 import load_causal_sdv_current_impact
+
+    days, _, found = load_causal_sdv_current_impact(data, YEAR)
+    moves, _ = load_roster_events_index(data)
+    bio = load_causal_player_bio(data, YEAR)
+    with duckdb.connect() as db:
+        impact = _read(path(data, "current_impact"))
+        rows, late = db.sql(
+            f"SELECT count(*), count(*) FILTER (WHERE last_game_date >= as_of) FROM {impact}"
+        ).fetchall()[0]
+        held = db.sql(
+            f"SELECT count(*) FROM {_read(data / ext.CONTEXT / 'game_context.parquet')} c "
+            f"JOIN {_read(path(data, 'team_logs'))} l ON c.game_id = l.game_id "
+            f"AND c.team_id::VARCHAR = l.team_id::VARCHAR WHERE c.season = {YEAR}"
+        ).fetchall()[0][0]
+        sides = db.sql(f"SELECT count(*) FROM {_read(path(data, 'team_logs'))}").fetchall()[0][0]
+    if late or held != sides:
+        raise ext.ExtensionError(f"{late} impact rows break their clock; context {held}/{sides}")
+    return {
+        "current_impact_rows": rows,
+        "current_impact_not_before_their_date": late,
+        "current_impact_last_day": date.fromordinal(days[-1]).isoformat(),
+        "current_impact_snapshots": found["sdv_ci_snapshots"],
+        "players_with_roster_moves": len(moves),
+        "seasons_of_player_bio": len(bio),
+        "team_games_with_context": held,
+    }
+
+
 def panel(out: Path) -> dict[str, Any]:
     """The possession panel's clocks and values, next to 2025-26."""
     result = {}
@@ -208,84 +263,96 @@ def accepted_by_team(data: Path) -> dict[str, Any]:
     }
 
 
-def later_games_change_nothing(full: Path, earlier: Path) -> dict[str, Any]:
-    """Rows for games both extensions hold must be identical in every derived table.
+def _ratings(root: Path, through: date) -> dict[tuple[str, str], list[str]]:
+    with (root / RATINGS).open(newline="", encoding="utf-8") as handle:
+        return {
+            (r["origin_date"], r["player_id"]): list(r.values())
+            for r in csv.DictReader(handle)
+            if r["season_start_year"] == str(YEAR) and r["origin_date"] <= through.isoformat()
+        }
 
-    Summed tables get a relative tolerance of 1e-9, because parallel sums differ in the last bits.
-    The frozen parser learns printed names from the season's own play-by-play, so a few early
-    games become readable only after a substitute's name has appeared elsewhere. They are listed.
-    The luck column trains on earlier readable games, so it is compared up to the first of those.
-    """
-    cut = date.fromisoformat(json.loads((earlier / "extension.json").read_text())["through"])
+
+def _moved(db: duckdb.DuckDBPyConnection, key: str) -> str:
+    """Rows of ``a`` and ``b`` that differ. Sums get 1e-9, as parallel sums move in the last bit."""
+    tests = [
+        f'a."{c}" IS DISTINCT FROM b."{c}" AND '
+        + (
+            f'coalesce(abs(a."{c}" - b."{c}") > 1e-9 * greatest(1, abs(b."{c}")), true)'
+            if kind == "DOUBLE"
+            else "true"
+        )
+        for c, kind, *_ in db.sql("DESCRIBE b").fetchall()
+        if c not in key.split(", ")
+    ]
+    first = key.split(", ")[0]
+    tests.append(f'a."{first}" IS NULL OR b."{first}" IS NULL')
+    return f"SELECT count(*) FROM a FULL JOIN b USING ({key}) WHERE " + " OR ".join(
+        f"({t})" for t in tests
+    )
+
+
+def later_games_change_nothing(full: Path, earlier: Path) -> dict[str, Any]:
+    """Everything known by the earlier date must be the same in both extensions."""
+    ends = [
+        date.fromisoformat(json.loads((r / "extension.json").read_text())["through"])
+        for r in (full, earlier)
+    ]
+    cut = ends[1]
+    if cut >= ends[0]:
+        raise ext.ExtensionError("the comparison needs an extension that stops earlier")
     out: dict[str, Any] = {"cut": cut.isoformat()}
     names = (
         "team_logs", "player_logs", "matchups", "shots", "player_game", "possession_context",
         "possession_segment", "stint_ledger",
     )  # fmt: skip
-    derived = names[3:]
+    with duckdb.connect() as db:
+        db.execute("SET threads = 2")
+        held = _read(path(earlier / "data", "team_logs"))
+        context = f"{ext.CONTEXT}/game_context.parquet"
+        moves = f"{ext.ROSTER}/roster_events.parquet"
+        for name in (*names, "game_context", "roster_events"):
+            where, key = f"game_id IN (SELECT game_id FROM {held})", "game_id, team_id"
+            if name in TABLES:
+                key = TABLES[name][1]
+                new, old = (_read(path(r / "data", name)) for r in (full, earlier))
+            elif name == "game_context":
+                new, old = (_read(r / "data" / context) for r in (full, earlier))
+            else:
+                new, old = (_read(r / "data" / moves) for r in (full, earlier))
+                where, key = "true", "player_id, effective_at, row_sha256"
+            for view, source in (("a", new), ("b", old)):
+                db.execute(
+                    f"CREATE OR REPLACE TEMP TABLE {view} AS SELECT * FROM {source} WHERE {where}"
+                )
+            out[name] = {
+                "rows": db.sql("SELECT count(*) FROM b").fetchall()[0][0],
+                "rows_that_differ": db.sql(_moved(db, key)).fetchall()[0][0],
+            }
     blocks = []
     for root in (full, earlier):
         with np.load(root / ext.PANEL_CACHE / f"{LABEL}.npz", allow_pickle=False) as data:
             blocks.append({k: data[k] for k in data.files})
     new_panel, old_panel = blocks
     past = new_panel["known_ord"] <= cut.toordinal()
-    late = sorted(set(new_panel["game_id"][past]) - set(old_panel["game_id"]))
-    lost = sorted(set(old_panel["game_id"]) - set(new_panel["game_id"]))
-    out["games_readable_only_later"] = [str(g) for g in late]
-    out["games_no_longer_readable"] = [str(g) for g in lost]
-    with duckdb.connect() as db:
-        db.execute("SET threads = 2")
-        held = _read(path(earlier / "data", "team_logs"))
-        for name in names:
-            new, old = (_read(path(root / "data", name)) for root in (full, earlier))
-            skip = ", ".join(f"'{g}'" for g in late)
-            db.execute(
-                f"CREATE OR REPLACE TEMP TABLE a AS SELECT * FROM {new} "
-                f"WHERE game_id IN (SELECT game_id FROM {held})"
-                + (f" AND game_id NOT IN ({skip})" if skip and name in derived else "")
-            )
-            db.execute(f"CREATE OR REPLACE TEMP TABLE b AS SELECT * FROM {old}")
-            rows = db.sql("SELECT count(*) FROM b").fetchall()[0][0]
-            if name in SUMMED:
-                kinds = db.sql("DESCRIBE b").fetchall()
-                moved = " OR ".join(
-                    f'(a."{c}" IS NULL) <> (b."{c}" IS NULL) '
-                    + (
-                        f'OR abs(a."{c}" - b."{c}") > 1e-9 * greatest(1, abs(b."{c}"))'
-                        if t == "DOUBLE"
-                        else f'OR a."{c}" <> b."{c}"'
-                    )
-                    for c, t, *_ in kinds
-                )
-                test = f"FROM a FULL JOIN b USING ({SUMMED[name]}) WHERE {moved}"
-                differ = db.sql(f"SELECT count(*) {test}").fetchall()[0][0]
-            else:
-                differ = db.sql(
-                    "SELECT (SELECT count(*) FROM (FROM a EXCEPT ALL FROM b)) "
-                    "+ (SELECT count(*) FROM (FROM b EXCEPT ALL FROM a))"
-                ).fetchall()[0][0]
-            out[name] = {"rows": rows, "rows_that_differ": differ}
-    keep = np.isin(new_panel["game_id"], np.unique(old_panel["game_id"]))
-    checked = ["known_ord", "y_pp100", "context", "stable", "offense_team", "seg_offense"]
-    segments = keep[new_panel["seg_possession"]]
-    first_late = min(new_panel["known_ord"][np.isin(new_panel["game_id"], late)], default=np.inf)
-    comparable = old_panel["known_ord"] <= first_late
-    luck = np.array_equal(
-        new_panel["y_luck_pp100"][keep][comparable], old_panel["y_luck_pp100"][comparable]
-    )
+    held_segments = past[new_panel["seg_possession"]]
+    columns = [k for k, v in old_panel.items() if v.ndim and k not in ("teams", "game_code")]
     out["panel"] = {
-        "luck_rows_checked": int(comparable.sum()),
-        "rows": int(keep.sum()),
-        "columns_checked": checked,
-        "columns_that_differ": ([] if luck else ["y_luck_pp100"])
-        + [
+        "rows": int(len(old_panel["known_ord"])),
+        "columns_checked": sorted(columns),
+        "columns_that_differ": [
             k
-            for k in checked
+            for k in sorted(columns)
             if not np.array_equal(
-                new_panel[k][segments if k.startswith("seg_") else keep], old_panel[k]
+                new_panel[k][held_segments if k.startswith("seg_") else past], old_panel[k]
             )
         ],
     }
+    if (full / RATINGS).is_file() and (earlier / RATINGS).is_file():
+        before, after = _ratings(earlier, cut), _ratings(full, cut)
+        out["ratings"] = {
+            "rows": len(before),
+            "rows_that_differ": sum(before.get(k) != after.get(k) for k in before.keys() | after),
+        }
     return out
 
 
@@ -295,23 +362,27 @@ def failures(record: Mapping[str, Any]) -> list[str]:
     for name, entry in record["tables"].items():
         if entry["columns_missing"] or entry["types_changed"]:
             found.append(f"{name}: columns differ from 2025-26")
+        if entry["empty_columns"]:
+            found.append(f"{name}: columns emptier than in 2025-26: {entry['empty_columns']}")
+    if not any("ratings" in test for test in record["later_games_change_nothing"]):
+        found.append("no earlier extension with ratings was compared")
     for test in record["later_games_change_nothing"]:
-        if test["games_no_longer_readable"]:
-            found.append("a later game made an earlier one unreadable")
         for name, entry in test.items():
             if isinstance(entry, Mapping) and (
                 entry.get("rows_that_differ") or entry.get("columns_that_differ")
             ):
                 found.append(f"{name}: a later game changed an earlier row")
-    if any(record["possession_checks"].values()):
+    if any(record["possession_checks"].values()) or not record["possession_checks"]:
         found.append("possession accounting")
     if record["context"]["released_differences"]:
         found.append("schedule context differs from the release")
     return found
 
 
-def run(out: Path, earlier: Sequence[Path] = ()) -> dict[str, Any]:
+def run(out: Path, earlier: Sequence[Path]) -> dict[str, Any]:
     record = ext.register(out)
+    for folder in earlier:
+        ext.verify_panel(folder, json.loads((folder / "extension.json").read_text()))
     data = out / "data"
     summary = record["summary"]
     result: dict[str, Any] = {
@@ -324,6 +395,7 @@ def run(out: Path, earlier: Sequence[Path] = ()) -> dict[str, Any]:
         "roster_events": summary["roster_events"],
         "ages": summary["ages"],
         "panel": panel(out),
+        "clocks": clocks(data),
         "injury_reports_t30": {"2025-26": reports(data, YEAR - 1), LABEL: reports(data)},
     }
     result["later_games_change_nothing"] = [later_games_change_nothing(out, e) for e in earlier]

@@ -16,9 +16,11 @@ import csv
 import json
 import os
 import sys
+from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import FunctionType
 from typing import Any
 
 import duckdb
@@ -93,7 +95,7 @@ def overlay(main: Path, data: Path) -> None:
 def _place(data: Path, relative: str) -> Path:
     """A path to write in the overlay; drops the symlink there, never what it points at."""
     path = data / relative
-    if path.parent.is_symlink():
+    if any(p.is_symlink() for p in path.parents if p.is_relative_to(data)):
         raise ExtensionError(f"{relative} would be written into the original data folder")
     if path.is_symlink():
         path.unlink()
@@ -487,12 +489,22 @@ def build(
 
 
 def _swap(old: str, new: str) -> None:
-    """Replace a pin wherever a loaded module holds its own copy of the constant."""
+    """Replace a pin wherever a loaded module holds it: as a constant or a parameter's default."""
     for name, module in list(sys.modules.items()):
         if name.startswith("bil.") and module is not None and name != __name__:
             for attribute, value in list(vars(module).items()):
                 if isinstance(value, str) and value == old:
                     setattr(module, attribute, new)
+                elif isinstance(value, FunctionType):
+                    if old in (value.__defaults__ or ()):
+                        value.__defaults__ = tuple(
+                            new if d == old else d for d in value.__defaults__ or ()
+                        )
+                    if old in (value.__kwdefaults__ or {}).values():
+                        value.__kwdefaults__ = {
+                            k: new if d == old else d
+                            for k, d in (value.__kwdefaults__ or {}).items()
+                        }
 
 
 def _register_data(data: Path, record: dict[str, Any]) -> None:
@@ -536,13 +548,8 @@ def _register_data(data: Path, record: dict[str, Any]) -> None:
     sub13_v6.SDV_ESPN_SCHED_SHA256[YEAR] = files[COPIES["espn_schedule"]]
     sub13_v9.PLAYER_BIO_SHA256[END] = files[COPIES["player_bio"]]
     sub13_v10.SDV_CURRENT_IMPACT_SHA256[END] = files[COPIES["current_impact"]]
-    age_pins = {
-        "expected_manifest_sha256": files[f"{AGES}/manifest.json"],
-        "expected_parquet_sha256": files[f"{AGES}/player_age.parquet"],
-    }
-    player_identity.load_pinned_age_records.__kwdefaults__ = age_pins
-    _swap(player_identity.AGE_ARTIFACT_MANIFEST_SHA256, age_pins["expected_manifest_sha256"])
-    _swap(sub13_xrapm.PLAYER_AGE_SHA256, age_pins["expected_parquet_sha256"])
+    _swap(player_identity.AGE_ARTIFACT_MANIFEST_SHA256, files[f"{AGES}/manifest.json"])
+    _swap(player_identity.AGE_ARTIFACT_PARQUET_SHA256, files[f"{AGES}/player_age.parquet"])
     _swap(sub13_v7.ROSTER_EVENTS_SHA256, files[f"{ROSTER}/roster_events.parquet"])
     _swap(m12_environment.LEDGER_MANIFEST, files[f"{CONTEXT}/manifest.json"])
     m12_v2_panel._registrations_cached()[YEAR] = m12_v2_panel.SeasonRegistration(
@@ -575,6 +582,16 @@ def _extend_draft(module: Any, data: Path, digest: str) -> None:
     module._load_auxiliary_priors = load
 
 
+def verify_panel(out: Path, record: Mapping[str, Any]) -> None:
+    """Check the panel manifest and every season file it lists."""
+    folder = out / PANEL_CACHE
+    if ps.sha256_file(folder / "manifest.json") != record["panel_manifest_sha256"]:
+        raise ExtensionError("panel cache manifest differs from extension.json")
+    for entry in json.loads((folder / "manifest.json").read_text())["seasons"].values():
+        if ps.sha256_file(folder / entry["file"]) != entry["sha256"]:
+            raise ExtensionError(f"panel file {entry['file']} differs from its manifest")
+
+
 def register(out: Path, expected_sha256: str | None = None) -> dict[str, Any]:
     """Verify an extension and pin it for this process. Returns its record."""
     path = out / "extension.json"
@@ -590,8 +607,7 @@ def register(out: Path, expected_sha256: str | None = None) -> dict[str, Any]:
         sub13_v8,  # noqa: F401
     )
 
-    if ps.sha256_file(out / PANEL_CACHE / "manifest.json") != record["panel_manifest_sha256"]:
-        raise ExtensionError("panel cache manifest differs from extension.json")
+    verify_panel(out, record)
     _register_data(out / "data", record)
     _swap(sub13_shotquality.PANEL_CACHE_MANIFEST_SHA256, record["panel_manifest_sha256"])
     return record
