@@ -15,8 +15,9 @@ The evaluation-only parts of #804 that its gates allow, as part of the maintaine
 
 ## Key decisions and discoveries
 
-- Opening lines close almost half of their gap to the forecast. That is mostly because the forecast knows the later injury reports, so it is not skill.
+- Closing lines lie almost halfway from the opening line to the forecast. The forecast can use later injury reports, which may explain much of it; this was not measured. Opening and closing lines mostly come from different sources.
 - At the close, betting every game returned nothing. Larger gaps did better, but that is one of several looks at exposed seasons.
+- The first review found 17 closing lines seen outside the forecast-to-tip window, a push mistake in the player-prop benchmark, and claims beyond the evidence. All were fixed; the returns hardly changed.
 - Stored opening lines have no time of day, so moves before and after injury news cannot be separated.
 
 ## Verification performed

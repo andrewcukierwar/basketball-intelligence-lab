@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -31,7 +32,7 @@ FloatArray = NDArray[np.float64]
 USUAL = 1.9091  # decimal price of the usual -110, for lines stored without a price
 LINES_SHA256 = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 LIMITS = (0.0, 1.0, 2.0, 4.0)  # points between a forecast and a line
-QUIET = 0.5  # points of line-up change, home less away, under which there is no news
+SMALL = 0.5  # points of line-up change, home less away. Changes on both sides cancel out.
 #: When a quote was taken. The middle two need quotes with a clock.
 MOMENTS = ("open", "before news", "after news", "close")
 
@@ -53,7 +54,7 @@ def fair(prices: Sequence[float], method: str = "power") -> FloatArray:
     if len(raw) < 2 or not np.isfinite(raw).all() or (raw >= 1).any() or (raw <= 0).any():
         raise Refused("every outcome needs a decimal price above 1")
     if raw.sum() < 1:
-        raise Refused("the prices add up to less than 1, so they are not from one moment")
+        raise Refused("the implied chances add up to less than 1")
     if method == "share":
         return np.asarray(raw / raw.sum())
     if method != "power":
@@ -98,42 +99,61 @@ def moment(q: Quote, news: datetime | None, first: datetime, last: datetime) -> 
 
 
 def benchmark(
-    quotes: Sequence[Quote], over: FloatArray, stats: FloatArray, forecast_made: Sequence[datetime]
-) -> dict[str, Any]:
-    """Our chance of the over against the price's, on the same questions.
+    quotes: Sequence[Quote], over: FloatArray, push: FloatArray, stats: FloatArray,
+    forecast_made: Sequence[datetime],
+) -> dict[str, Any]:  # fmt: skip
+    """Our chances against the price's, on the same questions.
 
-    A question counts only if the forecast was made no later than the quote was seen, and pushes and
-    players who did not play (``nan``) are left out. ``return_per_unit`` bets one unit wherever the
-    forecast says that the offered price, margin included, is worth it.
+    ``over`` and ``push`` are our chances that the stat ends above the line and exactly on it, as
+    #800's draws give them. A question counts only if the forecast was made no later than the quote
+    was seen. Players who did not play (``nan``) are left out. Log loss and Brier score compare the
+    chance of the over if there is no push, on questions without one, since a price says nothing
+    about pushes. ``return_per_unit`` bets one unit, returned at a push, wherever the forecast says
+    that the offered price is worth it.
     """
+    if not len(quotes) == len(over) == len(push) == len(stats) == len(forecast_made):
+        raise ValueError("one chance, result and time for each quote")
     kept = []
     refused: dict[str, int] = {}
     for i, q in enumerate(quotes):
         try:
             check(q)
+            if forecast_made[i].tzinfo is None:
+                raise Refused("a time has no timezone")
             if forecast_made[i] > q.seen:
                 raise Refused("the forecast is newer than the price")
+            if not (
+                over[i] >= 0 and push[i] >= 0 and over[i] + push[i] <= 1 + 1e-9 and push[i] < 1
+            ):
+                raise Refused("the chances are not chances")
+            if q.line % 1 and push[i] > 0:
+                raise Refused("a half-point line cannot push")
         except Refused as error:
             refused[str(error)] = refused.get(str(error), 0) + 1
             continue
-        if np.isfinite(stats[i]) and stats[i] != q.line:
+        if np.isfinite(stats[i]):
             kept.append(i)
     if not kept:
         return {"questions": 0, "refused": refused}
-    y = np.array([float(stats[i] > quotes[i].line) for i in kept])
-    ours = np.clip(over[kept], 1e-4, 1 - 1e-4)
+    result = np.sign([stats[i] - quotes[i].line for i in kept])
+    p = np.column_stack([over[kept], np.maximum(1 - over[kept] - push[kept], 0)])
     prices = np.array([[quotes[i].over, quotes[i].under] for i in kept])
-    theirs = np.array([fair(p)[0] for p in prices])
-    gain = np.column_stack([ours * prices[:, 0], (1 - ours) * prices[:, 1]]) - 1
+    settled = result != 0
+    y = (result[settled] > 0).astype(np.float64)
+    ours = np.clip(p[:, 0] / p.sum(1), 1e-4, 1 - 1e-4)[settled]
+    theirs = np.array([fair(q)[0] for q in prices])[settled]
+    gain = p * (prices - 1) - p[:, ::-1]
     side = gain.argmax(1)
     bet = gain.max(1) > 0
-    won = np.where(side == 0, y, 1 - y)
-    paid = np.where(won > 0, prices[np.arange(len(y)), side] - 1, -1.0)[bet]
-    return {
-        "questions": len(kept), "refused": refused,
+    mine = result * np.where(side == 0, 1, -1)
+    paid = np.where(mine > 0, prices[np.arange(len(side)), side] - 1, mine)[bet]
+    score = {
         "log_loss": _loss(y, ours), "market_log_loss": _loss(y, theirs),
         "brier": float(((ours - y) ** 2).mean()), "market_brier": float(((theirs - y) ** 2).mean()),
-        "margin_paid": float(((1 / prices).sum(1) - 1).mean()), "bets": int(bet.sum()),
+    } if len(y) else {}  # fmt: skip
+    return {
+        "questions": len(kept), "pushes": int((~settled).sum()), "refused": refused, **score,
+        "overround": float(((1 / prices).sum(1) - 1).mean()), "bets": int(bet.sum()),
         "return_per_unit": float(paid.mean()) if bet.any() else None,
     }  # fmt: skip
 
@@ -186,7 +206,7 @@ def bets(
             "gap_over": limit, "games": int(m.sum()), "closing_value": float(value.mean()),
             "closing_value_95": resampled(np.column_stack([value, one]), week[m], _share),
             "moved_our_way": float((value[moved] > 0).mean()) if moved.any() else None,
-            "won": float((result[~push] > 0).mean()),
+            "won": float((result[~push] > 0).mean()) if not push.all() else None,
             "return_per_unit": float(paid.mean()),
             "return_95": resampled(np.column_stack([paid, one]), week[m], _share),
         })  # fmt: skip
@@ -198,8 +218,8 @@ def movement(
 ) -> dict[str, Any]:  # fmt: skip
     """All in points for the home team. ``slope`` is the part of our gap that the line closes.
 
-    A forecast that knows more than the opening line, such as who is hurt, gains here without any
-    skill. ``at_close`` compares it with a line that knows as much.
+    ``slope`` is a regression through zero, not the mean share of each gap. A forecast that knows more
+    than the opening line, such as who is hurt, gains here without any skill.
     """
     gap, move = forecast - opened, closed - opened
     parts = np.column_stack([gap * move, gap * gap])
@@ -224,8 +244,10 @@ def stakes(
     log growth over the draws, so bets that win together get less. ``most`` caps the sum staked.
     """
     price = np.asarray(prices, dtype=np.float64)
-    if outcomes.ndim != 2 or outcomes.shape[1] != len(price) or (price <= 1).any():
-        raise ValueError("one decimal price above 1 per bet")
+    if outcomes.ndim != 2 or outcomes.shape[1] != len(price) or not len(outcomes):
+        raise ValueError("draws of each bet, and one price per bet")
+    if not np.isfinite(price).all() or (price <= 1).any():
+        raise ValueError("a decimal price is above 1")
     if not 0 < fraction <= 1 or not 0 < most <= 1:
         raise ValueError("fraction and most are shares")
     if not np.isin(outcomes[~np.isnan(outcomes)], (0.0, 1.0)).all():
@@ -245,6 +267,7 @@ def stakes(
     if not found.success:
         raise ArithmeticError(found.message)
     w = np.clip(found.x, 0, 1) * fraction
+    w[np.isnan(outcomes).all(0)] = 0.0  # never settled, so any stake is as good as none
     w[w < 1e-6] = 0.0
     return np.asarray(w * min(1.0, most / max(w.sum(), 1e-12)))
 
@@ -267,21 +290,44 @@ def cautious(outcomes: FloatArray, prices: Sequence[float], **how: float) -> Flo
 # --- the study --------------------------------------------------------------------------------
 
 
-def lines(path: Path) -> dict[str, dict[int, float]]:
+@dataclass(frozen=True)
+class Line:
+    value: float  # points for the home team
+    seen: datetime | None
+    source: str
+
+
+def timing(seen: datetime | None, origin: datetime, tip: datetime) -> str:
+    """Whether a closing line was seen between the forecast and the real tip-off."""
+    if seen is None:
+        return "no clock"
+    if seen < origin:
+        return "before the forecast"
+    return "after tip-off" if seen >= tip else "in time"
+
+
+def lines(path: Path) -> dict[str, dict[int, Line]]:
     """Home spreads of record by phase, in points for the home team."""
     import duckdb
 
     with duckdb.connect() as db:
         rows = db.execute(
-            "SELECT phase, game_id, -value FROM read_parquet(?) WHERE segment = 'regular' "
+            "SELECT phase, game_id, -value, quote_clock_utc, source_id FROM read_parquet(?) WHERE segment = 'regular' "
             "AND market = 'spread' AND isfinite(value)", [str(path)],
         ).fetchall()  # fmt: skip
-    out: dict[str, dict[int, float]] = {"open": {}, "close": {}}
-    for phase, game, value in rows:
+    out: dict[str, dict[int, Line]] = {"open": {}, "close": {}}
+    for phase, game, value, seen, source in rows:
         if int(game) in out[phase]:
             raise Refused("two lines of record for one game")
-        out[phase][int(game)] = float(value)
+        out[phase][int(game)] = Line(float(value), _clock(seen) if seen else None, str(source))
     return out
+
+
+def _clock(text: str) -> datetime:
+    at = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if at.tzinfo is None:
+        raise Refused("a time has no timezone")
+    return at
 
 
 def main() -> None:
@@ -304,11 +350,21 @@ def main() -> None:
         g for g in _games(a.games)
         if g["id"] in held["open"] and g["id"] in held["close"] and str(g["id"]) in saved["v10"]
     ]  # fmt: skip
-    out: dict[str, Any] = {"label": "retrospective_exposed", "evaluation_only": True}
+    if len({g["id"] for g in games}) < len(games):
+        raise Refused("a game is listed twice")
+    for g in games:
+        g["timing"] = timing(held["close"][g["id"]].seen, g["origin"], g["tip"])
+    out: dict[str, Any] = {
+        "label": "retrospective_exposed", "evaluation_only": True, "games": len(games),
+        "inputs": {"predictions": record["predictions_sha256"], "lines": LINES_SHA256, "games": sha256_file(a.games)},
+        "closing_times": dict(Counter(g["timing"] for g in games)),
+        "sources": dict(Counter(" to ".join(held[k][g["id"]].source for k in ("open", "close")) for g in games)),
+    }  # fmt: skip
+    print(json.dumps({k: out[k] for k in ("closing_times", "sources")}))
     parts = {str(y): [g for g in games if g["season"] == y] for y in sorted({g["season"] for g in games})}  # noqa: E501  # fmt: skip
     parts["all"] = games
-    parts["no line-up news"] = [g for g in games if abs(g["news"]) < QUIET]
-    parts["line-up news"] = [g for g in games if abs(g["news"]) >= QUIET]
+    parts["small net line-up change"] = [g for g in games if abs(g["news"]) < SMALL]
+    parts["closing line in time"] = [g for g in games if g["timing"] == "in time"]
     for arm in ("v10", "joint_context"):
         out[arm] = {name: _part(mine, saved[arm], held) for name, mine in parts.items()}
     a.output.mkdir(parents=True)
@@ -330,6 +386,7 @@ def _games(path: Path) -> list[dict[str, Any]]:
     rows = held["games"] if isinstance(held, dict) else held
     return [
         {"id": int(r["game_id"]), "season": int(r["season"]), "margin": float(r["margin"]), "news": float(r["news"]),
+         "origin": _clock(r["origin"]), "tip": _clock(r["tip_at"]),
          "week": (d := date.fromisoformat(r["game_date"])).toordinal() - d.weekday()}
         for r in rows
     ]  # fmt: skip
@@ -337,12 +394,12 @@ def _games(path: Path) -> list[dict[str, Any]]:
 
 def _part(
     games: Sequence[Mapping[str, Any]], made: Mapping[str, Sequence[float]],
-    held: Mapping[str, Mapping[int, float]],
+    held: Mapping[str, Mapping[int, Line]],
 ) -> dict[str, Any]:  # fmt: skip
     return movement(
         np.array([made[str(g["id"])][0] for g in games]),
-        np.array([held["open"][g["id"]] for g in games]),
-        np.array([held["close"][g["id"]] for g in games]),
+        np.array([held["open"][g["id"]].value for g in games]),
+        np.array([held["close"][g["id"]].value for g in games]),
         np.array([g["margin"] for g in games]),
         np.array([g["week"] for g in games], dtype=np.int64),
     )
