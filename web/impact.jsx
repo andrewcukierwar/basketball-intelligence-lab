@@ -156,7 +156,7 @@ export function Impact({ data }) {
             </b>{" "}
             {BOARDS[chosen].saved} The model was also chosen partly on this
             season’s games. Both can flatter JALEN. It rates players for{" "}
-            {(100 * board.jalen.coverage).toFixed(1)}% of the minutes; HIB’s
+            {(100 * board.jalen.coverage).toFixed(2)}% of the minutes; HIB’s
             rule sets everyone else to −2.
           </>
         ) : (
