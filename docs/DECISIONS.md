@@ -1852,3 +1852,11 @@ V2 remains the event source of record.
 - **Decision.** One plain-Python file reads events and forecasts, for replays, the live watcher and the web server alike. The watcher reads files in the league's format from a folder and never contacts a site. Each file is read from the start, so corrections need no special case. A forecast that is older than a minute, or whose feed contradicts itself, is labelled so and never shown as live. #796's line-up arm stays out, since #796 did not select it.
 - **Consequences.** The nightly run gains a `replays` step, and the page works without a feed. Connecting one is the maintainer's decision. Live delays and calibration on forecasts saved during games are still unmeasured, and come before any public release.
 - **Links:** [guide](site.md), [results](research/m13-inplay.md), [#803](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/803)
+
+## ADR-0111 — Keep price benchmarks, line movement and stake sizes offline, in one module that nothing imports (#804)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental, `retrospective_exposed`.
+- **Context.** The maintainer asked for #797 to #804. #804 is gated: no source of player-prop prices is approved, the prospective tests have not passed, and no market product is authorized.
+- **Decision.** Build only what the gates allow. `bil.evaluation.m13_execution` scores forecasts against prices, measures how spreads move from open to close on #671's store (ADR-0084), and sizes bets that depend on each other. A test keeps every other module and the web server from importing it. The site shows none of it.
+- **Consequences.** #804 stays open until the maintainer chooses a licensed source of timed player-prop prices and the prospective tests pass. The result on spreads is no evidence of an edge: the forecast knows more than the opening line, and betting every game at the close returned nothing.
+- **Links:** [results](research/m13-execution.md), [#804](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/804)
