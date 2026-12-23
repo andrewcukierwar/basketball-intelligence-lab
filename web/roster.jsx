@@ -116,7 +116,7 @@ function Trade({ data }) {
           </li>
         ))}
       </ul>
-      {moves.length < MOST && next && (
+      {moves.length + newcomers.length < MOST && next && (
         <button
           className="more"
           onClick={() => setMoves([...moves, { who: next.id, to: "" }])}
@@ -251,6 +251,12 @@ function Trade({ data }) {
                   {p.rule && ` ${RULES[p.rule]}.`}
                 </p>
               ))}
+              {made.payrolls.length > 0 && newcomers.length > 0 && (
+                <p className="note">
+                  Payrolls leave out players you typed in, since they have no
+                  salary here.
+                </p>
+              )}
             </>
           )}
         </Answer>
@@ -586,8 +592,8 @@ function Picks({ data }) {
       <p className="note">
         Average wins above a replacement of the {data.drafted.drafted}{" "}
         first-round picks of {data.drafted.from} to {data.drafted.to}, smoothed.
-        Players who never played count as zero. Single picks differ widely from
-        the average.
+        Players who never played count as zero. Pay is 120% of the scale, as
+        most teams give. Single picks differ widely from the average.
       </p>
     </>
   );

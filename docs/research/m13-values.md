@@ -19,7 +19,7 @@ Error in points (RMSE), changed / carried:
 
 | Years ahead | Targets to 2022-23 | 2023-24 to 2025-26 | Real rating inside the 80% range (seasons) |
 | --- | ---: | ---: | ---: |
-| 1 | 13.39 / 13.55 | 14.15 / 14.28 | 80% (6) |
+| 1 | 13.39 / 13.55 | 14.15 / 14.28 | 81% (6) |
 | 2 | 13.46 / 13.79 | 14.42 / 14.70 | 80% (5) |
 | 3 | 13.55 / 13.98 | 14.90 / 15.35 | 80% (4) |
 | 4 | 13.83 / 14.42 | 15.08 / 15.69 | 79% (2) |
@@ -37,7 +37,7 @@ date are regressed on the strength gap, average margin so far, and the points of
 | Seasons | Moves | Worth of a point | Standard error |
 | --- | ---: | ---: | ---: |
 | To 2022-23 | 1,342 | 0.89 | 0.22 |
-| 2023-24 to 2025-26 | 695 | **0.25** | 0.34 |
+| 2023-24 to 2025-26 | 695 | **0.25** | 0.33 |
 | All nine | 2,037 | 0.66 | 0.22 |
 
 The site uses 0.66 and adds its standard error to the ranges. **In the last three seasons the worth cannot be told from zero.** Moves are counted at each date, so one move can count up to four
