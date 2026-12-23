@@ -1902,3 +1902,15 @@ V2 remains the event source of record.
 - **Consequences.** Runs take about 50 to 100 GB. An old refresh can no longer be replayed, but its sealed export stays. Pre-game refreshes are unchanged.
 - **Supersedes** the start time and "old runs are not deleted automatically" in ADR-0112.
 - **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#907](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/907)
+
+## ADR-0116 — Score rolling windows on matched games, and show pregame forecasts next to HIB's hindsight rows (#899)
+
+- **Status.** Accepted, 2026-12-23. The maintainer asked for it in #899. **Evidence class:** Documented (HIB's per-game forecasts), Original (JALEN's rows, the windows and the market totals).
+- **Context.** Season totals hide recent form. HIB's per-game file allows a margin error for every rating, but it uses realized minutes and a line fitted to the whole season, which no pregame forecast has.
+- **Decision.**
+  - Windows are 7 days, 30 days and the season, counted back from the last scored game. Every row of a window covers the same games.
+  - The closing line appears in a window from 20 games on, and only if the window differs from every other published sample, on either page, in at least 10 games or none. This adds shorter totals to ADR-0114's 50-game season rule. No line of a single game is shown or written outside the store.
+  - JALEN's per-game margins are fitted as HIB fits its own, and shown only while the same code reproduces HIB's column for last season's RAPM. BILL's pregame forecast and the closing line are italic reference rows under a note that explains the difference.
+- **Consequences.** A 7-day window has around 50 games, so its differences are mostly chance, and the page says so. None of these results may train, select or tune a model. The totals are rounded, but someone who keeps every day's totals could still estimate how the line did on a night with few games. So the rights check before a public site (#874) must cover the windows too.
+- **Unchanged:** ADR-0084, ADR-0051 and the rest of ADR-0114.
+- **Links:** [site guide](site.md#rolling-windows-899), [#899](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/899)

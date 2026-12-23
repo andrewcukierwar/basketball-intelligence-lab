@@ -257,6 +257,12 @@ before each game (#864). The page always says how many of each it shows, and sco
   and a quarter of the way back to 1505 between seasons. It uses regular seasons from 2012-13.
 - **Home edge** gives every home team the average margin and win rate of the three seasons before.
 
+### Rolling windows (#899)
+
+A picker shows the scores and the game list for the last 7 days, the last 30 days or the season. The days count back from the last scored game.
+All rows of a window cover the same games: JALEN, BIL-Joint, Simple Elo, Home edge and the closing line. Games without a line are left out for everyone, and the page says how many.
+The closing line needs 20 games in a window, and is left out where the window differs from another published one in fewer than 10 games, because subtracting the two would tell about those few. If the market file is from another edition, the page shows the other rows without it. BIL-Joint uses its own saved forecast wherever JALEN has one; if that is missing, BIL-Joint has no row.
+
 ### Against the betting market (#895)
 
 The page also scores JALEN and the closing line on the same finished games: margin error, log loss, Brier score, winners picked and calibration.
@@ -276,6 +282,8 @@ HIB weights each player's rating by the minutes really played, so it tests ratin
 - `bil.site.impact_bench` downloads HIB's result files, and scores JALEN's rating of each morning with HIB's rules, games and minutes. A second board uses the ratings from before opening night.
 - Every time, it first scores one of HIB's own reference ratings the same way. If the result differs from the published one, JALEN's row is left out and the page says why.
 - JALEN's row is **scored here and is not an official HIB submission**. HIB saved most other ratings on the day; JALEN's were computed later, each from earlier games only.
+- **Margin error, game by game (#899).** HIB's `daily_games.csv` has each rating's expected margin in each game. The page shows their RMSE for the same three windows, with JALEN fitted the same way: a line through all games of the season. The code must first give HIB's own column for last season's RAPM to within a hundredth of a point, or the table is left out.
+  The italic rows, BILL's forecast from 30 minutes before tip-off and the closing line, use pregame information only. The ratings use the minutes really played and a scale fitted to the results, so the two kinds of rows are not one race. A game that any row lacks is left out for all.
 - These results never feed back into the model. EPM and the others appear only as HIB's published scores; none of their player ratings is read.
 
 Both comparisons are refreshed before each site build of the nightly job. If one fails, the page keeps the last one and `live.log` has the reason. By hand:

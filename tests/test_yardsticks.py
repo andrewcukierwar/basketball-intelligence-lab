@@ -49,6 +49,17 @@ def hib() -> dict[str, bytes]:
              impact_bench.RAPM: table(ratings)}  # fmt: skip
     for path in impact_bench.BOARDS.values():
         files[path.replace(".json", "_games.csv")] = table(games)
+    # the per-game file: each side's rating by minutes, on a line through all games
+    rated = {(r["nba_id"]): r["rating"] for r in ratings}
+    weight = np.arange(20.0, 26.0)
+    side = {t: 5 * float(weight @ [rated.get(10 * i + p, -2.0) for p in range(6)]) / weight.sum()
+            for i, t in enumerate(TEAMS)}  # fmt: skip
+    gap = np.array([side[g["home"]] - side[g["away"]] for g in games])
+    slope, base = np.polyfit(gap, [g["home_pts"] - 105.0 for g in games], 1)
+    files[impact_bench.PER_GAME] = table([
+        {**g, "rapm_last_season": round(base + slope * x, 2), "consensus": 1.0, "epm": 2.0}
+        for g, x in zip(games, gap.tolist(), strict=True)
+    ])  # fmt: skip
     return files
 
 
@@ -140,15 +151,20 @@ def test_a_failed_fetch_keeps_the_last_copy(bench: dict[str, bytes], tmp_path: P
             raise OSError("no route")
         return get(url)
 
-    edition = type(
-        "E", (), {"open": classmethod(lambda cls, root: cls()), "manifest": {"model": "m"}}
+    edition = type("E", (), {
+        "open": classmethod(lambda cls, root: cls()), "manifest": {"model": "m"}, "export": tmp_path,
+    })  # fmt: skip
+    (tmp_path / "manifest.json").write_text("{}")
+    monkeypatch.setattr(
+        impact_bench, "with_pregame", lambda e, folder: impact_bench.expected(folder, ratings)
     )
     monkeypatch.setattr(impact_bench, "Edition", edition)
-    ratings = {(f"2026-11-{d:02d}", p): 0.5 for d in range(1, 19) for p in range(40)}
+    ratings = {(f"2026-11-{d:02d}", p): p / 10 for d in range(1, 19) for p in range(40)}
     monkeypatch.setattr(impact_bench, "morning_ratings", lambda e: ratings)
     with pytest.raises(OSError):  # nothing to fall back on
         impact_bench.make(tmp_path, NOW, lambda url: (_ for _ in ()).throw(OSError("down")))
     first = impact_bench.make(tmp_path, NOW, get)
+    assert first["margins"]["season"]["games"] == first["boards"]["daily"]["games"]
     assert first["boards"]["daily"]["jalen"] and len(asked) == len(impact_bench.FILES)
     impact_bench.make(tmp_path, NOW + timedelta(hours=1), get)
     assert len(asked) == len(impact_bench.FILES)  # still fresh
@@ -158,6 +174,80 @@ def test_a_failed_fetch_keeps_the_last_copy(bench: dict[str, bytes], tmp_path: P
     assert later["retrieved_at"] == NOW.isoformat()
     assert build.benchmark(tmp_path, "impact", "2026-27") == later
     assert build.benchmark(tmp_path, "impact", "2027-28") is None
+
+
+def test_jalen_is_fitted_like_hibs_own_rows_or_not_shown(bench: dict[str, bytes], tmp_path: Path) -> None:  # noqa: E501  # fmt: skip
+    path = impact_bench.BOARDS["daily"]
+    bench[path] = json.dumps({**json.loads(bench[path]), "metrics": [{"id": "epm"}]}).encode()
+    store(tmp_path, bench)
+    ratings = {(f"2026-11-{d:02d}", 10 * t + p): t - 1.5 + p / 10
+               for d in range(1, 19) for t in range(4) for p in range(5)}  # fmt: skip
+    games, made = impact_bench.expected(tmp_path, ratings)
+    assert made.keys() == {"jalen", "epm", "consensus"}
+    theirs = {r["game_id"]: float(r["rapm_last_season"])
+              for r in csv.DictReader(io.StringIO(bench[impact_bench.PER_GAME].decode()))}  # fmt: skip
+    assert made["jalen"] == pytest.approx(theirs, abs=0.0051)  # the same ratings as that row
+    moved = {k: 10 * v + 3 for k, v in ratings.items() if k[1] % 10 < 5}
+    moved |= {(d, 10 * t + 5): -17.0 for d, _ in ratings for t in range(4)}
+    assert impact_bench.expected(tmp_path, moved)[1]["jalen"] == pytest.approx(made["jalen"])  # scale is free  # noqa: E501  # fmt: skip
+    for old, new in ((b"rapm_last_season", b"renamed"), (b",2.0\r\n", b",\r\n")):
+        store(tmp_path, {impact_bench.PER_GAME: bench[impact_bench.PER_GAME].replace(old, new)})
+        with pytest.raises(impact_bench.BenchError, match="lack a forecast"):
+            impact_bench.expected(tmp_path, ratings)
+    for bad in (b"nan", b"inf"):  # nothing compares with these, so no check may pass
+        rapm = bench[impact_bench.RAPM].replace(b"1.5", bad, 1)
+        store(tmp_path, {**bench, impact_bench.RAPM: rapm})
+        with pytest.raises(impact_bench.BenchError, match="not a number"):
+            impact_bench.expected(tmp_path, ratings)
+    store(tmp_path, {**bench, impact_bench.RAPM: bench[impact_bench.RAPM].replace(b"1.5", b"9.5")})
+    with pytest.raises(impact_bench.BenchError, match="own game forecasts"):
+        impact_bench.expected(tmp_path, ratings)
+
+
+def test_every_margin_row_covers_the_same_games_of_a_window() -> None:
+    games = [{"game_id": str(i), "date": f"{date(2026, 11, 1) + timedelta(i)}", "home_pts": "100",
+              "away_pts": "90"} for i in range(40)]  # fmt: skip
+    all_ = {str(i): 10.0 + (3 if i >= 33 else 4) for i in range(40)}
+    made = impact_bench.margin_windows(
+        games, {"a": all_, "b": {k: 10.0 for k in all_ if k != "39"}}
+    )
+    week = made["week"]
+    assert (week["games"], week["left_out"], week["first"], week["last"]) == (6, 1, "2026-12-04", "2026-12-09")  # noqa: E501  # fmt: skip
+    assert week["rows"] == [{"id": "a", "rmse": 3.0}, {"id": "b", "rmse": 0.0}]
+    assert (made["month"]["games"], made["season"]["games"]) == (29, 39)
+    assert (
+        impact_bench.margin_windows(games, {"a": all_}, lambda g: len(g) >= 20)["week"]["rows"]
+        == []
+    )
+
+
+def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
+    (tmp_path / "manifest.json").write_text("{}")
+    now = build.sha256_file(tmp_path / "manifest.json")
+    e: Any = type("E", (), {"root": tmp_path, "export": tmp_path})()
+    s = build.Season(2026, date(2026, 10, 20), {})
+    (tmp_path / "benchmarks").mkdir()
+
+    few, many = {"games": 19, "rows": []}, {"games": 40, "rows": ["with the close"]}
+    own = {k: {"games": 40, "rows": ["own"]} for k in ("week", "season")}
+
+    def pages(edition: str, held: str | None, schema: int = 2) -> Any:
+        for name, page in (
+            ("market", {"season": 2026, "schema": schema, "edition": edition, "windows": 1,
+                        "bench": {"hib_sha256": held, "windows": {"week": few, "season": many}}}),
+            ("impact", {"season": "2026-27", "edition": now, **({"hib_sha256": "x"} if held else {}), "margins": own}),
+        ):  # fmt: skip
+            (tmp_path / f"benchmarks/{name}.json").write_text(json.dumps(page))
+        return build.yardsticks(e, s)
+
+    market, board = pages(now, "x")
+    assert board["margins"] == {"week": own["week"], "season": many}  # 19 lines hide no rating
+    assert market["windows"] == 1 and "bench" not in market
+    assert pages(now, "y")[1]["margins"] == own  # other HIB files
+    assert pages(now, None)[1]["margins"] == own  # a file from before the hash
+    assert pages(now, "x", 1)[0]["windows"] is None
+    market, board = pages("old", "x")
+    assert board["margins"] == own and market["windows"] is None
 
 
 # --- closing lines ----------------------------------------------------------------------------
@@ -196,6 +286,54 @@ def test_only_totals_over_many_games_leave_the_module() -> None:
     assert not {"log", "running"} & made.keys()
     few = track_market.totals(done[:49], {"jalen": exact}, close)
     assert few["rows"] == few["calibration"] == [] and few["gap"] is None
+
+
+def test_windows_score_everyone_on_the_games_with_a_line() -> None:
+    done = finals(160)  # four a day
+    flat = {g.game: (0.0, 0.5) for g in done}
+    close = {k: v for k, v in flat.items() if k not in ("159", "0")}
+    made = track_market.by_window(done, {"jalen": flat}, close, track_market.Published())
+    assert [(w["games"], w["without_line"]) for w in made.values()] == [(27, 1), (119, 1), (158, 2)]
+    for w in made.values():
+        ours, theirs = w["rows"]
+        assert ours == {**theirs, "key": "jalen"}
+    assert made["week"]["unpriced"] == ["159"] and made["season"]["unpriced"] == ["0", "159"]
+    assert "mae" not in made["week"]["rows"][0]
+    lines = {str(i): (0.0, 0.5) for i in range(141, 160)}
+    few = track_market.by_window(done, {"jalen": flat}, lines, track_market.Published())
+    assert few["week"]["games"] == 19 and few["week"]["rows"] == []
+
+
+def test_scores_are_rounded_once() -> None:
+    done = finals(33)
+    made = {g.game: (g.margin + 1.23457, 0.5) for g in done}  # 1.235 to three places
+    assert record.score(done, made)["rmse"] == 1.235
+    page = track_market.by_window(done, {"jalen": made}, made, track_market.Published())
+    assert page["season"]["rows"][0]["rmse"] == 1.23
+
+
+def test_two_totals_never_differ_by_a_few_games() -> None:
+    done = finals(33)  # the week holds 25 games
+    flat = {g.game: (0.0, 0.5) for g in done}
+    allowed = track_market.Published()
+    made = track_market.by_window(done, {"jalen": flat}, flat, allowed)
+    assert [len(w["rows"]) for w in made.values()] == [0, 2, 2]  # month and season are the same
+    assert not allowed(set(flat) - {"0"}) and allowed(set(flat)) and allowed(set(list(flat)[:23]))
+
+
+def test_a_changed_hib_file_ends_the_join(bench: dict[str, bytes], tmp_path: Path) -> None:
+    def fetch(files: dict[str, bytes]) -> str:
+        impact_bench.fetch(folder, NOW, lambda url: files[url.removeprefix(impact_bench.SITE)])
+        return impact_bench.bundle(folder)
+
+    folder = tmp_path / "hib"
+    first = fetch(bench)
+    for name in (impact_bench.BOARDS["daily"], impact_bench.MINUTES):  # the per-game file stays
+        changed = {name: bench[name] + b"\n"}
+        assert fetch({**bench, **changed}) != first == fetch(bench)
+        store(folder, changed)
+        with pytest.raises(impact_bench.BenchError, match="changed"):
+            impact_bench.bundle(folder)
 
 
 def test_old_lines_serve_when_new_ones_fail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip

@@ -38,7 +38,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.9"
+SCHEMA = "1.10"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -319,6 +319,25 @@ def _forecasts(e: Edition, done: list[record.Final], start: int) -> tuple[dict[s
     return rebuilt, {g: v for g, v in sealed_forecasts(e.root, model).items() if g in names}
 
 
+def _joint(e: Edition, mine: list[record.Final], sealed: Mapping[str, Made]) -> record.Made | None:
+    """BIL-Joint on the same games: its own saved forecast where the site's model has a saved one,
+    never a rebuilt one there."""
+    if e.manifest["model"] != "joint_context":
+        return None
+    saved = json.loads(e.file("joint", "joint.json").read_text()).get("joint", {})
+    out = {}
+    for g in mine:
+        if g.game in sealed:
+            names = ("shadow_joint_margin", "shadow_joint_home_win_probability")
+            margin, chance = (sealed[g.game].get(k) for k in names)
+        else:
+            margin, chance = saved.get(str(int(g.game)), (None, None))[:2]
+        if margin is None or chance is None:
+            return None  # a row on other games would not compare
+        out[g.game] = margin, chance
+    return out
+
+
 def _pair(row: Made) -> tuple[float, float]:
     return row["margin"], row["home_win_probability"]
 
@@ -329,7 +348,7 @@ def scored(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], di
     rebuilt, sealed = _forecasts(e, done, s.start)
     model = rebuilt | {g: _pair(v) for g, v in sealed.items()}
     mine = sorted((g for g in done if g.season == s.start), key=lambda g: (g.day, g.game))
-    return mine, record.forecasters(done, s.start, model)
+    return mine, record.forecasters(done, s.start, model, _joint(e, mine, sealed))
 
 
 def track_record(e: Edition, s: Season, capture: Path) -> Made:
@@ -338,7 +357,29 @@ def track_record(e: Edition, s: Season, capture: Path) -> Made:
     return record.track_record(
         done, s.start, rebuilt, {g: _pair(v) for g, v in sealed.items()},
         played, {g for g, v in sealed.items() if v["signed"]},
+        _joint(e, [g for g in done if g.season == s.start], sealed),
     )  # fmt: skip
+
+
+def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
+    """The market totals and the ratings table. Rows are joined only if made from the same files."""
+    market = benchmark(e.root, "market", s.start)
+    board = benchmark(e.root, "impact", f"{s.start}-{(s.start + 1) % 100:02d}")
+    now = sha256_file(e.export / "manifest.json")
+    # Its windows may end on another day, or be from before the overlap rule.
+    if market and (market.get("edition") != now or market.get("schema") != 2):
+        market = {**market, "windows": None, "bench": None}
+    if board and board.get("edition") != now:
+        board = {**board, "margins": None, "margins_why": "it was not made for this update"}
+    held = (market or {}).get("bench")
+    same = (held or {}).get("hib_sha256")
+    if held and same and board and board.get("margins") and board.get("hib_sha256") == same:
+        # a window that may not show the close keeps its other rows, on all their games
+        priced = {k: w for k, w in held["windows"].items() if w["rows"]}
+        board = {**board, "margins": {**board["margins"], **priced}}
+    if market:
+        market = {k: v for k, v in market.items() if k != "bench"}
+    return market, board
 
 
 def benchmark(root: Path, name: str, season: int | str) -> Made | None:
@@ -414,6 +455,7 @@ def build(root: Path, now: datetime) -> Path:
         e.table("games"), json.loads(e.file("replays", "inplay.json").read_text()), schedule,
         {i: t["abbreviation"] for i, t in s.teams.items()},
     )  # fmt: skip
+    market, board = yardsticks(e, s)
     grouped = team_pages(e, s, listed, results, minutes)
     pages: dict[str, Any] = {
         "players": {
@@ -421,8 +463,8 @@ def build(root: Path, now: datetime) -> Path:
             "players": listed,
             "last": f"{s.start - 1}–{s.start % 100:02d}",
         },
-        "record": track_record(e, s, capture) | {"market": benchmark(root, "market", s.start)},
-        "impact": {"board": benchmark(root, "impact", meta["season"])},
+        "record": track_record(e, s, capture) | {"market": market},
+        "impact": {"board": board},
         "teams": grouped,
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},

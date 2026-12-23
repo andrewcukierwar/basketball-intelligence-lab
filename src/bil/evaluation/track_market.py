@@ -26,13 +26,17 @@ import numpy as np
 
 from bil.data import market_eval_season as stored
 from bil.data.pilot_sources import sha256_file
-from bil.site import build, record
+from bil.site import build, impact_bench, record
 from bil.site.source import Edition
 
 FRESH = timedelta(hours=3)
 #: with fewer games a total would say too much about single lines
 FEWEST = 50
 FEWEST_IN_A_BIN = 10
+FEWEST_IN_A_WINDOW = 20  # the last 7 days have about 50 (#899)
+#: two overlapping totals say as much about the games between them as a total of only those
+FEWEST_APART = 10
+DIGITS = {"rmse": 2, "log_loss": 3, "brier": 3, "winners": 3}
 
 Lines = Mapping[str, Mapping[str, Mapping[str, float | None]]]
 
@@ -119,16 +123,56 @@ def totals(done: Sequence[record.Final], arms: Mapping[str, record.Made], close:
                            "rows": [], "calibration": [], "gap": None}  # fmt: skip
     if len(both) < FEWEST:
         return out
-    digits = {"rmse": 2, "mae": 2, "log_loss": 3, "brier": 3, "winners": 3}
     for name, made in {**arms, "close": close}.items():
-        scores = record.score(both, made)
-        out["rows"].append({"key": name, **{k: round(v, digits[k]) for k, v in scores.items()}})
+        out["rows"].append({"key": name, **record.score(both, made, DIGITS)})
     out["gap"] = gap(both, arms["jalen"], close)
     out["calibration"] = [
         {**b, "forecast": round(b["forecast"], 2), "actual": round(b["actual"], 2)}
         for b in record.calibration(both, close) if b["games"] >= FEWEST_IN_A_BIN
     ]  # fmt: skip
     return out
+
+
+class Published:
+    """The samples whose closing-line totals the site shows. Refuses one that is small, or that
+    differs from another in so few games that subtracting the two would tell about those."""
+
+    def __init__(self) -> None:
+        self.samples: list[set[str]] = []
+
+    def __call__(self, sample: set[str]) -> bool:
+        apart = [len(sample ^ other) for other in self.samples]
+        if len(sample) < FEWEST_IN_A_WINDOW or any(0 < n < FEWEST_APART for n in apart):
+            return False
+        self.samples.append(sample)
+        return True
+
+
+def by_window(done: Sequence[record.Final], arms: Mapping[str, record.Made], close: record.Made, allowed: Published) -> dict[str, Any]:  # noqa: E501  # fmt: skip
+    """The Track Record's windows with the close, on the games that have one."""
+    days = {g.game: g.day for g in done}
+    out = {}
+    for name in reversed(record.WINDOWS):  # the season first
+        # The window is set by the last game day of all games, not of those with a line.
+        held = set(record.within(days, name))
+        mine = [g for g in done if g.game in held and g.game in close]
+        shown = {**arms, "close": close} if allowed({g.game for g in mine}) else {}
+        made = record.windows(mine, shown, DIGITS)["season"]
+        unpriced = sorted(held - close.keys())
+        out[name] = {**made, "without_line": len(unpriced), "unpriced": unpriced}
+    return {name: out[name] for name in record.WINDOWS}
+
+
+def bench(e: Edition, close: record.Made, allowed: Published) -> dict[str, Any] | None:
+    """The close's margin error on Hoop Impact Bench's games, next to every rating's."""
+    folder = e.root / "benchmarks/hib"
+    try:
+        held = impact_bench.bundle(folder)
+        games, made = impact_bench.with_pregame(e, folder)
+        priced = {**made, "close": {k: v[0] for k, v in close.items()}}
+        return {"hib_sha256": held, "windows": impact_bench.margin_windows(games, priced, allowed)}
+    except (OSError, ValueError):  # that page then goes without the close
+        return None
 
 
 def make(root: Path, now: datetime, get: Callable[..., Any] = stored.capture) -> dict[str, Any]:
@@ -139,10 +183,13 @@ def make(root: Path, now: datetime, get: Callable[..., Any] = stored.capture) ->
     if not done:
         raise ValueError("no finished games yet")
     folder, failed = newest_lines(root, now, done[-1].game, get)
+    close = closing(stored.lines(folder))
+    allowed = Published()
     page = {
-        "season": s.start, "retrieved_at": json.loads((folder / "capture.json").read_text())["retrieved_at"],  # noqa: E501
+        "schema": 2, "edition": sha256_file(e.export / "manifest.json"),
+        "windows": by_window(done, arms, close, allowed), "bench": bench(e, close, allowed), "season": s.start, "retrieved_at": json.loads((folder / "capture.json").read_text())["retrieved_at"],  # noqa: E501
         "lines_sha256": sha256_file(folder / "betting_lines.parquet"), "fetch_failed": failed,
-        **totals(done, arms, closing(stored.lines(folder))),
+        **totals(done, arms, close),
     }  # fmt: skip
     path = root / "benchmarks/market.json"
     path.with_suffix(".new").write_text(json.dumps(page, allow_nan=False, indent=1) + "\n")

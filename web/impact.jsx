@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { shortDay, Table } from "./lib.jsx";
+import { shortDay, Table, WindowPicker, WINDOWS } from "./lib.jsx";
 
 const BOARDS = {
   daily: {
@@ -26,6 +26,110 @@ const range = (t, digits) => (
     </em>
   </>
 );
+
+/** Margin RMSE from HIB's per-game file, next to forecasts made before tip-off. */
+function Margins({ held }) {
+  const [period, setPeriod] = useState("season");
+  if (!held.margins)
+    return (
+      <>
+        <h2>Margin error, game by game</h2>
+        <p className="note">
+          Not available for this update
+          {held.margins_why ? `: ${held.margins_why}` : ""}.
+        </p>
+      </>
+    );
+  const data = held.margins[period];
+  const daily = held.boards.daily;
+  const known = Object.fromEntries(
+    [...daily.rows, ...daily.reference].map((r) => [r.id, r]),
+  );
+  const about = {
+    jalen: { name: "JALEN*", ours: true },
+    pregame: { name: "BILL full pregame (T−30)", early: true },
+    close: { name: "Vegas close", early: true },
+  };
+  const rows = data.rows
+    .map((r) => ({ ...known[r.id], ...about[r.id], ...r }))
+    .sort((a, b) => a.rmse - b.rmse);
+  const priced = data.rows.some((r) => r.id === "close");
+  return (
+    <>
+      <h2>Margin error, game by game (daily ratings)</h2>
+      <div className="disclosure">
+        <b>Two kinds of rows, not one race.</b> The ratings are scored with the
+        minutes players <b>really played</b>, known only after the game, and
+        with a scale and home edge fitted to the season’s results. The rows in{" "}
+        <i>italics</i> use only information from before the game: BILL’s
+        forecast with what was known 30 minutes before tip-off, and the closing
+        betting line. They have neither advantage.
+      </div>
+      <div className="leg">
+        <WindowPicker value={period} choose={setPeriod} />
+      </div>
+      <p>
+        <b>{WINDOWS[period]}:</b> {data.games} games
+        {data.games > 0 &&
+          `, ${shortDay(data.first)} to ${shortDay(data.last)}`}
+        . Every row is scored on the same games.
+        {data.left_out > 0 &&
+          ` ${data.left_out} more on HIB ${data.left_out === 1 ? "is" : "are"} left out because a row lacks ${data.left_out === 1 ? "it" : "them"}.`}
+        {!priced && " The closing line is not available here."}
+        {period === "week" && " A week is few games: small gaps mean little."}
+      </p>
+      <Table
+        copy={{
+          title: `Margin RMSE on Hoop Impact Bench's games, ${WINDOWS[period].toLowerCase()}, ${data.games} games`,
+          kind: "record",
+          note: "Lower is better. Ratings use the minutes really played and a scale fitted to the season; BILL full pregame and Vegas close use pregame information only. Data: hoopimpactbench.org, LUMA Basketball Research, CC BY 4.0. JALEN is scored by BILL, not an official submission.",
+        }}
+        selected="jalen"
+        rows={rows}
+        columns={[
+          {
+            key: "name",
+            title: "Rating or forecast",
+            text: true,
+            show: (r) =>
+              r.ours ? (
+                <b>{r.name}</b>
+              ) : r.early ? (
+                <i>{r.name}</i>
+              ) : r.url ? (
+                <a href={r.url} title={r.maker}>
+                  {r.name}
+                </a>
+              ) : (
+                <span title={r.description}>{r.name}</span>
+              ),
+          },
+          {
+            key: "rmse",
+            title: "Margin RMSE",
+            help: "Typical miss on the final margin, in points. Lower is better",
+            show: (r) => r.rmse.toFixed(2),
+          },
+          {
+            key: "minutes",
+            title: "Minutes",
+            text: true,
+            show: (r) => (r.early ? <i>Pregame</i> : "Really played"),
+          },
+        ]}
+      />
+      <p className="note">
+        This table always uses the daily ratings. Where BILL saved no forecast
+        before tip-off, its pregame row is a replay, made later from information
+        dated before the game; the <a href="/track-record">Track Record</a> says
+        how many were saved. The scale is fitted once to all of the season’s
+        games, as in HIB’s own file, also for the shorter periods. HIB leaves
+        out games for which it saved no ratings before tip-off, so it can have
+        fewer games than the <a href="/track-record">Track Record</a>.
+      </p>
+    </>
+  );
+}
 
 export function Impact({ data }) {
   const [chosen, choose] = useState("daily");
@@ -176,12 +280,13 @@ export function Impact({ data }) {
         overlap a lot, the games so far do not separate two ratings. HIB’s rank
         ranges leave out JALEN. Rows in <i>italics</i> are reference points.
       </p>
+      <Margins held={held} />
       <p className="note">
         Results and game data: <a href={held.url}>Hoop Impact Bench</a>, LUMA
         Basketball Research,{" "}
         <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
-        BILL added the JALEN row and left out some columns. HIB last updated{" "}
-        {shortDay(board.updated_utc.slice(0, 10))}.
+        BILL added the JALEN and pregame rows and left out some columns. HIB
+        last updated {shortDay(board.updated_utc.slice(0, 10))}.
         {held.fetch_failed &&
           " HIB could not be reached at the last update, so this is an older copy."}
       </p>
