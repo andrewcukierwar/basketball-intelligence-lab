@@ -168,3 +168,8 @@ def teams(edition: str | None = None) -> object:
 @app.get("/api/record")
 def record(edition: str | None = None) -> object:
     return page("record", edition)
+
+
+@app.get("/api/season")
+def season(edition: str | None = None) -> object:
+    return page("season", edition)

@@ -18,6 +18,7 @@ from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export, outlook
 from bil.site import build, fantasy, games, library, profiles, record, source, teams
+from bil.site import season as season_page
 
 TODAY = date(2026, 10, 24)
 OPENING = date(2026, 10, 20)
@@ -174,6 +175,13 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
             {"players": [{"game_id": "0022600003", "player_id": 101, "pts": 1.3, "ast": 0.2}]}
         )
     )
+    ending = {"conference": "East", "wins": {"mean": 41.5}, "reached": [0.5, 0, 0, 0, 0]}
+    (run / "playout.json").write_text(json.dumps({
+        "day": "2026-10-24", "draws": 10000, "games_left": 1226,
+        "teams": [{"team_id": TEAMS[n], "won": 1, "lost": n, **ending} for n in (0, 1)],
+        "awards": {"mvp": [{"player_id": i, "chance": 0.3, "games": 2, "eligible": 0.9}
+                           for i in (7, 9)]},
+    }))  # fmt: skip
     (run / "props.pkl").write_bytes(
         pickle.dumps(
             {"0022600003": {"players": [7], "draws": 1000, "data": bytes(2000) + bytes([3]) * 8000}}
@@ -193,7 +201,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
                        ("attribution", "attribution.parquet"), ("whatif", "whatif.json"),
                        ("outlook", "outlook.json"), ("downstream", "usage.json"),
-                       ("props", "props.pkl")):  # fmt: skip
+                       ("props", "props.pkl"), ("playout", "playout.json")):  # fmt: skip
         listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
@@ -335,6 +343,9 @@ def test_build(tmp_path: Path) -> None:
     [chance] = _page(made, "props/0022600003")["players"]
     assert (chance["side"], chance["linked"], chance["pra"]["p50"]) == ("home", True, 9)
     assert (made / "props/0022600003.bin").stat().st_size == 10000
+    ending = _page(made, "season")
+    assert [(t["id"], t["won"], t["lost"]) for t in ending["teams"]] == [("T0", 1, 0), ("T1", 1, 1)]
+    assert [(p["id"], p["team"]) for p in ending["awards"]["mvp"]] == [(7, "T0")]  # 9 is unrated
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0
@@ -485,3 +496,18 @@ def test_player_types_are_shares() -> None:
     kinds = library.player_types(np.zeros((1, len(library.STYLE))))[0]
     assert kinds[0]["share"] >= kinds[1]["share"] > 0
     assert kinds[0]["share"] + kinds[1]["share"] == pytest.approx(1)
+
+
+def test_refuses_a_season_that_disagrees_with_the_standings(tmp_path: Path) -> None:
+    run = _live(tmp_path)
+    held = json.loads((run / "playout.json").read_text())
+    held["teams"][0]["won"] = 9
+    e = source.Edition.open(tmp_path)
+    changed = tmp_path / "playout.json"
+    changed.write_text(json.dumps(held))
+    names = {TEAMS[n]: {"abbreviation": f"T{n}", "name": f"Team {n}"} for n in (0, 1)}
+    results = {TEAMS[n]: {"wins": 1, "losses": n} for n in (0, 1)}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(source.Edition, "file", lambda *_: changed)
+        with pytest.raises(source.SourceError, match="disagree"):
+            season_page.page(e, [], names, results)

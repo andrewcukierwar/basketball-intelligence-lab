@@ -35,6 +35,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `players/<id>.json` | One player's rating by day, its parts, skills, type, similar seasons, matchups and hindsight credit |
 | `teams.json` | Every team's results, strength, rotation, lineups |
 | `games.json`, `games/<id>.json` | Today's forecasts, ranges, reports, player lines, and the numbers behind the what-if tool |
+| `season.json` | Win totals, places, rounds, picks and award races from the simulated seasons |
 | `fantasy.json` | Rates, minutes and availability of every regular player, and today's openings |
 | `props/<game>.json`, `.bin` | Players' ranges, and every simulated draw as one byte a number |
 | `record.json` | Track Record |
@@ -119,6 +120,15 @@ Left out: players under 12 minutes a game, players who have not played this seas
 - Only kinds of question that passed the calibration limits are offered: [m13-props.md](research/m13-props.md). A player's stat together with a team win failed.
 - Sums and fantasy points come from the same draws. Fantasy points use DraftKings' published scoring.
 - No betting line, price or payout appears anywhere on the page.
+
+## Season outlook (#801)
+
+`/research/season` shows win totals, places, playoff and title chances, the lottery and award races.
+
+- The nightly `playout` step plays the rest of the season and the playoffs 10,000 times from the current rosters. Method, scores on past
+  seasons and assumptions about the 2027 lottery: [m13-season.md](research/m13-season.md).
+- The build stops if its records disagree with the standings.
+- Picks are the team's own, whoever owns them now. Awards show the ten likeliest with at least 0.5%.
 
 ## Track Record
 

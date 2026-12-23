@@ -239,6 +239,32 @@ def slate() -> dict[str, object]:
     return pages | {"games": dict(day="2026-12-21", games=listed)}
 
 
+def season() -> dict[str, object]:
+    """Three teams with made-up endings."""
+    rows = []
+    for k, (team, name) in enumerate((("NYK", "New York Knicks"), ("BOS", "Boston Celtics"),
+                                      ("LAL", "Los Angeles Lakers"))):  # fmt: skip
+        good = 1 - 0.45 * k
+        seeds = [round(max(0.0, 0.2 - abs(i - 14 * (1 - good)) * 0.04), 2) for i in range(15)]
+        seeds = [round(v / sum(seeds), 4) for v in seeds]
+        rows.append(dict(
+            id=team, name=name, conference="West" if k == 2 else "East", won=20 - 5 * k, lost=8 + 5 * k,
+            strength=6.0 - 5 * k, wins=dict(mean=56.0 - 14 * k, p10=50 - 14 * k, p50=56 - 14 * k, p90=62 - 14 * k),
+            win_spread={"from": 46 - 14 * k, "chances": [0.01, 0.04, *[0.05] * 18, 0.04, 0.01]},
+            seeds=seeds, top_six=round(sum(seeds[:6]), 4), play_in=round(sum(seeds[6:10]), 4),
+            reached=[round(good * v, 4) for v in (0.999, 0.7, 0.45, 0.3, 0.2)],
+            picks=[0.0] * 16 if k == 0 else [round(0.05 * k, 3)] * 16,
+        ))  # fmt: skip
+    people = [dict(id=i + 1, name=p[0], team=p[1] or "NYK", chance=round(0.5 / (i + 1), 3), games=26 - 6 * i,
+                   eligible=round(0.95 - 0.3 * i, 2)) for i, p in enumerate(PEOPLE[:3])]  # fmt: skip
+    return dict(
+        draws=10000,
+        games_left=820,
+        teams=rows,
+        awards=dict(mvp=people, dpoy=people[1:], roy=people[:1]),
+    )
+
+
 def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
     stats = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta")
     base = (20.0, 7.0, 5.0, 2.0, 1.2, 0.8, 2.5, 7.5, 16.0, 3.0, 4.0)
@@ -329,6 +355,7 @@ def synthetic() -> dict[str, object]:
         "players": dict(days=days, players=players, last="2025–26"),
         "teams": teams(players, days),
         "fantasy": fantasy(players),
+        "season": season(),
         **slate(),
         "record": dict(
             season=2026, games=42, played=42, sealed=0, first=days[0], last=days[-2],

@@ -1828,3 +1828,11 @@ V2 remains the event source of record.
 - **Decision.** Test each kind of question on past seasons with limits set first, and offer only the kinds that pass. Count the simulator's draws for every answer; mixtures with the stat lines did no better. Save 5,000 draws a game and count them on request.
 - **Consequences.** A player's stat with a team win is refused (3.3 points off, limit 3). Any change to the simulator or the lines needs a new run of `bil.evaluation.m13_props`. No betting data is involved.
 - **Links:** [guide](site.md), [results](research/m13-props.md), [#800](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/800)
+
+## ADR-0108 — Forecast the season by playing it out from player ratings and the team's margin (#801)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
+- **Context.** The site needs win totals, playoff and title chances, lottery and award races. The model forecasts single games.
+- **Decision.** Simulate the remaining schedule and the playoffs 10,000 times from ratings, expected minutes and availability, with team-level error and drift fitted by likelihood. The team's own margin so far gets a weight, because that forecast later margins best. Awards are a small voting model on ten winners.
+- **Consequences.** The nightly run gains a `playout` step. In later seasons win totals are only 1% better than from team margins alone; title chances gain more. Lottery details that no source states are assumptions and are marked so. The defensive award is shown with a warning.
+- **Links:** [guide](site.md), [results](research/m13-season.md), [#801](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/801)

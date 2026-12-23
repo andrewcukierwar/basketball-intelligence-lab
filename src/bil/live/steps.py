@@ -31,6 +31,7 @@ from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
 from bil.live import export, heads, joint, outlook, whatif
+from bil.live import season as playing
 from bil.models import m12_live_ratings
 from bil.models.m12_anchored_sim import Constants
 
@@ -368,6 +369,15 @@ def rest_of_season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"players": len(made)}
 
 
+def play_out(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """The rest of the season, played 10,000 times (#801)."""
+    folder = enter(a)
+    snap = live.load(a.folder / "prepared.pkl").snapshots[a.day.toordinal()]
+    made = playing.build(folder, a.folder / "capture", c.sealed["darko"], snap, a.day)
+    write(a.folder / "playout.json", made)
+    return {"games_left": made["games_left"], "draws": made["draws"]}
+
+
 def played(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     enter(a)
     shared, kept = live.load(a.folder / "shared.pkl"), live.load(a.folder / "kept.pkl")
@@ -480,6 +490,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "whatif": (what_if, ("whatif.json",)),
     "props": (props, ("props.pkl",)),
     "outlook": (rest_of_season, ("outlook.json",)),
+    "playout": (play_out, ("playout.json",)),
     "export": (publish, ()),
 }
 
