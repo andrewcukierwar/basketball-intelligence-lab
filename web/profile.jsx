@@ -225,6 +225,7 @@ function Happened({ h }) {
             ["Impact on results", h.raw.net],
             ["From luck", h.luck.net],
             ["Without the luck", h.adjusted.net],
+            ...(h.war ? [["WAR so far", h.war.raw]] : []),
           ].map(([label, value]) => (
             <div key={label}>
               <dt>{label}</dt>
@@ -240,6 +241,8 @@ function Happened({ h }) {
           {(1.96 * h.sd).toFixed(1)}. Over{" "}
           {h.possessions.toLocaleString("en-US")} possessions, about{" "}
           {signed(h.points)} points on the scoreboard.
+          {h.war &&
+            ` WAR so far turns those results into wins above the same replacement player that the projected WAR uses. Without the luck it is ${signed(h.war.adjusted)}.`}
         </p>
       )}
       {credit && (

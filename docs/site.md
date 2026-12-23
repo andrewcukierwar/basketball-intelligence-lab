@@ -51,6 +51,24 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
 - **Minutes** and games count the regular season up to the day before.
 
+## Wins above replacement (#889)
+
+**Impact** is a rate: points per 100 possessions. **WAR** is a count: wins above a replacement player. Both WAR numbers use the definition of the trade page (`bil.site.roster`):
+
+- A replacement player has a rating of −1.5, the level that #801 gives to minutes nobody on the roster fills.
+- **Wins per point** is about 0.030 for one point in one game, so a point a game is worth about 2.5 wins in 82 games. It is the slope of a win chance near 50%
+  and comes with each night's file (`win_per_point`).
+- **Gap** is how far the league's average expected minute is above that replacement, per 100 possessions. Each build works it out from the night's ratings and expected minutes; it was 2.7 on December 23.
+
+| Number | Formula | Where |
+| --- | --- | --- |
+| **Projected WAR** | (JALEN's rating + 1.5) × expected minutes / 48 × expected share of games × 82 × wins per point | Players table, profile, trade page |
+| **WAR so far** | (points above average in #794's hindsight impact + gap × possessions / 100) × wins per point | Only in "What actually happened" on the profile, with and without luck |
+
+#794 puts the average possession at zero and JALEN does not, so the second formula measures the replacement from the average; it is the same player in both. Projected WAR counts all 82 games
+from today's rating, so it is neither a rest-of-season number nor the season's final total. Its 80% range covers doubt about the rating, not about playing time. Other sites use other replacement levels, so do not compare
+their WAR with this one. All players together have about 33 projected WAR a team.
+
 ## Player profiles (#797)
 
 The profile has two kinds of numbers and keeps them apart. The rating and its parts look forward. The dark-edged box

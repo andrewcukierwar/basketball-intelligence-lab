@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Lines, Spark, ticks } from "./charts.jsx";
 import { Explained } from "./profile.jsx";
-import { Load, shortDay, signed, sorted, Table } from "./lib.jsx";
+import { Load, percent, shortDay, signed, sorted, Table } from "./lib.jsx";
 
 function Plot({ players, current, select }) {
   const [near, setNear] = useState(null);
@@ -132,6 +132,7 @@ function Spotlight({ p }) {
   );
 }
 
+const rating = ([key, title]) => ({ key, title, show: (p) => signed(p[key]) });
 const columns = [
   { key: "rank", title: "Rank", up: true },
   {
@@ -147,9 +148,17 @@ const columns = [
     ["offense", "Offense"],
     ["defense", "Defense"],
     ["net", "Impact"],
+  ].map(rating),
+  {
+    key: "war",
+    title: "WAR",
+    help: "Wins above a replacement player over 82 games, at today’s rating and expected playing time",
+    show: (p) => (p.war == null ? "—" : signed(p.war)),
+  },
+  ...[
     ["projection", "Projection"],
     ["change", "Change"],
-  ].map(([key, title]) => ({ key, title, show: (p) => signed(p[key]) })),
+  ].map(rating),
   {
     key: "spark",
     title: "30 days",
@@ -259,6 +268,15 @@ export function Players({ data }) {
             of opening night, or of the first game of a player who started
             later.
           </p>
+          <p className="note">
+            <b>Impact is a rate and WAR is a count.</b> WAR turns the rating,
+            the expected minutes and the expected share of games into wins above
+            a replacement player over a full 82 games. That is a player rated
+            −1.5, about what a team finds for minutes that nobody on its roster
+            fills, and a point a game is worth about 2.5 wins. WAR is a forecast
+            and not what a player has won so far; that is on the profile. A dash
+            means that no playing time is expected.
+          </p>
         </>
       )}
     </>
@@ -295,6 +313,7 @@ export function Profile({ id, data }) {
                   ["Season impact", p.net],
                   ["Offense", p.offense],
                   ["Defense", p.defense],
+                  ["Projected WAR", p.war],
                   ["Preseason projection", p.projection],
                 ].map(([label, value]) => (
                   <div key={label}>
@@ -303,6 +322,16 @@ export function Profile({ id, data }) {
                   </div>
                 ))}
               </dl>
+              {d.war && (
+                <p className="note">
+                  <b>Projected WAR</b> is wins above a replacement player over a
+                  full 82 games, at today’s rating with{" "}
+                  {Math.round(d.war.minutes)} minutes a game in{" "}
+                  {percent(d.war.share)} of the games. The 80% range is{" "}
+                  {signed(d.war.low)} to {signed(d.war.high)}, for doubt about
+                  the rating only.
+                </p>
+              )}
               <h2>Impact this season</h2>
               <Lines
                 label={`${p.name}’s rating by day`}

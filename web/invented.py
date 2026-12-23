@@ -10,6 +10,7 @@ from typing import Any
 
 sys.path.append(str(Path(__file__).parents[1] / "src"))
 from bil.site import inplay, props  # noqa: E402
+from bil.site.roster import worth  # noqa: E402
 
 FIRST = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
 PEOPLE = (
@@ -65,7 +66,8 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
         matchups=dict(possessions=800, faced=1.2, percentile=80, positions=dict(G=0.5, F=0.3, C=0.2),
                       most=[dict(id=1, possessions=60, points=14), dict(id=999, possessions=41, points=9)]),
         happened=dict(
-            possessions=1500, sd=1.4, points=40.0, over_replacement=70.0, raw=sides,
+            possessions=1500, sd=1.4, points=40.0,
+            war=dict(raw=2.4, adjusted=2.35), raw=sides,
             luck=dict(offense=0.2, defense=-0.1, net=0.1),
             adjusted={s: round(v - 0.1, 2) for s, v in sides.items()},
             credit=dict(games=2, wpa=0.31, points=12.5,
@@ -266,7 +268,7 @@ def season() -> dict[str, object]:
     )
 
 
-def roster(players: list[dict[str, Any]]) -> dict[str, object]:
+def roster(players: list[dict[str, Any]]) -> dict[str, Any]:
     """Made-up worth, and a schedule with one back-to-back."""
     teams = ["NYK", "DEN", "LAL", "BOS"]
     rows = [
@@ -461,8 +463,8 @@ def synthetic() -> dict[str, object]:
     """Invented players and results in the real files' shape."""
     today = date(2026, 12, 21)
     days = [(today - timedelta(days=d)).isoformat() for d in reversed(range(30))]
-    pages: dict[str, object] = {}
-    players = []
+    pages: dict[str, Any] = {}
+    players: list[dict[str, Any]] = []
     for i, (name, team, position, offense, defense, projection) in enumerate(PEOPLE):
         net = round(offense + defense, 2)
         start = net if projection is None else projection
@@ -489,6 +491,13 @@ def synthetic() -> dict[str, object]:
             ],
             **explained(i, offense, defense),
         )  # fmt: skip
+    held = roster(players)
+    for r in held["players"]:  # as the site build does
+        full = None if r["id"] == 4 else worth(r, held)[0]
+        players[r["id"]]["war"] = full and full["wins"]
+        pages[f"players/{r['id']}"]["war"] = full and dict(
+            full, minutes=r["minutes"], share=r["share"]
+        )
     arms = {"jalen": (11.4, 0.61), "elo": (12.2, 0.64), "home": (13.1, 0.69)}
     pages |= {
         "edition": dict(
@@ -503,7 +512,7 @@ def synthetic() -> dict[str, object]:
         "teams": teams(players, days),
         "fantasy": fantasy(players),
         "season": season(),
-        "roster": roster(players),
+        "roster": held,
         **slate(),
         **in_play(today),
         "record": dict(

@@ -210,6 +210,27 @@ def explain_players(
         }  # fmt: skip
 
 
+def wins(
+    held: Mapping[str, Any], listed: list[Made], people: dict[int, Made], impact: list[Made]
+) -> None:
+    """Wins above replacement on the player pages, as the trade page counts them (#889).
+
+    ``impact`` is #794's own table: the profile's numbers are already rounded.
+    """
+    past = {int(r["player_id"]): r for r in impact}
+    known = {p["id"]: p for p in held["players"]}
+    for p in listed:
+        mine, r = people[p["id"]], known.get(p["id"])
+        full = roster.worth(r, held)[0] if r else None
+        p["war"] = full["wins"] if full else None
+        mine["war"] = {**full, "minutes": r["minutes"], "share": r["share"]} if r and full else None
+        if h := past.get(p["id"]):
+            mine["happened"]["war"] = {
+                k: round(roster.so_far(h[f"postgame_{k}_points"], h["postgame_possessions"], held), 4)
+                for k in ("raw", "adjusted")
+            }  # fmt: skip
+
+
 def team_pages(
     e: Edition, s: Season, listed: list[Made], results: Mapping[int, Made], logs: list[Made]
 ) -> Made:
@@ -363,6 +384,11 @@ def build(root: Path, now: datetime) -> Path:
         for g in team["games"]:
             g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
     explain_players(e, s, capture, listed, people, results, minutes)
+    held = roster.page(
+        json.loads(e.file("playout", "roster.json").read_text()), e.day.isoformat(), listed,
+        [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
+    )  # fmt: skip
+    wins(held, listed, people, e.table("impact"))
     slate, today = forecasts(e)
     stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
     odds, draws = chances(e, listed)
@@ -383,12 +409,7 @@ def build(root: Path, now: datetime) -> Path:
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
         "season": season_page.page(e, listed, s.teams, results),
-        "roster": roster.page(
-            json.loads(e.file("playout", "roster.json").read_text()),
-            e.day.isoformat(),
-            listed,
-            [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
-        ),
+        "roster": held,
         "inplay": live,
         **{f"replays/{i}": p for i, p in replays.items()},
         **{f"props/{i}": p for i, p in odds.items()},

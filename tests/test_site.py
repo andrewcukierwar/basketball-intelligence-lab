@@ -17,7 +17,7 @@ from test_scenario import invented
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export, outlook
-from bil.site import build, fantasy, games, library, profiles, record, source, teams
+from bil.site import build, fantasy, games, library, profiles, record, roster, source, teams
 from bil.site import season as season_page
 
 TODAY = date(2026, 10, 24)
@@ -69,6 +69,28 @@ def test_defense_joins_role_parts_and_its_bars_add_up() -> None:
         assert round(10 * sum(made.values())) == profiles.tenth(shown) == tenths
     with pytest.raises(source.SourceError):
         profiles.defense_parts(star, 0.5)
+
+
+def test_wins_so_far_come_from_exact_numbers() -> None:
+    p = {"id": 7, "minutes": 48.0, "share": 1.0, "net": [0.0], "sd": [1.0]}
+    held = {"spare": -1.5, "win_per_point": 0.03, "players": [p]}
+    people: dict[int, Any] = {7: {"happened": {"points": -0.7, "possessions": 146}}}
+    row = {"player_id": "7", "postgame_possessions": 145.6, "postgame_raw_points": -0.744,
+           "postgame_adjusted_points": -0.7}  # fmt: skip
+    build.wins(held, [{"id": 7}], people, [row])
+    assert people[7]["happened"]["war"]["raw"] == pytest.approx(
+        (-0.744 + 1.5 * 1.456) * 0.03, abs=1e-4
+    )
+
+
+def test_both_wars_use_one_replacement_player() -> None:
+    p = {"minutes": 24.0, "share": 0.5, "sd": [1.0]}
+    held = {"spare": -1.5, "win_per_point": 0.03,
+            "players": [{**p, "net": [4.0]}, {**p, "net": [0.0]}]}  # fmt: skip
+    assert roster.average(held) == 3.5  # the average minute is a 2
+    # 41 games of 24 minutes at 100 possessions a game: 2050 possessions, 2 a game above average
+    assert roster.so_far(2.0 * 20.5, 2050, held) == pytest.approx(roster.worth(held["players"][0], held)[0]["wins"], abs=0.01)  # noqa: E501  # fmt: skip
+    assert roster.so_far(-3.5 * 20.5, 2050, held) == pytest.approx(0)  # a replacement
 
 
 def test_record_prefers_sealed_forecasts_and_counts_them() -> None:
@@ -275,8 +297,8 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
                     {"player_id": 8, "player": "Rookie", "team_id": None, **rating},
                     {"player_id": 9, "player": "Unrated", "team_id": TEAMS[0], **rating,
                      "rated": False}],
-        "impact": [{"postgame_player_id": 7, "postgame_possessions": 99.6, "postgame_sd_net": 2.0,
-                    "postgame_raw_points": 5.0, "postgame_raw_points_over_replacement": 6.0,
+        "impact": [{"player_id": 7, "postgame_possessions": 99.6, "postgame_sd_net": 2.0,
+                    "postgame_raw_points": 5.0, "postgame_adjusted_points": 4.0,
                     **{f"postgame_{k}_{s}": 1.0 for k in ("raw", "adjusted", "luck")
                        for s in ("off", "def", "net")}}],
     })  # fmt: skip
@@ -393,6 +415,11 @@ def test_build(tmp_path: Path) -> None:
     trades = _page(made, "roster")
     assert (trades["teams"][:2], len(trades["teams"])) == (["T0", "T1"], 30)
     assert [(p["id"], p["name"]) for p in trades["players"]] == [(7, "Vet")]  # 999 is unknown
+    full = roster.worth(trades["players"][0], trades)[0]  # the trade page's own number
+    assert (
+        vet["war"] == d["war"]["wins"] == full["wins"] == round(3.0 * 30 / 48 * 0.8 * 82 * 0.03, 2)
+    )
+    assert d["war"]["low"] == full["low"] and rookie["war"] is None  # no playing time expected
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0

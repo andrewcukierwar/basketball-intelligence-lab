@@ -269,7 +269,6 @@ def happened(impact: Rows, credit: Rows) -> dict[int, dict[str, Any]]:
         out[int(g["player_id"])] = {
             "possessions": round(g["possessions"]), "sd": round(g["sd_net"], 2),
             "points": round(g["raw_points"], 1),
-            "over_replacement": round(g["raw_points_over_replacement"], 1),
             **{k: {s: round(g[f"{k}_{s[:3]}"], 2) for s in ("offense", "defense", "net")}
                for k in ("raw", "adjusted", "luck")},
         }  # fmt: skip
