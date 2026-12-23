@@ -266,8 +266,9 @@ def test_due_builds_once_then_follows_new_reports_until_the_last_tip(tmp_path: P
     c = settings(tmp_path)
     at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
     assert run.due(c, DAY, at) == "nightly"
-    early = datetime(2026, 12, 21, 13, 38, tzinfo=UTC)
-    assert run.due(c, DAY, early) is None  # 8:38 in New York
+    early = datetime(2026, 12, 21, 9, 38, tzinfo=UTC)
+    assert run.due(c, DAY, early) is None  # 4:38 in New York
+    assert run.due(c, DAY, early + timedelta(minutes=30)) == "nightly"
     night(tmp_path)
     assert run.due(c, DAY, at) is None  # no report since the build
     stored_report(tmp_path, "2026-12-21T23:05:00+00:00")
@@ -594,15 +595,24 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(run, "private_output", lambda folder: None)
     (tmp_path / "config.json").write_text("{}")
     with pytest.raises(type(error)):
+        run.nightly(
+            settings(tmp_path), tmp_path / "config.json", DAY, CLOCK - timedelta(hours=8), {}
+        )
+    waited = isinstance(error, run.Waiting)
+    # Before 14:00 New York time a try that broke over the download is free. Later it counts, and
+    # so does one that broke further on.
+    assert run.failures(tmp_path / "out", DAY) == 0
+    with pytest.raises(type(error)):
         run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
-    assert run.failures(tmp_path / "out", DAY) == (0 if isinstance(error, run.Waiting) else 1)
+    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 1)
+    for folder in (tmp_path / "out/runs" / DAY.isoformat()).iterdir():
+        (folder / "steps").mkdir()
+        (folder / "steps/season.json").write_text("{}")
+    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 2)
 
 
 def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
-    (tmp_path / "done.json").write_text(json.dumps({"export": None}))
-    assert run.witness(tmp_path) is None  # a day without games has no export
     folder, _ = published(tmp_path, "a", "2026-12-21T20:00:00+00:00")
-    (tmp_path / "done.json").write_text(json.dumps({"export": {"folder": str(folder)}}))
     asked = []
 
     def sign(directory: Path, manifest: Path) -> tuple[datetime, str, list[Any]]:
@@ -611,7 +621,7 @@ def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monk
         return CLOCK, "freetsa", []
 
     monkeypatch.setattr(run.rfc3161_receipts, "timestamp_with_fallback", sign)
-    assert run.witness(tmp_path) == f"freetsa {CLOCK.isoformat()}"
+    assert run.witness(folder) == f"freetsa {CLOCK.isoformat()}"
     assert asked == [(folder, folder / "manifest.json")]
     export.verify(folder)  # the receipt beside the files does not break the check
 
@@ -839,6 +849,63 @@ def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_pat
     command = ["nightly", "--config", str(tmp_path / "c.json"), "--now", CLOCK.isoformat()]
     assert run.main(command) == 0
     assert (c.output / "latest.json").read_text() == pointer
+
+
+def test_a_tick_signs_and_shows_the_newest_export_and_repeats_what_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    c.witness = True
+    folder = c.output / "exports/a"
+    real_export = run.last_export
+    given = {"clock_given": True}
+    monkeypatch.setattr(run, "last_export", lambda root: {**(real_export(root) or {}), **given})
+    asked: list[str] = []
+    working = {"sign": False, "site": False}
+
+    def sign(directory: Path) -> str:
+        asked.append("sign")
+        if not working["sign"]:
+            raise OSError("no network")
+        (directory / "manifest.tsr").write_bytes(b"signed")
+        return "freetsa now"
+
+    def build(root: Path) -> None:
+        asked.append("site")
+        if not working["site"]:
+            raise run.RunError("broken page")
+        receipt = folder / "manifest.tsr"
+        (root / "site/one").mkdir(parents=True, exist_ok=True)
+        (root / "site/one/edition.json").write_text(json.dumps({
+            "manifest_sha256": sha256_file(folder / "manifest.json"),
+            "receipt_sha256": sha256_file(receipt) if receipt.exists() else None,
+        }))  # fmt: skip
+        (root / "site/latest.json").write_text('{"folder": "one"}')
+
+    monkeypatch.setattr(run, "witness", sign)
+    monkeypatch.setattr(run, "build_site", build)
+    assert run.finish(c, DAY) == (None, []) and asked == []  # by hand, and no library for a site
+    given["clock_given"] = False
+    assert run.finish(c, DAY + timedelta(1)) == (None, []) and asked == []  # an old export
+    (c.output / "library").mkdir()
+    signed, wrong = run.finish(c, DAY)
+    assert signed is None and len(wrong) == 2 and asked == ["sign", "site"]
+    working["site"] = True
+    assert len(run.finish(c, DAY)[1]) == 1
+    working["sign"] = True
+    asked.clear()
+    assert run.finish(c, DAY) == ("freetsa now", []) and asked == ["sign", "site"]
+    asked.clear()
+    assert run.finish(c, DAY) == (None, []) and asked == []  # all done
+    said = (c.output / "live.log").read_text()
+    assert "signed a: freetsa now" in said and said.count("the site shows a") == 2
+
+
+def test_low_disk_space_is_a_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    before = run.problems(c, CLOCK)[0]
+    monkeypatch.setattr(run.shutil, "disk_usage", lambda _: SimpleNamespace(free=10e9))
+    assert [p for p in run.problems(c, CLOCK)[0] if p not in before] == [
+        "less than 40 GB of disk space is free"
+    ]
 
 
 def test_the_newest_run_is_found_across_time_zones(tmp_path: Path) -> None:

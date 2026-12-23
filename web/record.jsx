@@ -139,6 +139,8 @@ export function Record({ data }) {
             ? `${data.sealed} of ${data.games} forecasts were saved before tip-off.`
             : "None of these forecasts were saved before tip-off."}
         </b>{" "}
+        {data.sealed > 0 &&
+          `${data.signed === data.sealed ? "All" : data.signed} of those carry the time of an outside service from before tip-off, so they cannot have been changed since. `}
         {data.sealed ? "The others" : "They"} were made later, using only games,
         ratings and injury reports dated before each game. The model was chosen
         partly on this season’s games, so its score here can flatter it a
@@ -227,7 +229,7 @@ export function Record({ data }) {
           {
             key: "sealed",
             title: "Saved before tip",
-            show: (g) => (g.sealed ? "Yes" : "No"),
+            show: (g) => (g.signed ? "Yes, signed" : g.sealed ? "Yes" : "No"),
           },
         ]}
       />

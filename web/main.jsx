@@ -148,6 +148,13 @@ function Notice({ edition }) {
   return null;
 }
 
+const easternTime = (at) =>
+  new Date(at).toLocaleString("en-US", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "America/New_York",
+  });
+
 function App() {
   const { data: edition, error } = useApi("/api/edition");
   if (error)
@@ -158,11 +165,7 @@ function App() {
       </main>
     );
   if (!edition) return <p>Loading edition…</p>;
-  const time = new Date(edition.as_of).toLocaleString("en-US", {
-    dateStyle: "long",
-    timeStyle: "short",
-    timeZone: "America/New_York",
-  });
+  const time = easternTime(edition.as_of);
   return (
     <>
       <header>
@@ -201,6 +204,8 @@ function App() {
           Information used up to {time} ET · Games through{" "}
           {shortDay(edition.data_through)} · {edition.model}, version{" "}
           {edition.version}
+          {edition.signed &&
+            ` · Signed by ${edition.signed.by} on ${easternTime(edition.signed.at)} ET`}
         </p>
         <p>Sources: {edition.sources}</p>
       </footer>

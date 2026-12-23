@@ -369,7 +369,7 @@ monitor's `report` output is descriptive and gates no decision.
 # Nightly runner for 2026-27 (#865)
 
 `bil.live.run` turns yesterday's results and the newest injury reports into the [exports](live-exports.md) that dashboards read.
-**It is not installed.** Installing it needs the maintainer's written approval. The model it runs is #864's choice.
+The maintainer approved installing it on December 23, 2026 ([ADR-0112](DECISIONS.md)). The model it runs is #864's choice.
 
 ## Commands
 
@@ -388,11 +388,13 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 | When | What |
 | --- | --- |
-| From 9:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and sends an alert from 14:00 |
+| From 5:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and sends an alert from 14:00. The sources have updated between 7:30 and 13:50, so most days it finishes later in the morning |
 | After each hourly injury report (:05), until the last tip-off | `tick` refreshes every game of the day |
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
   The daily source file has no retrieval times, so its rows count from the time printed on them.
+- After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed.
+- **`<output>/live.log` tells the story in plain lines**, in New York time: starts, waits, finishes, signatures, site rebuilds and alerts.
 - After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`; `health.json` holds the current list.
 - The report store captures once an hour, so a 7:00 game uses the 6:00 report. Past-season tests could use the 6:30 one.
 - Early games are the weak spot: the sources updated between 7:30 and 13:50 on the days checked, so a noon game can come too early.
@@ -435,21 +437,35 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 | `misses its sealed forecasts` | The code, a package or a pinned file changed. Go back to the installed revision and its own `.venv` |
 | `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
-| `tick no longer starts it` | The nightly build failed or was cut off three times today. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
-| `no outside timestamp` | The export is fine but unsigned. Nothing to do: the next export asks again |
+| `tick no longer starts it` | The nightly build failed or was cut off three times today. Before 14:00, tries that broke over the download do not count. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
+| `no outside timestamp` | The export is fine but unsigned. Nothing to do: the next tick of the day asks again |
+| `the site was not rebuilt` | The site still shows the last edition. The next tick tries again; the message has the reason |
+| `GB of disk space is free` | Clear old run folders, but keep each `done.json` (see Disk below) |
 | `another run is still going` | Wait. The lock frees itself when that process ends, including after a crash |
 | The Mac was off or asleep | Nothing to repair: the next `tick` does what is due |
 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
-- **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. Clear old ones weekly. Any run folder can be removed once a newer nightly build has
-  finished, but a removed run can no longer be replayed. A refresh also needs its own night's folder. Always keep `exports/`.
+- **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. An alert comes when less than 40 GB is free. Clear old ones by hand once a newer nightly build has
+  finished: everything in a run folder can go **except `done.json`**, which ties the run to its export. Without it, its forecasts vanish from the Track Record. A cleared run can no longer be replayed. A refresh also needs its own night's folder. Always keep `exports/`.
 
 ## Replay
 
 `replay` rebuilds a finished run in a new folder and lists any export file that differs. The list must be empty. Manifests are left out because they hold clock times.
 The run's own folder supplies the settings, download, transactions page, injury reports and clock. The reviewed data and sealed runs named in the settings must still exist. A refresh also reads its night's folder.
 The night before only saves time: without it, the rating filter starts from the beginning and gives the same files.
+
+## Checking a signature
+
+An export's `manifest.json` lists the hash of every file in it, and `manifest.tsr` is the outside service's signature over that manifest and the time (RFC 3161). Only the manifest's hash was sent. To check one yourself:
+
+```sh
+cd <output>/exports/<day>/<export>
+python -c "from pathlib import Path; from bil.evaluation.rfc3161_receipts import verify_receipt as v; print(*v(Path('manifest.tsr'), Path('manifest.json')))"
+```
+
+FreeTSA is asked first, then Sectigo and DigiCert if it fails. A day with games needs one signature for each export, so up to about ten.
+The site checks the signatures again at every build. The Track Record counts a forecast as signed only if the signed time is before tip-off.
 
 ## Installing (needs approval)
 

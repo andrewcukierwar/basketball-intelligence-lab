@@ -469,6 +469,7 @@ def synthetic() -> dict[str, object]:
             written_at="2026-12-21T17:10:00+00:00", data_through="2026-12-20", clock_given=False,
             model="Invented numbers", version="none", export="none", manifest_sha256="",
             sources="None. Every name and number is made up.",
+            signed=None, receipt_sha256=None,
         ),
         "players": dict(days=days, players=players, last="2025–26"),
         "teams": teams(players, days),
@@ -478,7 +479,7 @@ def synthetic() -> dict[str, object]:
         **slate(),
         **in_play(today),
         "record": dict(
-            season=2026, games=42, played=42, sealed=0, first=days[0], last=days[-2],
+            season=2026, games=42, played=42, sealed=0, signed=0, first=days[0], last=days[-2],
             rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)
                   for k, (r, p) in arms.items()],
             sealed_rows=[],
@@ -492,7 +493,7 @@ def synthetic() -> dict[str, object]:
                           log_loss={k: p for k, (_, p) in arms.items()})
                      for n, d in enumerate(days[:-1])],
             log=[dict(game_id="0", date=days[-2], home="NYK", away="DEN", margin=3.5, chance=0.61,
-                      actual=7, sealed=False)],
+                      actual=7, sealed=False, signed=False)],
         ),
     }  # fmt: skip
     return pages
