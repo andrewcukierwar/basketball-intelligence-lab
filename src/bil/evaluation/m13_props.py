@@ -4,19 +4,11 @@
 ``--night`` is a finished nightly folder: it holds the live pipeline's walk-forward inputs for
 every past game. ``--inputs`` is #839's file, for the skills the simulator needs.
 
-For each game of 2021-22 to 2025-26 it makes the stat lines and simulator draws the site would
-have shown, picks random over and under questions, and scores four answers:
-
-* ``apart``: each leg's own line, multiplied as if the legs were unrelated;
-* ``drawn``: how often the simulator's draws have all legs;
-* ``matched``: the same after giving each player's draws the exact spread of the stat line, so the
-  draws only supply the order;
-* ``linked``: ``apart`` times what the draws say the link between the legs is worth, kept inside
-  what the legs' own chances allow. One leg alone always has the line's chance.
-
-The first two seasons choose one answer for questions made of legs and one for sums. ``GATES`` were
-set before any later season was scored. The first run had no unders, five legs, stacks or
-``linked``, and everything passed; no gate has changed since.
+For each game of 2021-22 to 2025-26 it makes the draws the nightly ``props`` step would have
+saved, asks ``bil.site.props`` random questions, and compares the answers with what happened. So
+the code and the draws are the published ones. The first two seasons decide what to correct or
+leave out. ``GATES`` were set before the first run, and every kind of question must pass them on
+the later three seasons to be offered.
 """
 
 from __future__ import annotations
@@ -41,193 +33,121 @@ from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import private_output, write
 from bil.live import heads
-from bil.live.steps import Config, enter
+from bil.live.steps import PROP_DRAWS, Config, enter
 from bil.models.m12_anchored_sim import Constants
-from bil.site.props import PLAYS
+from bil.site import props
 
 FloatArray = NDArray[np.float64]
 SEASONS, CHOOSE = (2021, 2022, 2023, 2024, 2025), (2021, 2022)
-DRAWS = 2000
-SUMS = {"pra": (0, 1, 2), "pr": (0, 1), "pa": (0, 2), "ra": (1, 2), "stocks": (4, 5)}
-#: DraftKings' published scoring, in the order of ``STATS``
-DFS = np.array([1.0, 1.25, 1.5, 0.5, 2.0, 2.0, -0.5, 0.0])
-TENS = [0, 1, 2, 4, 5]  # two of these at 10 or more add 1.5 points, and three add 3 more
-LEGS = ("one leg", "same player", "teammates", "opponents", "player and win", "player and total",
-        "three legs", "five legs")  # fmt: skip
-ADDED = ("sum", "fantasy points", "stack")
-KINDS = (*LEGS, *ADDED)
-ARMS = ("apart", "drawn", "matched", "linked")
-#: a kind is shown only if the later seasons stay inside these
+TOGETHER = ("same player", "teammates", "opponents", "player and total", "three", "four", "five")
+STACKS = ("stack of two", "stack of three")
+#: kinds in which something is counted together, so that must forecast better than multiplying
+LINKED = ("same player", "player and total", "three", "four", "five")
+KINDS = (*props.ASKED, props.TOTAL, *TOGETHER, *STACKS)
+#: a kind is offered only if the later seasons stay inside these
 GATES = {"average": 0.01, "bin": 0.03, "bins": 10, "smallest_bin": 1000}
-
-
-def matched(draws: NDArray[Any], active: NDArray[np.bool_], cdf: Sequence[FloatArray],
-            rng: np.random.Generator) -> NDArray[np.int64]:  # fmt: skip
-    """``draws`` (draws x players x stats) with each stat's spread replaced by the line's.
-
-    The order of a player's draws is kept, and ties are broken at random. Draws in which the
-    player sits out stay zero: a line only speaks about games the player appears in.
-    """
-    out = np.zeros(draws.shape, dtype=np.int64)
-    for p in range(draws.shape[1]):
-        at = np.flatnonzero(active[:, p])
-        if not at.size:
-            continue
-        u = (np.arange(at.size) + 0.5) / at.size
-        for s, table in enumerate(cdf):
-            order = np.lexsort((rng.random(at.size), draws[at, p, s]))
-            out[at[order], p, s] = np.searchsorted(table[p], u, side="left")
-    return out
-
-
-def fantasy(x: NDArray[Any]) -> FloatArray:
-    """DraftKings points of box scores (last axis ``STATS``)."""
-    tens = (x[..., TENS] >= 10).sum(-1)
-    return np.asarray(x @ DFS + 1.5 * (tens >= 2) + 3.0 * (tens >= 3))
-
-
-def linked(own: Sequence[float], single: Sequence[float], both: float) -> float:
-    """The lines' chances ``own``, joined as the draws join ``single`` into ``both``."""
-    p = float(np.prod(own) * both / max(float(np.prod(single)), 1e-9))
-    return float(np.clip(p, max(0.0, sum(own) - len(own) + 1), min(own)))
-
-
-def reach(cdf: FloatArray, share: float) -> tuple[int, float]:
-    """The count that is reached with a chance closest to ``share``, and that chance."""
-    chance = 1 - np.concatenate([[0.0], cdf[:-1]])  # of at least 0, 1, 2, ...
-    k = 1 + int(np.argmin(np.abs(chance[1:] - share)))
-    return k, float(chance[k])
-
 
 _HELD: dict[str, Any] = {}
 
 
 def _start(folder: Path) -> None:
     _HELD["t"] = anchored.load(folder / "table.npz")
-    _HELD["cdf"] = [np.load(folder / f"{s}.npy", mmap_mode="r") for s in ml.STATS]
     _HELD["k"] = Constants.load(json.loads((folder / "constants.json").read_text()))
-    _HELD["games"] = {}
-    for season in SEASONS:
-        for g in anchored.games_of(_HELD["t"], [season]):
-            _HELD["games"][g.game_id] = g
+    _HELD["games"] = {
+        g.game_id: g for season in SEASONS for g in anchored.games_of(_HELD["t"], [season])
+    }
 
 
-def one_game(i: int) -> list[tuple[Any, ...]]:
-    """Questions about one game: kind, the three answers, and what happened."""
+def truth(box: Sequence[int], stat: str) -> float:
+    """The stat in a real box score."""
+    if stat == props.FANTASY:
+        return props.fantasy([int(v) for v in box]) / 4
+    return float(sum(box[s] for s in props.SUMS.get(stat) or (props.STATS.index(stat),)))
+
+
+def one_game(i: int) -> list[tuple[float, ...]]:
+    """Random questions about one game: kind, answer, answer if unrelated, what happened."""
     g, t = _HELD["games"][i], _HELD["t"]
-    d = heads.simulate(g, _HELD["k"], DRAWS)
+    order = np.concatenate(g.rows)
+    d = props.Draws(
+        heads.packed(heads.simulate(g, _HELD["k"], PROP_DRAWS), i), order.tolist(), PROP_DRAWS
+    )
     rng = np.random.default_rng((800, i))
-    raw, new, tables = [], [], []
-    for side in (0, 1):
-        cdf = [np.asarray(c[g.rows[side]], dtype=np.float64) for c in _HELD["cdf"]]
-        raw.append(d.players[side])
-        new.append(matched(d.players[side], d.active[side], cdf, rng))
-        tables.append(cdf)
-    people = [
-        (side, p) for side in (0, 1) for p, r in enumerate(g.rows[side])
-        if t["played"][r] and t["minutes"][r] >= PLAYS
-    ]  # fmt: skip
-    real = {(s, p): t["actual"][g.rows[s][p]] for s, p in people}
-    place = int(np.flatnonzero(t["g_id"] == i)[0])
-    won, scored = t["g_result"][place]
-    chance = float(t["g_chance"][place])
-    margin = d.points[:, 0] - d.points[:, 1]
-    total = d.points.sum(1)
-    out: list[tuple[Any, ...]] = []
+    home = set(g.rows[0].tolist())
+    people = [int(r) for r in order if t["played"][r] and t["minutes"][r] >= props.PLAYS]
+    sides = [[r for r in people if (r in home) == s] for s in (True, False)]
+    scored = float(t["g_result"][int(np.flatnonzero(t["g_id"] == i)[0])][1])
+    total = sorted(d.total())
+    held: dict[tuple[int, str], list[float]] = {}
+    out: list[tuple[float, ...]] = []
 
-    def leg(who: tuple[int, int], stat: int) -> tuple[Any, ...]:
-        """Draws in which the player appears, the leg in both kinds of draws, its chance, truth."""
-        side, p = who
-        k, own = reach(tables[side][stat][p], rng.uniform(0.15, 0.85))
-        found = raw[side][:, p, stat] >= k, new[side][:, p, stat] >= k
-        truth = bool(real[who][stat] >= k)
-        if rng.random() < 0.5:  # fewer than k
-            found, own, truth = (~found[0], ~found[1]), 1 - own, not truth
-        return (d.active[side][:, p], *found, own, truth)
+    def number(ordered: Sequence[float]) -> float:
+        return max(0.5, ordered[int(rng.uniform(props.RARE, 1 - props.RARE) * len(ordered))])
 
-    def ask(kind: str, legs: Sequence[tuple[Any, ...]], apart: float | None = None) -> None:
-        seen = np.all([x[0] for x in legs], axis=0)
-        if seen.sum() < DRAWS / 4:
+    def leg(who: int | None, stat: str) -> dict[str, Any]:
+        over = bool(rng.random() < 0.5)
+        if who is None:
+            return {"stat": props.TOTAL, "over": over, "at": number(total)}
+        if (who, stat) not in held:
+            held[who, stat] = props.ordered(d, who, stat)
+        return {"player": who, "stat": stat, "over": over, "at": number(held[who, stat])}
+
+    def any_stat() -> str:
+        return str(rng.choice(props.ASKED))
+
+    def ask(kind: str, legs: list[dict[str, Any]]) -> None:
+        try:
+            made = props.together(d, legs)
+        except props.Unanswerable:
             return
-        drawn, new_ = (float(np.all([x[j] for x in legs], axis=0)[seen].mean()) for j in (1, 2))
-        own = [x[3] for x in legs]
-        if apart is None:
-            apart = float(np.prod(own))
-            join = linked(own, [float(x[1][seen].mean()) for x in legs], drawn)
-        else:
-            join = drawn  # a sum has no line of its own
-        out.append((KINDS.index(kind), apart, drawn, new_, join, all(x[4] for x in legs)))
+        happened = all(
+            ((scored if x["stat"] == props.TOTAL else truth(t["actual"][x["player"]], x["stat"]))
+             >= x["at"]) == x["over"] for x in legs
+        )  # fmt: skip
+        out.append(
+            (i, KINDS.index(kind), made["all"], made["unrelated"], happened, legs[0]["over"])
+        )
 
-    always = np.ones(DRAWS, dtype=bool)
-    # A win is the draws' best margins, as many as the forecast's chance says.
-    order = np.argsort(np.argsort(margin + 1e-3 * rng.random(DRAWS)))
-    home_wins = order >= round(DRAWS * (1 - chance))
+    def some(pool: Sequence[int], n: int) -> list[int]:
+        return [pool[j] for j in rng.choice(len(pool), n, replace=False)]
+
     for who in people:
-        side, p = who
-        there = d.active[side][:, p]
-        for stat in range(len(ml.STATS)):
-            ask("one leg", [leg(who, stat)])
-        for parts in SUMS.values():
-            x, y = raw[side][:, p, parts].sum(1), new[side][:, p, parts].sum(1)
-            k = max(1, int(np.quantile(y[there], rng.uniform(0.15, 0.85), method="nearest")))
-            apart = _unrelated([tables[side][s][p] for s in parts], k)
-            ask(
-                "sum",
-                [(there, x >= k, y >= k, apart, bool(real[who][list(parts)].sum() >= k))],
-                apart,
-            )
-        f, h = fantasy(raw[side][:, p]), fantasy(new[side][:, p])
-        edge = float(np.quantile(h[there], rng.uniform(0.15, 0.95)))
-        mix = fantasy(np.column_stack([rng.permutation(new[side][there, p, s]) for s in range(8)]))
-        apart = float((mix >= edge).mean())
-        ask("fantasy points",
-            [(there, f >= edge, h >= edge, apart, bool(fantasy(real[who]) >= edge))], apart)  # fmt: skip
-        a, b = rng.choice(4, 2, replace=False)
-        ask("same player", [leg(who, int(a)), leg(who, int(b))])
-        win = home_wins if side == 0 else ~home_wins
-        own = chance if side == 0 else 1 - chance
-        ask("player and win", [leg(who, int(rng.integers(4))),
-                               (always, win, win, own, bool(won) == (side == 0))])  # fmt: skip
-        edge = float(np.quantile(total, rng.uniform(0.2, 0.8)))
-        over = total > edge
-        ask("player and total",
-            [leg(who, int(rng.integers(4))), (always, over, over, float(over.mean()), bool(scored > edge))])  # fmt: skip
-    sides = [[w for w in people if w[0] == s] for s in (0, 1)]
-    for _ in range(6):
+        for stat in props.ASKED:
+            ask(stat, [leg(who, stat)])
+        for _ in range(2):
+            two = rng.choice(props.ASKED, 2, replace=False)
+            ask("same player", [leg(who, str(s)) for s in two])
+        ask("player and total", [leg(who, any_stat()), leg(None, "")])
+    for _ in range(4):
+        ask(props.TOTAL, [leg(None, "")])
+    for _ in range(12):
         for mine in sides:
             if len(mine) >= 2:
-                a, b = rng.choice(len(mine), 2, replace=False)
-                ask("teammates", [leg(mine[a], int(rng.integers(4))), leg(mine[b], int(rng.integers(4)))])  # noqa: E501  # fmt: skip
-        if sides[0] and sides[1]:
-            pair = [m[int(rng.integers(len(m)))] for m in sides]
-            ask("opponents", [leg(w, int(rng.integers(4))) for w in pair])
-        for kind, size in (("three legs", 3), ("five legs", 5)):
-            if len(people) >= size:
-                some = rng.choice(len(people), size, replace=False)
-                ask(kind, [leg(people[j], int(rng.integers(4))) for j in some])
-        for pool in (*sides, people):  # the best nights of two or three players together
-            if len(pool) < 3:
+                ask("teammates", [leg(w, any_stat()) for w in some(mine, 2)])
+        if all(sides):
+            ask("opponents", [leg(some(m, 1)[0], any_stat()) for m in sides])
+        if len(people) < 3:
+            continue
+        for kind, n in (("three", 3), ("four", 4), ("five", 5)):
+            # Anything the page allows: a player may come back, and the total may join in.
+            ask(kind, [leg(None, "") if rng.random() < 0.1 else leg(some(people, 1)[0], any_stat())
+                       for _ in range(n)])  # fmt: skip
+        for kind, n in zip(STACKS, (2, 3), strict=True):
+            # Half of them teammates, as people stack; at the numbers the page shows.
+            pool = sides[int(rng.integers(2))] if rng.random() < 0.5 else people
+            if len(pool) < n:
                 continue
-            who_ = [pool[j] for j in rng.choice(len(pool), int(rng.integers(2, 4)), replace=False)]
-            seen = np.all([d.active[s][:, p] for s, p in who_], axis=0)
-            if seen.sum() < DRAWS / 4:
+            who_ = some(pool, n)
+            try:
+                made = props.stack(d, who_)
+            except props.Unanswerable:
                 continue
-            f, h = (np.sum([fantasy(v[s][:, p]) for s, p in who_], axis=0) for v in (raw, new))
-            edge = float(np.quantile(h[seen], rng.uniform(0.5, 0.97)))
-            parts_ = [rng.permutation(fantasy(new[s][:, p])[d.active[s][:, p]]) for s, p in who_]
-            size = min(len(v) for v in parts_)
-            apart = float((np.sum([v[:size] for v in parts_], axis=0) >= edge).mean())
-            got = sum(float(fantasy(real[w])) for w in who_) >= edge
-            ask("stack", [(seen, f >= edge, h >= edge, apart, got)], apart)
-    return [(i, *r) for r in out]
-
-
-def _unrelated(tables: Sequence[FloatArray], k: int) -> float:
-    """The chance that unrelated counts add up to at least ``k``."""
-    whole = np.ones(1)
-    for c in tables:
-        whole = np.convolve(whole, np.diff(np.concatenate([[0.0], c])))
-    return float(whole[k:].sum())
+            level = int(rng.choice(props.LEVELS))
+            edge = made[f"p{level:02d}"]
+            got = sum(truth(t["actual"][w], props.FANTASY) for w in who_) >= edge
+            chance = props.above(d, who_, edge)
+            out.append((i, KINDS.index(kind), chance, chance, got, True))
+    return out
 
 
 def prepare(c: Config, night: Path, inputs: Path, folder: Path) -> None:
@@ -253,8 +173,6 @@ def prepare(c: Config, night: Path, inputs: Path, folder: Path) -> None:
         {**rows, "minutes": minutes["played"]}, json.loads(c.line_picks.read_text())["stats"], at
     )
     folder.mkdir(parents=True)
-    for s, f in zip(ml.STATS, found, strict=True):
-        np.save(folder / f"{s}.npy", f["cdf"].astype(np.float32))
     where = {g.game_id: i for i, g in enumerate(env.games)}
     ids = [int(i) for i in np.unique(rows["game_id"][at]) if np.isfinite(env.total[where[int(i)]])]
     places = [where[i] for i in ids]
@@ -265,7 +183,6 @@ def prepare(c: Config, night: Path, inputs: Path, folder: Path) -> None:
         "skills": old["skills"], "g_id": np.array(ids),
         "g_anchor": np.array([((env.total[i] + env.margin[i]) / 2,
                                (env.total[i] - env.margin[i]) / 2, env.pace[i]) for i in places]),
-        "g_chance": np.array([saved[str(i)][1] for i in ids]),
         "g_result": old["g_actual"][np.searchsorted(old["g_id"], ids)][:, :2] @ [[1, 1], [-1, 1]],
     }  # fmt: skip
     t["g_result"][:, 0] = t["g_result"][:, 0] > 0
@@ -277,8 +194,9 @@ def prepare(c: Config, night: Path, inputs: Path, folder: Path) -> None:
     write(folder / "constants.json", constants)
 
 
-def bins(p: FloatArray, y: NDArray[np.bool_], n: int = GATES["bins"]) -> list[dict[str, float]]:  # type: ignore[assignment]  # noqa: E501
+def bins(p: FloatArray, y: NDArray[np.bool_]) -> list[dict[str, float]]:
     """Forecast and actual rates in tenths of the scale."""
+    n = int(GATES["bins"])
     at = np.minimum((p * n).astype(int), n - 1)
     return [
         {"from": j / n, "questions": int((at == j).sum()), "forecast": float(p[at == j].mean()),
@@ -295,39 +213,50 @@ def card(p: FloatArray, y: NDArray[np.bool_]) -> dict[str, Any]:
     ]  # noqa: E501
     return {
         "questions": len(y), "log_loss": float(-np.log(np.where(y, q, 1 - q)).mean()),
-        "brier": float(((p - y) ** 2).mean()), "forecast": float(p.mean()),
-        "actual": float(y.mean()), "largest_bin_gap": max(large, default=0.0), "bins": table,
+        "forecast": float(p.mean()), "actual": float(y.mean()),
+        "largest_bin_gap": max(large, default=0.0), "bins": table,
+        "largest_small_bin_gap": max(
+            (abs(b["forecast"] - b["actual"]) for b in table
+             if 100 <= b["questions"] < GATES["smallest_bin"]), default=0.0),
     }  # fmt: skip
 
 
+def inside(c: Mapping[str, Any], alone: float | None) -> bool:
+    """``alone`` is the log loss of multiplying the legs, where the page counts some together."""
+    return bool(
+        abs(c["forecast"] - c["actual"]) <= GATES["average"]
+        and c["largest_bin_gap"] <= GATES["bin"]
+        and (alone is None or c["log_loss"] < alone)
+    )
+
+
 def score(rows: NDArray[np.float64], seasons: Mapping[int, int]) -> dict[str, Any]:
-    when = np.array([seasons[int(i)] for i in rows[:, 0]])
-    early = np.isin(when, CHOOSE)
-    cards: dict[str, Any] = {}
+    early = np.isin([seasons[int(i)] for i in rows[:, 0]], CHOOSE)
+    out: dict[str, Any] = {}
     for j, kind in enumerate(KINDS):
-        at = rows[:, 1] == j
-        cards[kind] = {
-            period: {arm: card(rows[at & m, 2 + a], rows[at & m, 2 + len(ARMS)] > 0)
-                     for a, arm in enumerate(ARMS)}
-            for period, m in (("choose", early), ("later", ~early))
-        }  # fmt: skip
+        found: dict[str, Any] = {}
+        for period, m in (("choose", early), ("later", ~early)):
+            r = rows[m & (rows[:, 1] == j)]
+            c = card(r[:, 2], r[:, 4] > 0)
+            alone = card(r[:, 3], r[:, 4] > 0)["log_loss"] if kind in LINKED else None  # noqa: E501
+            found[period] = c | {"unrelated_log_loss": alone, "passes": inside(c, alone)}
+        out[kind] = found
+    return out
 
-    def chosen(kinds: Sequence[str], arms: Sequence[str]) -> str:
-        """The answer with the lowest log loss, every kind counting the same."""
-        return min(arms, key=lambda a: sum(cards[k]["choose"][a]["log_loss"] for k in kinds))
 
-    arm = dict.fromkeys(LEGS, chosen(LEGS[1:], ARMS[1:]))
-    arm |= dict.fromkeys(ADDED, chosen(ADDED, ARMS[1:3]))
-    arm["one leg"] = "apart"  # the published line
-    for kind, c in cards.items():
-        later = c["later"][arm[kind]]
-        c["arm"] = arm[kind]
-        c["passes"] = bool(
-            abs(later["forecast"] - later["actual"]) <= GATES["average"]
-            and later["largest_bin_gap"] <= GATES["bin"]
-            and (kind == "one leg" or later["log_loss"] < c["later"]["apart"]["log_loss"])
-        )
-    return cards
+def correction(rows: NDArray[np.float64], seasons: Mapping[int, int], stat: str) -> list[float]:
+    """The two numbers of ``heads.MEND`` for ``stat``, fitted on the first two seasons."""
+    early = np.isin([seasons[int(i)] for i in rows[:, 0]], CHOOSE)
+    r = rows[early & (rows[:, 1] == KINDS.index(stat))]
+    # Questions run both ways, but the correction is about reaching a number: see ``over``.
+    p = np.clip(np.where(r[:, 5] > 0, r[:, 2], 1 - r[:, 2]), 1e-3, 1 - 1e-3)
+    y = np.where(r[:, 5] > 0, r[:, 4], 1 - r[:, 4])
+    x = np.column_stack([np.ones(len(p)), np.log(p / (1 - p))])
+    beta = np.array([0.0, 1.0])
+    for _ in range(30):
+        q = 1 / (1 + np.exp(-x @ beta))
+        beta += np.linalg.solve((x.T * (q * (1 - q))) @ x, x.T @ (y - q))
+    return [round(float(b), 4) for b in beta]
 
 
 def main() -> None:
@@ -351,13 +280,15 @@ def main() -> None:
     np.save(a.output / "questions.npy", rows)
     found = score(rows, seasons)
     write(a.output / "results.json", {
-        "made": date.today().isoformat(), "draws": DRAWS, "gates": GATES, "kinds": found,
+        "made": date.today().isoformat(), "draws": PROP_DRAWS, "gates": GATES, "kinds": found,
+        "mend": {k: list(v) for k, v in heads.MEND.items()},
+        "correction_from_here": {s: correction(rows, seasons, s) for s in props.STATS},
     })  # fmt: skip
     for kind, r in found.items():
-        print(kind, r["arm"], "PASS" if r["passes"] else "FAIL")
-        for period in ("choose", "later"):
-            print("  ", period, {arm: tuple(round(c[k], 4) for k in ("log_loss", "forecast", "actual", "largest_bin_gap"))  # noqa: E501
-                                 for arm, c in r[period].items()})  # fmt: skip
+        for period, c in r.items():
+            print(f"{kind:17} {period:7} {'pass' if c['passes'] else 'FAIL'} {c['questions']:7} "
+                  + " ".join(f"{c[k]:.4f}" for k in ("forecast", "actual", "largest_bin_gap", "log_loss"))  # noqa: E501
+                  + (f" {c['unrelated_log_loss']:.4f}" if c["unrelated_log_loss"] else ""))  # fmt: skip
 
 
 if __name__ == "__main__":

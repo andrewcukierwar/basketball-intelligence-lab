@@ -451,7 +451,7 @@ def props(c: Config, a: argparse.Namespace) -> dict[str, Any]:
             raise ValueError("the simulator has other players than the stat lines")
         found[f"{g.game_id:010d}"] = {
             "players": [int(p) for p in np.concatenate(order)], "draws": PROP_DRAWS,
-            "data": heads.packed(d),
+            "data": heads.packed(d, g.game_id),
         }  # fmt: skip
     live.save(a.folder / "props.pkl", found)
     return {"games": len(found), "draws": PROP_DRAWS}

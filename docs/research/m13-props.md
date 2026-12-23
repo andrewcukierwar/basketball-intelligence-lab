@@ -5,52 +5,73 @@ sportsbook.
 
 ## Question
 
-#800 allows a probability on the site only if it is calibrated: of all things given a 30% chance, about 30% must happen. #792 tested single stats, and #795's
-simulator had two known weak spots (it links the two teams' scores too strongly, and its combined ranges were a little narrow). Are the chances the site would
-show good enough, for each kind of question?
+#800 allows a probability on the site only if it is calibrated: of all things given a 30% chance, about 30% must happen. Are the chances the site gives good
+enough, for each kind of question it accepts?
 
 ## Test
 
-`bil.evaluation.m13_props` rebuilds the live pipeline's inputs for every game of 2021-22 to 2025-26 (walk-forward) and simulates each 2,000 times. It then draws
-random questions about players with 12 or more projected minutes who played: at least or fewer than a number whose chance is between 15% and 85%.
+`bil.evaluation.m13_props` uses the published code. For every game of 2021-22 to 2025-26 it rebuilds the live pipeline's inputs (walk-forward), makes the 5,000
+draws that the nightly `props` step would save, and asks `bil.site.props` random questions: at least or fewer than a number with a 3% to 97% chance, for players with 12 or
+more projected minutes who played. Questions with several legs may name the same player twice or include the game's total, as on the page.
 
-Four answers compete: multiply the stat lines (`apart`), count the simulator's draws (`drawn`), and two mixtures that keep each line's exact spread (`matched`,
-`linked`). The first two seasons choose. Limits set before the first run, on the last three seasons:
+2021-22 and 2022-23 decide what to correct or leave out. Limits, set before the first run, on the last three seasons and for each kind:
 
 - forecast and actual rates within 1 point overall;
 - within 3 points in every tenth of the scale with 1,000 or more questions;
-- a better log loss than treating the legs as unrelated.
+- where the page counts legs together, a better log loss than multiplying them.
 
-## Results, 2023-24 to 2025-26
+## Results
 
-**Counting draws won for every kind.** Log loss, lower is better:
+2.2 million questions, 1.3 million of them in the later seasons. Forecast, rates and log losses are for 2023-24 to 2025-26. "Gap" is the largest in a tenth of the scale, in points.
 
-| Question | Asked | Forecast | Happened | Largest gap, points | Log loss, unrelated | Log loss, draws | Shown |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| One stat of one player | 501,336 | 49.9% | 50.0% | 0.3 | 0.5915 | 0.5910 | yes |
-| Two stats of one player | 62,667 | 24.9% | 24.9% | 0.9 | 0.4897 | 0.4818 | yes |
-| Two teammates | 44,160 | 24.9% | 25.1% | 1.5 | 0.4928 | 0.4925 | yes |
-| Two opponents | 22,080 | 24.9% | 24.4% | 1.7 | 0.4887 | 0.4876 | yes |
-| Player's stat and that team wins | 62,667 | 25.0% | 25.1% | 3.3 | 0.4886 | 0.4868 | **no** |
-| Player's stat and both teams' points | 62,667 | 24.3% | 23.6% | 1.9 | 0.4933 | 0.4917 | yes |
-| Three players | 22,080 | 12.6% | 12.8% | 1.1 | 0.3354 | 0.3348 | yes |
-| Five players | 22,080 | 3.1% | 3.2% | 0.9 | 0.1232 | 0.1229 | yes |
-| Sum of a player's stats | 313,335 | 55.1% | 54.6% | 1.7 | 0.6067 | 0.6042 | yes |
-| Fantasy points | 62,667 | 46.4% | 46.1% | 2.4 | 0.5837 | 0.5766 | yes |
-| Fantasy points of two or three players | 66,240 | 27.5% | 28.1% | 1.0 | 0.5401 | 0.5364 | yes |
+| Question | Asked | Forecast | Happened | Gap, first two seasons | Gap, later | Log loss | If multiplied |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Assists | 62,093 | 50.0% | 50.0% | 1.0 | 0.7 | 0.5478 | – |
+| Blocks (corrected) | 62,568 | 49.8% | 50.2% | 2.0 | 2.6 | 0.5650 | – |
+| Fantasy points | 62,567 | 50.0% | 49.8% | 1.8 | 1.6 | 0.5394 | – |
+| Threes | 59,640 | 50.0% | 50.2% | 1.6 | 1.5 | 0.5512 | – |
+| Five legs, any mix | 37,443 | 3.1% | 3.1% | 0.3 | 0.7 | 0.1152 | 0.1157 |
+| Four legs, any mix | 39,560 | 6.2% | 6.3% | 0.4 | 2.7 | 0.1978 | 0.1987 |
+| Two opponents | 43,358 | 25.1% | 24.7% | 0.9 | 1.9 | 0.4648 | – |
+| Points + assists | 62,195 | 50.0% | 50.0% | 1.6 | 1.6 | 0.5345 | – |
+| Fouls (corrected) | 62,583 | 50.0% | 50.1% | 1.6 | 0.7 | 0.5292 | – |
+| A player's stat and both teams' points | 61,977 | 25.0% | 25.0% | 1.4 | 1.5 | 0.4573 | 0.4577 |
+| Points + rebounds | 62,125 | 50.0% | 49.8% | 1.8 | 1.1 | 0.5355 | – |
+| Points + rebounds + assists | 62,105 | 50.0% | 49.8% | 2.7 | 1.8 | 0.5419 | – |
+| Points | 62,160 | 50.0% | 50.3% | 1.4 | 1.3 | 0.5286 | – |
+| Rebounds | 61,578 | 50.0% | 49.6% | 1.3 | 1.0 | 0.5243 | – |
+| Two stats of one player | 123,196 | 25.1% | 25.0% | 1.0 | 1.2 | 0.4558 | 0.4665 |
+| Fantasy points of three players | 44,160 | 50.0% | 49.4% | 1.1 | 1.8 | 0.4203 | – |
+| Fantasy points of two players | 44,160 | 50.3% | 49.6% | 1.4 | 1.6 | 0.4236 | – |
+| Steals | 62,667 | 50.1% | 49.8% | 1.7 | 1.3 | 0.6302 | – |
+| Steals + blocks | 62,661 | 50.0% | 49.9% | 0.9 | 1.2 | 0.5872 | – |
+| Two teammates | 86,759 | 24.9% | 24.8% | 3.2 | 1.6 | 0.4621 | – |
+| Three legs, any mix | 41,291 | 12.5% | 12.5% | 2.7 | 1.4 | 0.3134 | 0.3139 |
+| Both teams' points | 14,682 | 50.2% | 50.6% | 2.3 | 1.5 | 0.5232 | – |
+| Turnovers | 62,611 | 50.0% | 50.3% | 1.0 | 1.5 | 0.5802 | – |
 
-- **Links matter most inside one player.** Points and rebounds of one player rise together with minutes. Between different players the gain is small.
-- **A player's stat with that team winning failed** (a gap of 3.3 points against a limit of 3), so the site does not offer it.
-- Single stats counted in draws are as good as the lines themselves, so the page uses draws for everything and its numbers always agree with each other.
+**Every kind passes on the later seasons**, so all are offered. Two teammates missed the limit in the first two seasons (3.2 points in one tenth), and passed later.
 
-## What changed between runs
+## What the first two seasons changed
 
-The first run had no "fewer than" questions, five-player questions, stacks or `linked`. Every kind passed, including the win question (2.7 points). The second
-run added them. No limit changed. The live step uses 5,000 draws a game instead of 2,000, which only lowers counting noise (under 1 point).
+- **Blocks and fouls are corrected.** Uncorrected they missed the limit there (3.4 and 3.6 points). Two numbers per stat, fitted on those seasons, shift the chance of
+  reaching each number. The later gaps fell from 3.2 to 2.6 points for blocks and from 2.5 to 0.7 for fouls.
+- **Rebounds + assists is not offered.** Its chances were 1.06 points too high on average.
+- **Different players are multiplied, not linked.** Counting two opponents or a stack together forecast slightly worse than multiplying, and two teammates only 0.0001
+  better. The simulator does link players, but nothing here shows that the link is right. Within one player, and between a player and the game's
+  total, counting together is better, so that stays. Given the total, players are unrelated.
+
+## Earlier runs
+
+This is the fifth run. The first three tested stand-ins for the shipped code. An independent review found that they pooled all stats, which hid blocks (10.9% happened against
+a forecast of 7.8%) and rebounds + assists, and that the page accepted questions they never asked. They also led to refusing a player's stat together
+with that team's win (3.3 points off). Their claim that linking different players helps did not survive the fuller test. The fourth run asked the shipped code and led to the changes above.
+The size limits never changed. The third limit now applies only where something is counted together, because multiplying cannot beat itself.
 
 ## Limits
 
+- The later seasons had been seen in the earlier runs. They are a check, not fresh evidence; only live games can give that.
 - Chances assume that every named player appears.
-- Stacks of high-scoring nights were tested up to about the best 3 in 100. Rarer nights are untested.
-- The simulator still links the two teams' scores too strongly (#795). Questions about two opponents passed all the same.
+- Tenths with fewer than 1,000 questions can be further off. The largest such gap was 8.7 points.
+- With 230 or so tenths in the table, a few gaps near 3 points are expected by luck alone, and a small real error could hide there.
 - Players under 12 projected minutes were not tested and are not offered.

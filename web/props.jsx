@@ -13,7 +13,6 @@ const STATS = {
   pra: "points + rebounds + assists",
   pr: "points + rebounds",
   pa: "points + assists",
-  ra: "rebounds + assists",
   stocks: "steals + blocks",
   fantasy: "fantasy points",
 };
@@ -125,8 +124,9 @@ function Answer({ game, legs }) {
       </p>
       {legs.length > 1 && (
         <p>
-          One by one: {data.each.map(fine).join(", ")}. If they had nothing to
-          do with each other, it would be {fine(data.unrelated)}.
+          One by one: {data.each.map(fine).join(", ")}.
+          {Math.abs(data.unrelated - data.all) >= 0.0005 &&
+            ` If they had nothing to do with each other, it would be ${fine(data.unrelated)}.`}
         </p>
       )}
     </div>
@@ -182,16 +182,14 @@ function Stack({ game, players, sides }) {
             ].map((c) =>
               c.text ? c : { ...c, show: (r) => r[c.key].toFixed(1) },
             )}
-            rows={[
-              { id: "Together", ...data },
-              { id: "If unrelated", ...data.unrelated },
-            ]}
+            rows={[{ id: "Together", ...data }]}
           />
         )
       )}
       <p className="note">
-        DraftKings scoring, if all of them play. One night in ten is below the
-        first column, one in ten above “good” and one in twenty above “great”.
+        DraftKings scoring, if all of them play, with each player’s night on its
+        own. One night in ten is below the first column, one in ten above “good”
+        and one in twenty above “great”.
       </p>
     </>
   );
@@ -237,10 +235,13 @@ function Game({ held }) {
       {legs.length > 0 && <Answer game={held.id} legs={legs} />}
       <p className="note">
         Counted in {held.draws.toLocaleString("en-US")} simulated games, among
-        those in which every player named plays. In past seasons such chances
-        were right on average: within a point overall, and within three points
-        in every group of similar chances. A player’s stat together with that
-        team winning missed this test, so it is not offered.
+        those in which the player plays. One player’s stats are counted
+        together, and so are a player and the game’s total points. Different
+        players are treated as unrelated: linking them did no better in past
+        seasons. We asked 2.2 million such questions about past games,
+        each with a 3–97% chance. In every group of 1,000 or more similar
+        chances from the last three seasons, the forecast was within three
+        points of what happened. Chances outside that range are not given.
       </p>
       <h2>Everyone’s range</h2>
       <div className="bar">
@@ -314,8 +315,7 @@ export function Props({ data }) {
       <h1>How likely is that line?</h1>
       <p className="lede">
         Pick stats for players in one game. BILL counts how often they happen,
-        alone and together. A big night for one player can help or hurt a
-        teammate’s, and this includes it. No betting data is used.
+        alone and together. No betting data is used.
       </p>
       {data.games.length ? (
         <>

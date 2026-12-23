@@ -1,12 +1,13 @@
 import json
 from pathlib import Path
 
+import api
 import loader
 import pytest
-from api import app
 from fastapi.testclient import TestClient
+from invented import drawn
 
-client = TestClient(app)
+client = TestClient(api.app)
 
 
 def test_synthetic_pages_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,12 +82,43 @@ def test_props(monkeypatch: pytest.MonkeyPatch) -> None:
     listed = client.get(url).json()
     assert "order" not in listed and len(listed["players"]) == 18
     made = client.get(url + "/chance?leg=100:pts:over:25&leg=101:pts:over:20").json()
-    assert made["all"] > made["unrelated"] + 0.02  # these two score together
+    assert abs(made["all"] - made["each"][0] * made["each"][1]) < 1e-9  # two players
     assert made["draws"] == 1200  # the second plays four games in five
+    linked = client.get(url + "/chance?leg=100:pts:over:25&leg=100:pra:over:38").json()
+    assert linked["all"] > linked["unrelated"] + 0.1
     assert client.get(url + "/chance?leg=total:under:225").json()["all"] > 0.3
     assert client.get(url + "/stack?player=100&player=101").json()["p90"] > 50
     for bad in ("chance", "chance?leg=100:pts:over", "chance?leg=999:pts:over:5",
                 "chance?leg=100:win:over:5", "chance?leg=100:pts:over:nan", "chance?leg=x:pts:over:5",
+                "chance?leg=100:ra:over:10", "chance?leg=100:total:over:9", "chance?leg=total:total:over:220",
+                "chance?leg=total:pts:over:220", "chance?leg=100:pts:over:2e1", "chance?leg=:pts:over:20",
+                "chance?leg=100:pts:over:90",
                 "stack?player=100", "stack?player=100&player=100"):  # fmt: skip
         assert client.get(f"{url}/{bad}").status_code == 422, bad
     assert client.get("/api/props/..%2f").status_code == 404
+
+
+def test_props_reads_the_list_and_the_draws_of_one_edition(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A build that lands between the two reads must not mix two nights."""
+    monkeypatch.setenv("BILL_LIVE", str(tmp_path))
+    listed, data = drawn("NOR", "SOU")
+    latest = tmp_path / "site/latest.json"
+    for name in ("20261221T000000Z", "20261222T000000Z"):
+        folder = tmp_path / "site" / name
+        (folder / "props").mkdir(parents=True)
+        (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA}))
+        (folder / "props/0022600500.json").write_text(json.dumps(listed))
+    (tmp_path / "site/20261221T000000Z/props/0022600500.bin").write_bytes(data)
+    (tmp_path / "site/20261222T000000Z/props/0022600500.bin").write_bytes(b"other")
+    latest.write_text('{"folder": "20261221T000000Z"}')
+    real = loader.page
+
+    def then_a_new_build(name: str, edition: str | None = None) -> object:
+        found = real(name, edition)
+        latest.write_text('{"folder": "20261222T000000Z"}')
+        return found
+
+    monkeypatch.setattr(api, "page", then_a_new_build)
+    assert client.get("/api/props/0022600500/chance?leg=100:pts:over:25").status_code == 200
