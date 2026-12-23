@@ -320,19 +320,21 @@ def _forecasts(e: Edition, done: list[record.Final], start: int) -> tuple[dict[s
 
 
 def _joint(e: Edition, mine: list[record.Final], sealed: Mapping[str, Made]) -> record.Made | None:
-    """BIL-Joint on the same games: its own saved forecast where the site's model has a saved one."""
+    """BIL-Joint on the same games: its own saved forecast where the site's model has a saved one,
+    never a rebuilt one there."""
     if e.manifest["model"] != "joint_context":
         return None
     saved = json.loads(e.file("joint", "joint.json").read_text()).get("joint", {})
     out = {}
     for g in mine:
-        row, rebuilt = sealed.get(g.game, {}), saved.get(str(int(g.game)))
-        if row.get("shadow_joint_margin") is not None:
-            out[g.game] = row["shadow_joint_margin"], row["shadow_joint_home_win_probability"]
-        elif rebuilt:
-            out[g.game] = rebuilt[0], rebuilt[1]
+        if g.game in sealed:
+            names = ("shadow_joint_margin", "shadow_joint_home_win_probability")
+            margin, chance = (sealed[g.game].get(k) for k in names)
         else:
+            margin, chance = saved.get(str(int(g.game)), (None, None))[:2]
+        if margin is None or chance is None:
             return None  # a row on other games would not compare
+        out[g.game] = margin, chance
     return out
 
 
@@ -369,8 +371,10 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
     if board and board.get("edition") != now:
         board = {**board, "margins": None, "margins_why": "it was not made for this update"}
     held = (market or {}).get("bench")
-    if board and board.get("margins") and held and held["games_sha256"] == board["games_sha256"]:
-        board = {**board, "margins": held["windows"]}
+    if board and board.get("margins") and held and held["hib_sha256"] == board["hib_sha256"]:
+        # a window that may not show the close keeps its other rows, on all their games
+        priced = {k: w for k, w in held["windows"].items() if w["rows"]}
+        board = {**board, "margins": {**board["margins"], **priced}}
     if market:
         market = {k: v for k, v in market.items() if k != "bench"}
     return market, board

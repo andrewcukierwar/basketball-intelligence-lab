@@ -261,7 +261,7 @@ before each game (#864). The page always says how many of each it shows, and sco
 
 A picker shows the scores and the game list for the last 7 days, the last 30 days or the season. The days count back from the last scored game.
 All rows of a window cover the same games: JALEN, BIL-Joint, Simple Elo, Home edge and the closing line. Games without a line are left out for everyone, and the page says how many.
-The closing line needs 20 games in a window. If the market file is from another edition, the page shows the other rows without it. BIL-Joint uses its own saved forecast wherever JALEN has one.
+The closing line needs 20 games in a window, and is left out where the window differs from another published one in fewer than 10 games, because subtracting the two would tell about those few. If the market file is from another edition, the page shows the other rows without it. BIL-Joint uses its own saved forecast wherever JALEN has one; if that is missing, BIL-Joint has no row.
 
 ### Against the betting market (#895)
 

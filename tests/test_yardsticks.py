@@ -194,6 +194,11 @@ def test_jalen_is_fitted_like_hibs_own_rows_or_not_shown(bench: dict[str, bytes]
         store(tmp_path, {impact_bench.PER_GAME: bench[impact_bench.PER_GAME].replace(old, new)})
         with pytest.raises(impact_bench.BenchError, match="lack a forecast"):
             impact_bench.expected(tmp_path, ratings)
+    for bad in (b"nan", b"inf"):  # nothing compares with these, so no check may pass
+        rapm = bench[impact_bench.RAPM].replace(b"1.5", bad, 1)
+        store(tmp_path, {**bench, impact_bench.RAPM: rapm})
+        with pytest.raises(impact_bench.BenchError, match="not a number"):
+            impact_bench.expected(tmp_path, ratings)
     store(tmp_path, {**bench, impact_bench.RAPM: bench[impact_bench.RAPM].replace(b"1.5", b"9.5")})
     with pytest.raises(impact_bench.BenchError, match="own game forecasts"):
         impact_bench.expected(tmp_path, ratings)
@@ -210,7 +215,10 @@ def test_every_margin_row_covers_the_same_games_of_a_window() -> None:
     assert (week["games"], week["left_out"], week["first"], week["last"]) == (6, 1, "2026-12-04", "2026-12-09")  # noqa: E501  # fmt: skip
     assert week["rows"] == [{"id": "a", "rmse": 3.0}, {"id": "b", "rmse": 0.0}]
     assert (made["month"]["games"], made["season"]["games"]) == (29, 39)
-    assert impact_bench.margin_windows(games, {"a": all_}, 20)["week"]["rows"] == []
+    assert (
+        impact_bench.margin_windows(games, {"a": all_}, lambda g: len(g) >= 20)["week"]["rows"]
+        == []
+    )
 
 
 def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
@@ -220,20 +228,24 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     s = build.Season(2026, date(2026, 10, 20), {})
     (tmp_path / "benchmarks").mkdir()
 
+    few, many = {"games": 19, "rows": []}, {"games": 40, "rows": ["with the close"]}
+    own = {k: {"games": 40, "rows": ["own"]} for k in ("week", "season")}
+
     def pages(edition: str, held: str) -> Any:
         for name, page in (
             ("market", {"season": 2026, "edition": edition, "windows": 1,
-                        "bench": {"games_sha256": held, "windows": "with the close"}}),
-            ("impact", {"season": "2026-27", "edition": now, "games_sha256": "x", "margins": "own"}),
+                        "bench": {"hib_sha256": held, "windows": {"week": few, "season": many}}}),
+            ("impact", {"season": "2026-27", "edition": now, "hib_sha256": "x", "margins": own}),
         ):  # fmt: skip
             (tmp_path / f"benchmarks/{name}.json").write_text(json.dumps(page))
         return build.yardsticks(e, s)
 
     market, board = pages(now, "x")
-    assert board["margins"] == "with the close" and market["windows"] == 1 and "bench" not in market
-    assert pages(now, "y")[1]["margins"] == "own"  # other HIB files
+    assert board["margins"] == {"week": own["week"], "season": many}  # 19 lines hide no rating
+    assert market["windows"] == 1 and "bench" not in market
+    assert pages(now, "y")[1]["margins"] == own  # other HIB files
     market, board = pages("old", "x")
-    assert board["margins"] == "own" and market["windows"] is None
+    assert board["margins"] == own and market["windows"] is None
 
 
 # --- closing lines ----------------------------------------------------------------------------
@@ -278,15 +290,40 @@ def test_windows_score_everyone_on_the_games_with_a_line() -> None:
     done = finals(160)  # four a day
     flat = {g.game: (0.0, 0.5) for g in done}
     close = {k: v for k, v in flat.items() if k not in ("159", "0")}
-    made = track_market.by_window(done, {"jalen": flat}, close)
+    made = track_market.by_window(done, {"jalen": flat}, close, track_market.Published())
     assert [(w["games"], w["without_line"]) for w in made.values()] == [(27, 1), (119, 1), (158, 2)]
     for w in made.values():
         ours, theirs = w["rows"]
         assert ours == {**theirs, "key": "jalen"}
-    few = track_market.by_window(
-        done, {"jalen": flat}, {str(i): (0.0, 0.5) for i in range(141, 160)}
-    )
+    assert made["week"]["unpriced"] == ["159"] and made["season"]["unpriced"] == ["0", "159"]
+    assert "mae" not in made["week"]["rows"][0]
+    lines = {str(i): (0.0, 0.5) for i in range(141, 160)}
+    few = track_market.by_window(done, {"jalen": flat}, lines, track_market.Published())
     assert few["week"]["games"] == 19 and few["week"]["rows"] == []
+
+
+def test_two_totals_never_differ_by_a_few_games() -> None:
+    done = finals(33)  # the week holds 25 games
+    flat = {g.game: (0.0, 0.5) for g in done}
+    allowed = track_market.Published()
+    made = track_market.by_window(done, {"jalen": flat}, flat, allowed)
+    assert [len(w["rows"]) for w in made.values()] == [0, 2, 2]  # month and season are the same
+    assert not allowed(set(flat) - {"0"}) and allowed(set(flat)) and allowed(set(list(flat)[:23]))
+
+
+def test_a_changed_hib_file_ends_the_join(bench: dict[str, bytes], tmp_path: Path) -> None:
+    def fetch(files: dict[str, bytes]) -> str:
+        impact_bench.fetch(folder, NOW, lambda url: files[url.removeprefix(impact_bench.SITE)])
+        return impact_bench.bundle(folder)
+
+    folder = tmp_path / "hib"
+    first = fetch(bench)
+    for name in (impact_bench.BOARDS["daily"], impact_bench.MINUTES):  # the per-game file stays
+        changed = {name: bench[name] + b"\n"}
+        assert fetch({**bench, **changed}) != first == fetch(bench)
+        store(folder, changed)
+        with pytest.raises(impact_bench.BenchError, match="changed"):
+            impact_bench.bundle(folder)
 
 
 def test_old_lines_serve_when_new_ones_fail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip

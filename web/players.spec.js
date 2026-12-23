@@ -484,6 +484,25 @@ for (const width of [390, 1280])
     await expect(page.getByText("JALEN’s row is missing today")).toBeVisible();
   });
 
+test("a game without a line leaves the scores and the list", async ({
+  page,
+}) => {
+  await page.route("**/api/record*", async (route) => {
+    const data = await (await route.fetch()).json();
+    data.log[1].sealed = true;
+    data.market.windows.season.unpriced = [data.log[1].game_id];
+    data.market.windows.week.rows = [];
+    await route.fulfill({ json: data });
+  });
+  await page.goto("/track-record");
+  const log = page.locator("tbody").last();
+  await expect(log.locator("tr")).toHaveCount(2);
+  await expect(log).not.toContainText("Nov 25");
+  await page.locator("select").first().selectOption("week");
+  await expect(page.getByText("line is left out here")).toBeVisible();
+  await expect(page.locator("tbody").first().locator("tr")).toHaveCount(4);
+});
+
 test("missing yardsticks leave the rest of the page alone", async ({
   page,
 }) => {

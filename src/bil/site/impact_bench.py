@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
@@ -201,6 +202,8 @@ def last_rapm(s: Season, folder: Path) -> Floats:
     text = (folder / RAPM).read_text(encoding="utf-8-sig")
     rated = {int(r["nba_id"]): float(r["rating"]) for r in csv.DictReader(io.StringIO(text))
              if r["season"] == SEASON}  # fmt: skip
+    if not np.isfinite(list(rated.values())).all():
+        raise BenchError("a rating of last season's RAPM is not a number")
     return np.array([rated.get(int(p), UNRATED) for p in s.player])
 
 
@@ -212,7 +215,7 @@ def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
     for k in TESTS:
         pairs.append((ours["tests"][k]["value"], theirs["tests"][k]["value"]))
         pairs += zip(ours["tests"][k]["interval"], theirs["tests"][k]["interval"], strict=True)
-    if max(abs(a - b) for a, b in pairs) > 0.00021:  # both sides are rounded to four places
+    if not all(abs(a - b) <= 0.00021 for a, b in pairs):  # both sides are rounded to four places
         raise BenchError("this code no longer gives Hoop Impact Bench's own numbers")
 
 
@@ -253,7 +256,7 @@ def expected(folder: Path, ratings: Ratings) -> tuple[list[dict[str, str]], dict
             raise BenchError(f"HIB's games lack a forecast of {name}")
         return values
 
-    if np.abs(fitted(s, last_rapm(s, folder)) - column("rapm_last_season")).max() > 0.0051:
+    if not (np.abs(fitted(s, last_rapm(s, folder)) - column("rapm_last_season")) <= 0.0051).all():
         raise BenchError("this code no longer gives Hoop Impact Bench's own game forecasts")
     value = _values(s, [g["date"] for g in s.games], ratings)
     made = {"jalen": fitted(s, np.where(np.isnan(value), UNRATED, value))}
@@ -263,13 +266,15 @@ def expected(folder: Path, ratings: Ratings) -> tuple[list[dict[str, str]], dict
 
 
 def margin_windows(
-    games: Sequence[Mapping[str, str]], made: Mapping[str, Mapping[str, float]], fewest: int = 1
+    games: Sequence[Mapping[str, str]], made: Mapping[str, Mapping[str, float]],
+    allowed: Callable[[set[str]], bool] = bool,
 ) -> dict[str, Any]:  # fmt: skip
-    """Margin RMSE of every row in each window, on the games that every row has."""
+    """Margin RMSE of every row in each window, on the games that every row has. The season comes
+    first, so that ``allowed`` can keep it and refuse a shorter window."""
     days = {g["game_id"]: date.fromisoformat(g["date"]) for g in games}
     actual = {g["game_id"]: float(g["home_pts"]) - float(g["away_pts"]) for g in games}
     out = {}
-    for name in record.WINDOWS:
+    for name in reversed(record.WINDOWS):
         inside = record.within(days, name)
         both = [i for i in inside if all(i in v for v in made.values())]
         end = np.array([actual[i] for i in both])
@@ -280,9 +285,20 @@ def margin_windows(
             "rows": [
                 {"id": k, "rmse": round(float(np.sqrt(np.mean((np.array([v[i] for i in both]) - end) ** 2))), 2)}  # noqa: E501
                 for k, v in made.items()
-            ] if both and len(both) >= fewest else [],
+            ] if both and allowed(set(both)) else [],
         }  # fmt: skip
-    return out
+    return {name: out[name] for name in record.WINDOWS}
+
+
+def bundle(folder: Path) -> str:
+    """A hash over all stored HIB files, which must be the ones that were fetched together."""
+    files = json.loads((folder / "receipt.json").read_text())["files"]
+    if files.keys() != set(FILES):
+        raise BenchError("the receipt lists other files")
+    for name, digest in files.items():
+        if sha256_file(folder / name) != digest:
+            raise BenchError(f"the stored {name} changed")
+    return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
 def with_pregame(e: Edition, folder: Path) -> tuple[list[dict[str, str]], dict[str, dict[str, float]]]:  # noqa: E501  # fmt: skip
@@ -358,16 +374,14 @@ def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> d
             if held is None:
                 raise
             failed = str(error)
-    for name, digest in json.loads(receipt.read_text())["files"].items():
-        if sha256_file(folder / name) != digest:
-            raise BenchError(f"the stored {name} changed")
+    held_files = bundle(folder)
     e = Edition.open(root)
     ratings = morning_ratings(e)
     page = {
         "season": SEASON, "model": e.manifest["model"], "url": SITE,
         "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
         "boards": {k: board(folder, k, ratings) for k in BOARDS},
-        "edition": sha256_file(e.export / "manifest.json"), "games_sha256": sha256_file(folder / PER_GAME),  # noqa: E501
+        "edition": sha256_file(e.export / "manifest.json"), "hib_sha256": held_files,
         "margins": None, "margins_why": None,
     }  # fmt: skip
     try:

@@ -114,6 +114,9 @@ def test_joint_uses_its_own_saved_forecast_or_no_row(tmp_path: Path) -> None:
     sealed = {"2": {"shadow_joint_margin": -2.0, "shadow_joint_home_win_probability": 0.4}}
     assert build._joint(e, games, sealed) == {"1": (3.0, 0.6), "2": (-2.0, 0.4)}
     assert build._joint(e, [*games, final(3, date(2026, 12, 1), 4.0)], sealed) is None
+    for lost in sealed["2"]:  # a saved forecast is never replaced by a rebuilt one
+        partial = {"2": {k: v for k, v in sealed["2"].items() if k != lost}}
+        assert build._joint(e, games, partial) is None
     e.manifest["model"] = "joint"
     assert build._joint(e, games, sealed) is None
 

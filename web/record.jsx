@@ -142,13 +142,14 @@ function Calibration({ bins }) {
 }
 
 function Market({ data }) {
+  const priced = data?.windows && Object.values(data.windows);
   if (!data || !data.rows.length)
     return (
       <>
         <h2>Against the betting market</h2>
         <p className="note">
-          No comparison yet: it needs closing lines for at least 50 finished
-          games.
+          No comparison yet: this section needs closing lines for at least 50
+          finished games.
         </p>
       </>
     );
@@ -164,8 +165,11 @@ function Market({ data }) {
           {gap.rmse > 0 ? "larger" : "smaller"}
         </b>{" "}
         than the line’s (95% range {signed(gap.low, 2)} to {signed(gap.high, 2)}
-        ) over the whole season. The first table on this page has the line’s
-        scores for each period.
+        ) over the whole season.
+        {priced?.some((w) => w.rows.length)
+          ? " The first table on this page has the line’s scores by period."
+          : !priced &&
+            " This comparison is from an earlier update than the rest of the page."}
       </p>
       <p className="note">
         This is not a fair race. JALEN uses injury reports from at least 30
@@ -208,7 +212,10 @@ export function Record({ data }) {
   const own = data.windows?.[period] ?? data;
   const priced = data.market?.windows?.[period];
   const shown = priced?.rows.length ? priced : own;
-  const listed = data.log.filter((g) => g.date >= own.first);
+  const without = new Set(shown === priced ? priced.unpriced : []);
+  const listed = data.log.filter(
+    (g) => g.date >= own.first && !without.has(g.game_id),
+  );
   const log = all ? listed : listed.slice(0, 20);
   const left = data.played - data.games;
   const howMade = (sealed, games) =>
@@ -255,7 +262,7 @@ export function Record({ data }) {
           ` ${priced.without_line} without a closing line ${priced.without_line === 1 ? "is" : "are"} left out.`}
         {shown !== priced &&
           (priced
-            ? " The closing line is shown from 20 games on."
+            ? " The closing line is left out here, because these totals could reveal the line of a few games."
             : " The closing line is not available for this update.")}
         {period === "week" && " A week is few games: small gaps mean little."}
       </p>

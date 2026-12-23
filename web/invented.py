@@ -342,7 +342,7 @@ WINDOWS = {"week": (22, "2026-12-14"), "month": (34, "2026-11-21"), "season": (4
 
 def windows(arms: dict[str, tuple[float, float]]) -> dict[str, object]:
     """Made-up scores for each rolling window."""
-    return {k: dict(games=n, first=first, last="2026-12-20", without_line=0,
+    return {k: dict(games=n, first=first, last="2026-12-20", without_line=0, unpriced=[],
                     rows=[dict(key=a, rmse=round(r + n / 100, 2), mae=r - 2, log_loss=p, brier=0.21, winners=0.5, right=n // 2)
                           for a, (r, p) in arms.items()])
             for k, (n, first) in WINDOWS.items()}  # fmt: skip

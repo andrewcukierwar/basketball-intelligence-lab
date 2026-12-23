@@ -56,7 +56,7 @@ function Margins({ held }) {
   const priced = data.rows.some((r) => r.id === "close");
   return (
     <>
-      <h2>Margin error, game by game</h2>
+      <h2>Margin error, game by game (daily ratings)</h2>
       <div className="disclosure">
         <b>Two kinds of rows, not one race.</b> The ratings are scored with the
         minutes players <b>really played</b>, known only after the game, and
@@ -119,10 +119,13 @@ function Margins({ held }) {
         ]}
       />
       <p className="note">
-        The scale is fitted once to all of the season’s games, as in HIB’s own
-        file, also for the shorter periods. HIB leaves out games for which it
-        saved no ratings before tip-off, so it can have fewer games than the{" "}
-        <a href="/track-record">Track Record</a>.
+        This table always uses the daily ratings. Where BILL saved no forecast
+        before tip-off, its pregame row is a replay, made later from information
+        dated before the game; the <a href="/track-record">Track Record</a> says
+        how many were saved. The scale is fitted once to all of the season’s
+        games, as in HIB’s own file, also for the shorter periods. HIB leaves
+        out games for which it saved no ratings before tip-off, so it can have
+        fewer games than the <a href="/track-record">Track Record</a>.
       </p>
     </>
   );

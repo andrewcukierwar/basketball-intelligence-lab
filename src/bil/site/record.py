@@ -104,14 +104,14 @@ def within(days: Mapping[str, date], name: str) -> list[str]:
     return [game for game, day in days.items() if day > after]
 
 
-def windows(games: Sequence[Final], made: Mapping[str, Made], fewest: int = 1) -> dict[str, Any]:
+def windows(games: Sequence[Final], made: Mapping[str, Made]) -> dict[str, Any]:
     """Every forecaster's scores in each window, all on the same games."""
     out = {}
     for name in WINDOWS:
         inside = set(within({g.game: g.day for g in games}, name))
         held = [g for g in games if g.game in inside]
         rows = []
-        for key, forecasts in made.items() if len(held) >= fewest else ():
+        for key, forecasts in made.items() if held else ():
             right = sum((forecasts[g.game][1] > 0.5) == (g.margin > 0) for g in held)
             rows.append({"key": key, **score(held, forecasts), "right": right})
         out[name] = {
