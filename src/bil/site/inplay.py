@@ -12,6 +12,7 @@ import json
 from bisect import bisect_right
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from math import erf, exp, sqrt
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,15 @@ MOST_POINTS = 4  # from one event to the next
 CLUTCH_SECONDS, CLUTCH_MARGIN = 300.0, 5
 WIDE = 1.2816  # standard deviations to the edge of an 80% range
 HOME, AWAY = 0, 1
+STALE = 60.0  # seconds without news after which a forecast is not live
+PARTS = (
+    "First quarter",
+    "Second quarter",
+    "Third quarter",
+    "Fourth quarter",
+    "Last two minutes",
+    "Overtime",
+)
 
 
 @dataclass(frozen=True)
@@ -133,26 +143,32 @@ class Tracker:
         }  # fmt: skip
 
 
+def bonus(s: Mapping[str, float]) -> tuple[bool, bool]:
+    """Whether the home and the away team shoot free throws at the other's next foul."""
+    limit = BONUS if s["period"] <= 4 else BONUS_OVERTIME
+    home, away = (
+        s[f"{other}_fouls"] >= limit or s[f"{other}_late_fouls"] >= BONUS_LATE
+        for other in ("away", "home")
+    )
+    return home, away
+
+
 def features(s: Mapping[str, float], margin: float, total: float) -> dict[str, float]:
     """``m12_live.columns`` for one state. ``margin`` and ``total`` are the pregame forecasts."""
     left, period = s["left"] / GAME, s["period"]
     done = 1.0 - min(left, 1.0)
     quarter = (s["left"] - QUARTER * max(4 - period, 0)) / (QUARTER if period <= 4 else OVERTIME)
-    limit = BONUS if period <= 4 else BONUS_OVERTIME
     m, points = s["margin"] / 10, s["total"] / 100
     late = exp(-s["left"] / LATE)
     close = exp(-abs(s["margin"]) / 4)
-    bonus = [
-        float(s[f"{other}_fouls"] >= limit or s[f"{other}_late_fouls"] >= BONUS_LATE)
-        for other in ("away", "home")
-    ]
+    free = bonus(s)
     pre, both, ball = margin / 10, total / 200, s["home_ball"]
     return {
         "time": left, "time2": left**2, "m_time": m * left, "m_time2": m * left**2,
         "m_late": m * late, "m3_late": max(-1.0, min(1.0, m)) ** 3 * late,
         "pre_time": pre * left, "pre_time2": pre * left**2,
         "ball": ball, "ball_time": ball * left, "ball_late": ball * late,
-        "bonus": (bonus[0] - bonus[1]) * quarter, "both_bonus": sum(bonus) * quarter,
+        "bonus": (free[0] - free[1]) * quarter, "both_bonus": sum(free) * quarter,
         "total_time": points * left, "total_time2": points * left**2, "close_late": close * late,
         "close": close * done, "pre_total": both * left, "pre_total2": both * left**2, "late": late,
     }  # fmt: skip
@@ -206,15 +222,54 @@ def in_clutch(s: Mapping[str, float]) -> bool:
     return s["period"] >= 4 and s["left"] <= CLUTCH_SECONDS and abs(s["margin"]) <= CLUTCH_MARGIN
 
 
+def part(s: Mapping[str, float]) -> str:
+    """The part of the game that a check counts this state in."""
+    if s["period"] > 4:
+        return "Overtime"
+    if s["period"] == 4 and s["left"] <= LATE:
+        return "Last two minutes"
+    return PARTS[int(s["period"]) - 1]
+
+
+def row(t: Tracker, margin: float, total: float, fit: Mapping[str, Any]) -> dict[str, Any]:
+    """What a viewer sees now: the game and its forecast."""
+    s = t.state()
+    length = QUARTER if t.period <= 4 else OVERTIME
+    before = min(t.period - 1, 4) * QUARTER + max(t.period - 5, 0) * OVERTIME
+    return {
+        "state": s, "number": t.number, "period": t.period, "left": t.left,
+        "played": round(before + length - t.left, 1), "home": t.score[0], "away": t.score[1],
+        "ball": None if t.ball is None else ("home", "away")[t.ball],
+        "bonus": dict(zip(("home", "away"), bonus(s), strict=True)),
+        "close": in_clutch(s), "checking": t.doubt is not None, "over": t.over,
+        **forecast(s, margin, total, fit, t.over),
+    }  # fmt: skip
+
+
 def timeline(
     events: Iterable[Event], margin: float, total: float, fit: Mapping[str, Any]
 ) -> Iterator[dict[str, Any]]:
-    """The state and forecast after every event."""
+    """The game and its forecast after every event."""
     t = Tracker()
     for e in events:
         t.add(e)
-        yield {"number": e.number, "clock": t.left, **t.state(), "over": t.over,
-               **forecast(t.state(), margin, total, fit, t.over)}  # fmt: skip
+        yield row(t, margin, total, fit)
+
+
+def status(found: Mapping[str, Any] | None, checked: datetime, now: datetime) -> str:
+    """``waiting``, ``live``, ``delayed``, ``held`` or ``final``, for one line of the live file.
+
+    ``checked`` is when the watcher last looked. A forecast that is not ``live`` must say how old
+    it is: ``delayed`` means nothing new was heard, and ``held`` that the feed made no sense.
+    """
+    if found is None:
+        return "waiting"
+    if found["over"]:
+        return "final"
+    if found["problem"]:
+        return "held"
+    heard = min(checked, datetime.fromisoformat(found["received"]))
+    return "delayed" if (now - heard).total_seconds() > STALE else "live"
 
 
 def load() -> dict[str, Any]:

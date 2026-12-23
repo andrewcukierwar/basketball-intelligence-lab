@@ -1,13 +1,15 @@
 """Fit and check the in-game forecast the site serves (#803).
 
-``python -m bil.evaluation.m13_inplay --states FILE --night DIR --output DIR``. ``--states`` is
-#796's table of past possessions and ``--night`` a finished nightly folder: its captured events of
-this season and its walk-forward forecasts from before each game.
+``python -m bil.evaluation.m13_inplay --states FILE --night DIR --output DIR [--feed CSV]``.
+``--states`` is #796's table of past possessions and ``--night`` a finished nightly folder: its
+captured events of this season and its walk-forward forecasts from before each game.
 
 1. **Past seasons.** For 2022-23 to 2025-26, fit on the seasons before and score the season with
    ``bil.site.inplay``, the file the web server runs.
 2. **This season.** Fit on every finished season and replay this season's play-by-play one event
    at a time through ``Tracker``. This also tests reading the state, which #796 did not.
+3. **The live format** (``--feed``). Read every 2025-26 game from the league's live files, and
+   see what late lines cost.
 
 The rival knows only score and clock. **Experimental**, ``retrospective_exposed``. No market input.
 """
@@ -15,11 +17,12 @@ The rival knows only score and clock. **Experimental**, ``retrospective_exposed`
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,28 +35,16 @@ from bil.evaluation import m12_live as live
 from bil.evaluation.m12_live_states import STATE
 from bil.evaluation.m12_totals import mean_difference
 from bil.evaluation.sub13_development import private_output, write
+from bil.live import feed
+from bil.live.replay import KIND, events
 from bil.site import inplay
 
 FloatArray = NDArray[np.float64]
 SCORED = (2022, 2023, 2024, 2025)
 LATER = 2023
 ARMS = {"served": "possession", "clock and score": "clock_score"}
+POLL_GAMES = 4  # every fourth game is polled
 PARTS = ("first_quarter", "first_half")
-EVENTS = """
-SELECT game_id, order_index, period, seconds_remaining, event_type, sub_type, location,
-  TRY_CAST(score_home AS INTEGER) AS home, TRY_CAST(score_away AS INTEGER) AS away,
-  coalesce(is_foul AND NOT is_offensive_foul AND NOT is_technical
-           AND foul_class NOT LIKE 'double%', false) AS team_foul,
-  coalesce(ft_number < ft_attempts OR ft_kind <> 'regular' OR description LIKE 'MISS%', false) AS keeps,
-  possession_number, off_player_1, game_date, home_player_1, home_player_2, home_player_3,
-  home_player_4, home_player_5, away_player_1, away_player_2, away_player_3, away_player_4, away_player_5
-FROM read_parquet(?) JOIN (SELECT game_id, any_value(game_date) AS game_date FROM read_parquet(?) GROUP BY 1)
-  USING (game_id)
-  LEFT JOIN (SELECT * EXCLUDE (action_number, period, season) FROM read_parquet(?)) USING (game_id, order_index)
-WHERE game_id LIKE '002%' ORDER BY game_id, order_index
-"""  # noqa: E501
-SCORING = ("made_shot", "free_throw")  # a period's last row can carry a later score
-KIND = {"made_shot", "missed_shot", "free_throw", "rebound", "turnover", "foul", "jump_ball"}
 
 
 def solve(x: FloatArray, y: FloatArray, w: FloatArray) -> FloatArray:
@@ -230,49 +221,6 @@ def past(t: live.Table, g: live.Games) -> dict[str, Any]:
     return out | {"pregame": {str(y): v for y, v in slices}}
 
 
-def events(capture: Path) -> dict[str, list[tuple[inplay.Event, int | None]]]:
-    """This season's games as a feed would send them, and who really had the ball at each event."""
-    out: dict[str, list[tuple[inplay.Event, int | None]]] = defaultdict(list)
-    with duckdb.connect() as db:
-        found = db.execute(
-            EVENTS, [str(capture / f"{n}.parquet") for n in ("pbp", "player_logs", "lineups")]
-        )
-        for r in found.fetchall():
-            (
-                game,
-                number,
-                period,
-                left,
-                kind,
-                sub,
-                place,
-                home,
-                away,
-                foul,
-                keeps,
-                _,
-                off,
-                _,
-                *ten,
-            ) = r
-            side = {"h": inplay.HOME, "v": inplay.AWAY}.get(place)
-            if kind == "jump_ball":
-                side = None  # the row names the first jumper, not who got the ball
-            court = tuple(int(p) for p in ten) if all(p is not None for p in ten) else ()
-            real = (
-                None
-                if not court or off is None
-                else inplay.HOME
-                if off in court[:5]
-                else inplay.AWAY
-            )
-            out[game].append((inplay.Event(
-                int(number), int(period), float(left), "period_start" if kind == "period" and sub == "start" else kind if kind in KIND else "other",
-                side, (home, away) if kind in SCORING and home is not None and away is not None else None, bool(foul), bool(keeps), court,
-            ), real))  # noqa: E501  # fmt: skip
-    return dict(out)
-
-
 def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mapping[str, Any]) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     pre = json.loads((night / "joint.json").read_text())[model]
     over_under = {
@@ -286,7 +234,7 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
     games: dict[str, list[float]] = defaultdict(list)
     right = known = told = broken = 0
     spent = seen = 0.0
-    for n, (game, feed) in enumerate(events(capture).items()):
+    for n, (game, sent) in enumerate(events(capture).items()):
         key = str(int(game))
         if key not in pre or key not in over_under:
             continue
@@ -294,14 +242,14 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
         mine: list[dict[str, float]] = []
         quarters: dict[int, tuple[int, int]] = {}
         try:
-            for i, (e, real) in enumerate(feed):
+            for i, (e, real) in enumerate(sent):
                 begin = time.perf_counter()
                 t.add(e)
                 state = t.state()
                 spent += time.perf_counter() - begin
                 seen += 1
                 quarters[t.period] = t.score
-                following = feed[i + 1] if i + 1 < len(feed) else None
+                following = sent[i + 1] if i + 1 < len(sent) else None
                 # The next event's possession shows who had the ball after this one.
                 if following and following[1] is not None and following[0].period == e.period and following[0].kind not in ("jump_ball", "other") and e.kind in KIND:  # noqa: E501  # fmt: skip
                     known += 1
@@ -338,10 +286,89 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
     }  # fmt: skip
 
 
+def polled(t: live.Table, g: live.Games, archive: Path) -> dict[str, Any]:
+    """2025-26 as a live feed would have sent it, from the league's own archived files.
+
+    The archive has one last version of each line, with when it happened and when it was last
+    changed. Once a minute, ``prompt`` reads the lines that had happened, and ``late`` only those
+    that nobody changed after that minute. A real feed is between the two: a line that was corrected
+    an hour later was there before, but wrong.
+    """
+    season = int(np.unique(g.season)[-1])
+    fit_ = fit(t, g, [int(y) for y in np.unique(g.season) if y < season])
+    place = {int(i): j for j, i in enumerate(t["game"][:, 0]) if g.season[j] == season}
+    sent: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    with archive.open(newline="", encoding="utf-8") as handle:
+        for r in csv.DictReader(handle):
+            sent[r["gameId"]].append({k: None if v in ("", "NA") else v for k, v in r.items()})
+    rows: dict[str, list[float]] = defaultdict(list)
+    waits: list[float] = []
+    count = {"games": 0, "right_final": 0, "refused": 0, "polls": 0}
+    for n, (game, actions) in enumerate(sorted(sent.items())):
+        j = place.get(int(game))
+        if j is None:
+            continue
+        actions.sort(key=lambda a: int(a["orderNumber"]))
+        home, away = _teams(actions)
+        whole = inplay.Tracker()
+        for e in feed.events(actions, home, away):
+            whole.add(e)
+        count["games"] += 1
+        count["right_final"] += int(whole.score[0] - whole.score[1] == g.final[0][j])
+        happened, changed = ([datetime.fromisoformat(a[k]).timestamp() for a in actions] for k in ("timeActual", "edited"))  # noqa: E501  # fmt: skip
+        waits += [b - a for a, b in zip(happened, changed, strict=True)]
+        if n % POLL_GAMES:
+            continue
+        for now in np.arange(float(min(happened)) + 60, float(max(happened)), 60.0).tolist():
+            made = {}
+            for name, times in (("prompt", happened), ("late", [max(v) for v in zip(happened, changed, strict=True)])):  # noqa: E501  # fmt: skip
+                tracker = inplay.Tracker()
+                try:
+                    for e in feed.events([a for a, at in zip(actions, times, strict=True) if at <= now], home, away):  # noqa: E501  # fmt: skip
+                        tracker.add(e)
+                except inplay.Broken:
+                    break
+                made[name] = tracker
+            count["polls"] += 1
+            if len(made) < 2:
+                count["refused"] += 1
+                continue
+            for name, tracker in made.items():
+                s = tracker.state()
+                rows[f"{name}|win"].append(inplay.forecast(s, g.margin[j], g.total[j], fit_)["win"])
+                rows[f"{name}|margin"].append(s["margin"])
+            rows["won"].append(float(g.final[0][j] > 0))
+            rows["week"].append(float(g.week[j]))
+    v = {k: np.array(x) for k, x in rows.items()}
+    loss = {n: live.log_loss(v["won"], v[f"{n}|win"]) for n in ("prompt", "late")}
+    gap = np.abs(v["late|win"] - v["prompt|win"])
+    return count | {
+        "log_loss": {n: float(x.mean()) for n, x in loss.items()},
+        "difference": mean_difference(loss["late"] - loss["prompt"], v["week"].astype(np.int64)),
+        "win_chance_gap": {f"p{q}": float(np.percentile(gap, q)) for q in (50, 90, 99)},
+        "same_margin": float(np.mean(v["late|margin"] == v["prompt|margin"])),
+        "changed_after_seconds": {f"p{q}": float(np.percentile(waits, q)) for q in (50, 75, 90, 95)},
+    }  # fmt: skip
+
+
+def _teams(actions: Sequence[Mapping[str, Any]]) -> tuple[int, int]:
+    """Home and away. The archive names neither, but the home score rises when the home team scores."""
+    teams = {int(a["teamId"]) for a in actions if a["teamId"]} - {0}
+    before = 0
+    for a in actions:
+        if int(a["scoreHome"]) > before and a["shotResult"] == "Made":
+            home = int(a["teamId"])
+            [away] = teams - {home}
+            return home, away
+        before = int(a["scoreHome"])
+    raise ValueError("the home team never scored")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("states", "night", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--feed", type=Path, help="2025-26 in the league's live format, as CSV")
     a = parser.parse_args()
     private_output(a.output)
     with np.load(a.states, allow_pickle=False) as saved:
@@ -354,6 +381,8 @@ def main() -> None:
     fits = {n: fit(t, g, everyone, arm) for n, arm in ARMS.items()}
     out = {"past": past(t, g),
            "this_season": this_season(a.night / "capture", a.night, config["model"], config["totals"], fits)}  # fmt: skip
+    if a.feed:
+        out["feed"] = polled(t, g, a.feed)
     a.output.mkdir(parents=True)
     write(a.output / "results.json", out)
     write(a.output / "inplay.json", {
@@ -363,6 +392,7 @@ def main() -> None:
     for name in ("development", "later"):
         show(name, out["past"][name])
     show("this season", out["this_season"]["live"])
+    print(json.dumps(out.get("feed")))
     print(json.dumps({k: v for k, v in out["this_season"].items() if k != "live"}))
 
 
