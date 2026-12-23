@@ -186,6 +186,12 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
         "awards": {"mvp": [{"player_id": i, "chance": 0.3, "games": 2, "eligible": 0.9}
                            for i in (7, 9)]},
     }))  # fmt: skip
+    flat = {"minutes": 30.0, "share": 0.8, "experience": 1, "offense": [1.0] * 6, "defense": [0.5] * 6,
+            "net": [1.5] * 6, "sd": [1.0] * 6}  # fmt: skip
+    (run / "roster.json").write_text(json.dumps({
+        "day": "2026-10-24", "spare": -1.5, "move": 0.66, "move_sd": 0.22, "win_per_point": 0.03,
+        "picks": {}, "games": [], "players": [{"id": 7, "team": 1, **flat}, {"id": 999, "team": 0, **flat}],
+    }))  # fmt: skip
     (run / "props.pkl").write_bytes(
         pickle.dumps(
             {"0022600003": {"players": [7], "draws": 1000, "data": bytes(2000) + bytes([3]) * 8000}}
@@ -202,11 +208,10 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     (run / "shared.pkl").write_bytes(pickle.dumps(SimpleNamespace(pool=pool)))
     made = {str(g.game_id): [2.0, 0.6] for g in pool}
     (run / "joint.json").write_text(json.dumps({"joint_context": made}))
-    for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
+    for step, *listed in (("prepare", "ratings.parquet", "parts.parquet", "debuts.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
                        ("attribution", "attribution.parquet"), ("whatif", "whatif.json"),
                        ("outlook", "outlook.json"), ("downstream", "usage.json"),
-                       ("props", "props.pkl"), ("playout", "playout.json")):  # fmt: skip
-        listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
+                       ("props", "props.pkl"), ("playout", "playout.json", "roster.json")):  # fmt: skip
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
         )
@@ -353,6 +358,9 @@ def test_build(tmp_path: Path) -> None:
         ("T1", 1, 1),
     ]
     assert [(p["id"], p["team"]) for p in ending["awards"]["mvp"]] == [(7, "T0")]  # 9 is unrated
+    trades = _page(made, "roster")
+    assert (trades["teams"][:2], len(trades["teams"])) == (["T0", "T1"], 30)
+    assert [(p["id"], p["name"]) for p in trades["players"]] == [(7, "Vet")]  # 999 is unknown
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0

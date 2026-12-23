@@ -142,7 +142,7 @@ def build(
     dates = np.datetime_as_string(g["day"][ahead]).tolist()
     known = g["game_id"][ahead] != "unknown"
     late = [d if ok else None for d, ok in zip(dates, known, strict=True)]
-    return page, _roster(s, k, late, f, snap, db, born, capture)
+    return page, {"day": day.isoformat(), **_roster(s, k, late, f, snap, db, born, capture)}
 
 
 def _teams(s: sim.Season, k: sim.Settings, o: sim.Outcome) -> list[dict[str, Any]]:

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
 import { Fantasy } from "./fantasy.jsx";
+import { Roster } from "./roster.jsx";
 import { Season } from "./season.jsx";
 import { Props } from "./props.jsx";
 import { Players, Profile } from "./players.jsx";
@@ -35,6 +36,11 @@ const tools = [
     "/research/season",
     "Season outlook",
     "Win totals, playoff and title chances, the draft lottery and award races, from playing out the season 10,000 times.",
+  ],
+  [
+    "/research/roster",
+    "Trades, contracts and rest",
+    "What a trade does to each team now and in five years, what a contract is worth, and which games to rest a player.",
   ],
   [
     "/research/props",
@@ -102,6 +108,8 @@ function Page() {
     return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;
+  if (path === "/research/roster")
+    return <Load url="/api/roster">{(data) => <Roster data={data} />}</Load>;
   if (path === "/research/props")
     return <Load url="/api/games">{(data) => <Props data={data} />}</Load>;
   if (path === "/track-record")

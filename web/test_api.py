@@ -90,3 +90,24 @@ def test_props(monkeypatch: pytest.MonkeyPatch) -> None:
                 "stack?player=100", "stack?player=100&player=100"):  # fmt: skip
         assert client.get(f"{url}/{bad}").status_code == 422, bad
     assert client.get("/api/props/..%2f").status_code == 404
+
+
+def test_roster_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("BILL_LIVE", "synthetic")
+    listed = client.get("/api/roster").json()
+    first, second = listed["players"][:2]
+    assert (first["team"], first["pay"], listed["salaries"]) == ("NYK", [], False)
+    move = f"/api/roster/trade?move={first['id']}:{second['team']}"
+    made = client.get(move).json()
+    assert {t["team"] for t in made["teams"]} == {"NYK", second["team"]} and not made["payrolls"]
+    file = tmp_path / "pay.csv"
+    file.write_text(f"player_id,2026-27\n{first['id']},30000000\n")
+    monkeypatch.setenv("BILL_CONTRACTS", str(file))
+    assert client.get(move).json()["payrolls"][0]["before"] == 30
+    assert client.get("/api/roster").json()["players"][0]["pay"] == [30]
+    deal = client.get(f"/api/roster/deal?player={first['id']}&pay=30&pay=32").json()
+    assert len(deal["years"]) == 2
+    assert client.get(f"/api/roster/rest?player={first['id']}&days=1").json()["rested"] == 1
+    for bad in ("trade", "trade?move=1:nyk", f"trade?move={first['id']}:NYK", "deal?player=999&pay=3",
+                "deal?player=1&pay=nan", "deal?player=1&pay=3&spend=nan", "rest?player=1&days=-1"):  # fmt: skip
+        assert client.get(f"/api/roster/{bad}").status_code == 422, bad
