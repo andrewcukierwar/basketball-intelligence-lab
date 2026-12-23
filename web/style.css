@@ -474,6 +474,9 @@ button {
 .more {
   margin: 12px 0;
 }
+td .more {
+  margin: 0;
+}
 tbody tr:has(button) {
   cursor: pointer;
 }
@@ -585,4 +588,21 @@ button.plain {
 }
 .race small {
   flex-basis: 100%;
+}
+.cards.wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
+}
+.warn {
+  border-left: 4px solid var(--pick);
+  padding-left: 8px;
+}
+.score {
+  font-size: 1.3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 0 40px;
 }

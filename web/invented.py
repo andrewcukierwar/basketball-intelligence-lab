@@ -9,7 +9,7 @@ from random import Random
 from typing import Any
 
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import props  # noqa: E402
+from bil.site import inplay, props  # noqa: E402
 
 FIRST = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
 PEOPLE = (
@@ -331,6 +331,104 @@ def drawn(home: str, away: str) -> tuple[dict[str, object], bytes]:
     return dict(id="", home=home, away=away, draws=n, order=order, players=people), data
 
 
+def in_play(today: date) -> dict[str, object]:
+    """Two finished games, and one of today's two being played."""
+    fit = inplay.load()
+
+    def played(seed: int, moments: int) -> list[list[float]]:
+        """A made-up score every 24 seconds."""
+        random, score, points = Random(seed), [0, 0], []
+        t = inplay.Tracker()
+        for n in range(moments + 1):
+            if n:
+                score[random.random() < 0.5 - seed / 100] += random.choice((0, 2, 2, 3))
+            t.period, t.left = min(n * 24 // 720 + 1, 4), 720 - n * 24 % 720 if n < 120 else 0
+            t.score, t.over = (score[0], score[1]), n == 120
+            row = inplay.row(t, 4.0, 226.0, fit)
+            points.append(
+                [
+                    24.0 * n,
+                    *score,
+                    round(row["win"], 4),
+                    round(row["margin"], 1),
+                    round(row["total"], 1),
+                ]
+            )
+        return points
+
+    pages: dict[str, object] = {}
+    listed = []
+    for n, (home, away) in enumerate((("NYK", "DEN"), ("BOS", "OKC"))):
+        points = played(n + 3, 120)
+        _, us, them, *_ = points[-1]
+        chances = [p[3] for p in points]
+        row = dict(
+            id=f"002260040{n}",
+            date=(today - timedelta(days=n + 1)).isoformat(),
+            home=home,
+            away=away,
+            home_points=us,
+            away_points=them,
+            low=min(chances) if us > them else 1 - max(chances),
+            swings=3.1 + n,
+            played=2880.0,
+        )
+        listed.append(row)
+        pages[f"replays/{row['id']}"] = row | dict(points=points)
+    before = inplay.pregame(4.0, 226.0, fit)
+    pages["inplay"] = dict(
+        games=[
+            dict(
+                id=f"002260050{n}",
+                home=h,
+                away=a,
+                tip="2026-12-22T00:00:00+00:00",
+                win=0.62,
+                margin=4.0,
+                total=226.0,
+                **before,
+            )
+            for n, (h, a) in enumerate((("NYK", "BOS"), ("DEN", "OKC")))
+        ],
+        replays=listed,
+        played=3,
+        seasons=[2020, 2025],
+        check=dict(
+            all=dict(states=960, log_loss=0.47, brier=0.158),
+            parts=[
+                dict(part=p, states=240, log_loss=0.6 - 0.1 * n, brier=0.2 - 0.03 * n)
+                for n, p in enumerate(inplay.PARTS)
+            ],
+            groups=[
+                dict(states=96, forecast=0.05 + n / 10, happened=0.06 + n / 10.4) for n in range(10)
+            ],
+        ),
+    )
+    # The game being played: 86 moments in, heard ten minutes ago.
+    points = played(5, 86)
+    t = inplay.Tracker(
+        period=3, left=96.0, score=(int(points[-1][1]), int(points[-1][2])), ball=0, fouls=[5, 2]
+    )
+    heard = "2026-12-22T02:00:00+00:00"
+    pages["live/now"] = dict(
+        day=today.isoformat(),
+        checked=heard,
+        games={
+            "0022600500": dict(
+                **inplay.row(t, 4.0, 226.0, fit),
+                problem=None,
+                received=heard,
+                happened=heard,
+                made=heard,
+                revision="1",
+                points=points,
+            )
+        },
+        unread={},
+    )
+    return pages
+
+
 def synthetic() -> dict[str, object]:
     """Invented players and results in the real files' shape."""
     today = date(2026, 12, 21)
@@ -378,6 +476,7 @@ def synthetic() -> dict[str, object]:
         "season": season(),
         "roster": roster(players),
         **slate(),
+        **in_play(today),
         "record": dict(
             season=2026, games=42, played=42, sealed=0, first=days[0], last=days[-2],
             rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)

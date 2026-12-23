@@ -21,13 +21,13 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import fantasy, profiles, props, record, roster, teams
+from bil.site import fantasy, profiles, props, record, roster, teams, tonight
 from bil.site import library as lib
 from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.6"
+SCHEMA = "1.7"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -333,6 +333,10 @@ def build(root: Path, now: datetime) -> Path:
     slate, today = forecasts(e)
     stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
     odds, draws = chances(e, listed)
+    live, replays = tonight.page(
+        e.table("games"), json.loads(e.file("replays", "inplay.json").read_text()), schedule,
+        {i: t["abbreviation"] for i, t in s.teams.items()},
+    )  # fmt: skip
     pages: dict[str, Any] = {
         "edition": meta,
         "players": {
@@ -351,13 +355,15 @@ def build(root: Path, now: datetime) -> Path:
             listed,
             [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
         ),
+        "inplay": live,
+        **{f"replays/{i}": p for i, p in replays.items()},
         **{f"props/{i}": p for i, p in odds.items()},
         **{f"games/{i}": g for i, g in today.items()},
         **{f"players/{i}": p for i, p in people.items()},
     }
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)
-    for folder in ("players", "games", "props"):
+    for folder in ("players", "games", "props", "replays"):
         (staging / folder).mkdir(parents=True)
     for name, page in pages.items():
         text = json.dumps(page, allow_nan=False, ensure_ascii=False, separators=(",", ":"))

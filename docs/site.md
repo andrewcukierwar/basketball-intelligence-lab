@@ -38,6 +38,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `season.json` | Win totals, places, rounds, picks and award races from the simulated seasons |
 | `fantasy.json` | Rates, minutes and availability of every regular player, and today's openings |
 | `props/<game>.json`, `.bin` | Players' ranges, and every simulated draw as one byte a number |
+| `inplay.json`, `replays/<game>.json` | Today's first quarters and halves, and this season's games forecast after every play |
 | `record.json` | Track Record |
 
 ## Players
@@ -140,6 +141,26 @@ picks gave.
 - **No salaries come with BILL.** To use your own, set `BILL_CONTRACTS` to a CSV with `player_id` and one column of dollars per season, such as `2026-27`. Then the page starts from
   them and shows both teams' payrolls against the cap, tax and aprons. Keep that file out of the repository.
 - A player's rest plan counts wins only. No gain in health has been measured.
+
+## During the game (#803)
+
+`/research/live` shows forecasts of today's first quarters, first halves and close finishes, and how the win chance moved in every finished game of the season.
+
+- The nightly `replays` step reads each finished game one event at a time, with the forecast from before it. The fit uses only earlier seasons. Tests: [m13-inplay.md](research/m13-inplay.md).
+- A game is left out if its play-by-play stops early or does not add up to the final score.
+- **No live feed is connected.** If the maintainer runs a collector that saves the league's live play-by-play as `FOLDER/<game id>.json`, run
+
+  ```sh
+  uv run python -m bil.live.watch --live /path/to/live-output --feed FOLDER
+  ```
+
+  next to the web server. It writes `<live output>/inplay/`, and the page shows the games as they go. The collector must rewrite or touch each file at every check, because a file's age shows whether the feed is alive.
+- The page says how much a forecast can be trusted. **Live** and **final** are current. Otherwise it keeps the last good forecast and says why:
+  - **out of date**: the feed's files or the watcher stopped for a minute, or the page cannot reach the server;
+  - **no new play**: files still arrive, but without a play for 5 minutes (7 in a break, 20 at half-time);
+  - **paused**: the newest file cannot be read, contradicts itself or is older than one already used.
+- `now.json` holds each game's forecast and chart together, so they always agree. `<day>/<game id>.jsonl` logs every changed forecast, including corrections. After a restart the watcher goes on from that log.
+- `python -m bil.live.watch --live DIR --score` checks the logged games against the schedule, scores their forecasts by part of the game and reports the delays. Do this before any public release.
 
 ## Track Record
 

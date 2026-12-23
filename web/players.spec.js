@@ -268,6 +268,92 @@ for (const width of [390, 1280])
     await noOverflow(page, width);
   });
 
+for (const width of [390, 1280])
+  test(`during the game at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/research");
+    await page.getByRole("link", { name: "During the game" }).click();
+    // The made-up feed stopped long ago, and the page must say so.
+    await expect(page.getByRole("status")).toContainText("Out of date");
+    await expect(page.locator("article")).toContainText("Q3 1:36");
+    await expect(page.locator("article")).toContainText("NYK ball");
+    await expect(page.locator("article .chart")).toBeVisible();
+    await expect(page.locator("h3").last()).toContainText("DEN");
+    await page.getByRole("button", { name: "Dec 19" }).click();
+    await expect(page.locator("h3").last()).toContainText("OKC");
+    await page.getByLabel("Team").selectOption("DEN");
+    await expect(page.locator("h3").last()).toContainText("DEN");
+    const caption = page.locator("figcaption").last();
+    await expect(caption).toContainText("DEN");
+    await page.locator(".chart").last().hover();
+    await expect(caption).toContainText("Expected");
+    await expect(page.getByText("2 of 3 finished games")).toBeVisible();
+    await noOverflow(page, width);
+  });
+
+test("a live page that loses its server keeps the old numbers and says so", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await page.goto("/research/live");
+  await expect(page.getByRole("status")).toBeVisible();
+  await page.route("**/api/inplay*", (route) => route.abort());
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("alert")).toContainText("may be old");
+  await expect(page.getByRole("status")).toContainText("cannot reach");
+  await page.unroute("**/api/inplay*");
+  await page.route("**/api/inplay*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "{" }),
+  );
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("alert")).toContainText("half an answer");
+  await expect(page.locator("article")).toContainText("Q3 1:36");
+});
+
+test("a page opened before tip-off finds the game, then loses its feed", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let change = (g) => ({ ...g, now: null });
+  await page.route("**/api/inplay*", async (route) => {
+    const response = await route.fetch(),
+      body = await response.json();
+    body.watching = true;
+    body.games = body.games.map(change);
+    await route.fulfill({ json: body });
+  });
+  await page.goto("/research/live");
+  await expect(page.getByText("appear here when they start")).toBeVisible();
+  await expect(page.getByRole("status")).toHaveCount(0);
+  const becomes = (status, more) => (g) =>
+    g.now ? { ...g, now: { ...g.now, status, ...more } } : g;
+  change = becomes("live");
+  await page.clock.runFor(61_000);
+  await expect(page.getByRole("status")).toHaveText("Live");
+  // A correction takes away the point under the pointer.
+  await page.locator("article .chart").hover({ position: { x: 300, y: 60 } });
+  change = (g) =>
+    g.now
+      ? {
+          ...g,
+          now: { ...g.now, status: "live", points: g.now.points.slice(0, 5) },
+        }
+      : g;
+  await page.clock.runFor(11_000);
+  await expect(page.locator("article figcaption")).toContainText("Q1");
+  change = becomes("quiet", { quiet: 420 });
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("status")).toContainText("No new play for 7 min");
+  change = becomes("held", { left: 0, points: [] });
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("status")).toContainText("does not add up");
+  await expect(page.locator("article")).toContainText("End of Q3");
+  await expect(page.locator("article .chart")).toHaveCount(0);
+  change = (g) => ({ ...g, now: null, unread: "ValueError" });
+  await page.clock.runFor(11_000);
+  await expect(page.getByText("cannot be read").first()).toBeVisible();
+});
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");
