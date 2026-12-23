@@ -40,6 +40,51 @@ for (const width of [390, 1280])
     await expect(page.locator("tbody tr")).toHaveCount(12);
   });
 
+for (const width of [390, 1280])
+  test(`profile at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/players/0");
+    for (const heading of [
+      "What the rating is made of",
+      "Skills this season",
+      "Player type: Lead guard",
+      "Play types last season",
+      "Whom this player guards",
+      "What actually happened",
+    ])
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    await expect(page.locator(".hindsight")).toContainText("not a forecast");
+    await page.getByText("Game by game").click();
+    await expect(page.locator("details tbody tr").first()).toContainText(
+      "Dec 19 at DEN",
+    );
+    await expect(page.getByText("Unrated player")).toBeVisible();
+    await noOverflow(page, width);
+  });
+
+test("profile of a player with few minutes", async ({ page }) => {
+  await page.goto("/players/4");
+  await expect(page.locator("main")).toContainText("Too few minutes so far");
+  await expect(page.locator(".hindsight")).toHaveCount(0);
+});
+
+for (const width of [390, 1280])
+  test(`teams at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/teams");
+    await expect(page.locator("tbody tr").first()).toContainText("New York");
+    await page.getByRole("button", { name: "Margin" }).click();
+    await page.getByRole("button", { name: "Margin" }).click();
+    await expect(page.locator("tbody tr").first()).toContainText("Boston");
+    await noOverflow(page, width);
+    await page.getByRole("link", { name: "New York" }).click();
+    await expect(page.locator("h1")).toHaveText("New York");
+    await expect(page.locator("main")).toContainText("Most used lineups");
+    await noOverflow(page, width);
+    await page.goto("/teams/BOS");
+    await expect(page.locator("main")).toContainText("No five has played");
+  });
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");

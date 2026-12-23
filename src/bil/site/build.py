@@ -17,12 +17,15 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import record
+from bil.site import library as lib
+from bil.site import profiles, record, teams
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.0"
+SCHEMA = "1.1"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -61,8 +64,9 @@ def season(capture: Path, day: date) -> Season:
 def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int, Made], list[str]]:
     """The leaderboard, one profile per player, and the days behind the sparklines.
 
-    ``projection`` is the rating before opening night. A player whom the model could not rate then
-    has none: no usable possession in the two seasons before.
+    ``projection`` is the rating before opening night. For a player whom the model did not follow
+    then, such as a rookie or someone who missed last season, it is the rating before his first
+    usable game, and ``debut`` is that day.
     """
     history = rows(
         "SELECT before_games_on AS day, player_id, offense, defense, net, net_sd "
@@ -85,14 +89,27 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
         "any_value(height) AS height, any_value(exp) AS experience "
         "FROM read_parquet(?) GROUP BY 1", capture / "rosters.parquet",
     )}  # fmt: skip
+    debuts = {int(r["player_id"]): r for r in rows(
+        "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, offense, "
+        "defense, offense + defense AS net FROM read_parquet(?)",
+        e.file("prepare", "debuts.parquet"),
+    )}  # fmt: skip
+    # The model can miss a player's first games when their play-by-play is missing. The rating from
+    # before the first game it did see already knows about those, so it is no projection.
+    started = {int(r["player_id"]): r["day"] for r in rows(
+        "SELECT player_id, min(CAST(game_date AS DATE)) AS day FROM read_parquet(?) "
+        "WHERE game_id NOT LIKE '001%' AND min > 0 GROUP BY 1", capture / "player_logs.parquet",
+    )}  # fmt: skip
+    debuts = {i: r for i, r in debuts.items() if started.get(i, r["day"]) >= r["day"]}
     recent = [d for d in days if d > e.day - timedelta(days=SPARK_DAYS)]
-    listed, profiles = [], {}
+    listed, people = [], {}
     for r in e.table("ratings"):
         if not r["rated"]:
             continue
         who = int(r["player_id"])
         mine = by_player[who]
-        first = mine[0] if mine[0]["day"] == s.opening else None
+        opened = mine[0]["day"] == s.opening
+        first = mine[0] if opened else debuts.get(who)
         nets = {h["day"]: round(h["net"], 2) for h in mine}
         info, log = roster[who], played.get(who, {"games": 0, "minutes": 0.0})
         team = s.teams[r["team_id"]]["abbreviation"] if r["team_id"] else None
@@ -101,9 +118,10 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
             "games": int(log["games"]), "minutes": round(float(log["minutes"])),
             **{k: round(r[k], 2) for k in ("offense", "defense", "net", "net_sd")},
             "projection": round(first["net"], 2) if first else None,
+            "debut": None if opened or not first else first["day"].isoformat(),
             "spark": [nets.get(d) for d in recent],
         })  # fmt: skip
-        profiles[who] = {
+        people[who] = {
             "id": who, "age": info["age"], "height": info["height"],
             "experience": info["experience"],
             "projection": {k: round(first[k], 2) for k in ("offense", "defense", "net")}
@@ -114,7 +132,110 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
                 for h in mine
             ],
         }  # fmt: skip
-    return listed, profiles, [d.isoformat() for d in recent]
+    return listed, people, [d.isoformat() for d in recent]
+
+
+def finished(e: Edition, capture: Path) -> tuple[list[Made], list[Made]]:
+    """This season's regular-season games before today, and everyone's minutes in them."""
+    today = e.day.isoformat()
+    games = rows(
+        "SELECT game_id, CAST(CAST(game_date AS DATE) AS VARCHAR) AS date, "
+        "CAST(home_team_id AS BIGINT) AS home, CAST(away_team_id AS BIGINT) AS away, "
+        "home_pts - away_pts AS margin FROM read_parquet(?) "
+        "WHERE game_id LIKE '002%' AND home_pts IS NOT NULL AND game_date < ? ORDER BY 2, 1",
+        capture / "schedule.parquet", today,
+    )  # fmt: skip
+    logs = rows(
+        "SELECT game_id, CAST(team_id AS BIGINT) AS team_id, player_id, "
+        "CAST(CAST(game_date AS DATE) AS VARCHAR) AS day, CAST(min AS DOUBLE) AS minutes "
+        "FROM read_parquet(?) WHERE game_id LIKE '002%' AND game_date < ? AND min > 0",
+        capture / "player_logs.parquet", today,
+    )  # fmt: skip
+    return games, logs
+
+
+def explain_players(
+    e: Edition,
+    s: Season,
+    capture: Path,
+    listed: list[Made],
+    people: dict[int, Made],
+    results: Mapping[int, Made],
+    minutes: list[Made],
+) -> None:
+    """Fill the profiles: parts of the rating, skills, type, comparisons, matchups, hindsight."""
+    library = profiles.Library.open(e.root, s.start)
+    today = e.day.isoformat()
+    logs = capture / "player_logs.parquet"
+    regular = max(100, min(300, round(12 * max(p["games"] for p in listed))))
+    parts: dict[int, dict[str, dict[str, float]]] = {}
+    for r in rows("SELECT * FROM read_parquet(?)", e.file("prepare", "parts.parquet")):
+        side = parts.setdefault(int(r["player_id"]), {}).setdefault(r["side"], {})
+        side[r["part"]] = round(r["points"], 2)
+    rates = profiles.skills(logs, today, regular)
+    tall = {i: lib.inches(p["height"]) for i, p in people.items()}
+    at, z = profiles.current_style(logs, today, s.start, library, tall)
+    kinds = lib.player_types(z)
+    plays = profiles.play_types(library)
+    guarded = profiles.matchups(
+        capture / "matchups.parquet", sorted({r["game_id"] for r in minutes}), {p["id"]: p["offense"] for p in listed},
+        {p["id"]: p["position"] or "" for p in listed},
+    )  # fmt: skip
+    past = profiles.happened(
+        e.table("impact"),
+        rows("SELECT * FROM read_parquet(?)", e.file("attribution", "attribution.parquet")),
+    )
+    found = {(t, g["game_id"]): g for t, team in results.items() for g in team["games"]}
+    team_of = {(int(r["player_id"]), r["game_id"]): r["team_id"] for r in minutes}
+    for who, about in past.items():
+        for g in about.get("credit", {}).get("log", []):
+            g |= found[team_of[who, g["game_id"]], g["game_id"]]
+    for p in listed:
+        mine = people[p["id"]]
+        spot = at.get(p["id"])
+        p["type"] = kinds[spot][0]["name"] if spot is not None else None
+        mine |= {
+            "parts": parts[p["id"]], "skills": rates.get(p["id"], []), "regular_minutes": regular,
+            "types": kinds[spot] if spot is not None else [],
+            "similar": [] if spot is None else
+            profiles.comparisons(p["id"], z[spot], mine["age"], library),
+            "play_types": plays.get(p["id"], {}), "matchups": guarded.get(p["id"]),
+            "happened": past.get(p["id"]),
+        }  # fmt: skip
+
+
+def team_pages(
+    e: Edition, s: Season, listed: list[Made], results: Mapping[int, Made], logs: list[Made]
+) -> Made:
+    """Every team's results, rotation and lineups."""
+    before = {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
+        "SELECT player_id, before_games_on AS day, net FROM read_parquet(?) "
+        "WHERE before_games_on >= ?", e.file("prepare", "ratings.parquet"), s.opening,
+    )}  # fmt: skip
+    before |= {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
+        "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, "
+        "offense + defense AS net FROM read_parquet(?)", e.file("prepare", "debuts.parquet"),
+    )}  # fmt: skip
+    now = {p["id"]: p["net"] for p in listed}
+    used, average = teams.rotations(logs, before, now)
+    panel = e.possessions(s.start)
+    fives = teams.lineups(panel)
+    names = {p["id"]: p["name"] for p in listed}
+    out = []
+    for team, about in s.teams.items():
+        if team not in results or team not in used:
+            continue
+        rotation = used[team]
+        for r in rotation["players"]:
+            r["name"], r["net"] = names.get(r["id"]), now.get(r["id"])
+        shown = teams.lineup_rows(fives.get(str(team), {}), now, average)
+        for r in shown:
+            r["names"] = [names.get(i, str(i)) for i in r["players"]]
+        out.append({"id": team, **about, **results[team], **rotation, "lineups": shown})
+    return {
+        "teams": sorted(out, key=lambda t: -t["strength"]),
+        "possession_games": len(np.unique(panel["game_code"])), "games": sum(len(t["games"]) for t in results.values()) // 2,
+    }  # fmt: skip
 
 
 def games(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], int]:
@@ -163,7 +284,7 @@ def build(root: Path, now: datetime) -> Path:
     e = Edition.open(root)
     capture = e.capture()
     s = season(capture, e.day)
-    listed, profiles, recent = players(e, s, capture)
+    listed, people, recent = players(e, s, capture)
     target = root / "site" / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     private_output(target)
     meta = {
@@ -174,11 +295,22 @@ def build(root: Path, now: datetime) -> Path:
         "version": e.manifest["source_tree"][:8], "export": e.export.name,
         "manifest_sha256": sha256_file(e.export / "manifest.json"), "sources": SOURCES,
     }  # fmt: skip
+    schedule, minutes = finished(e, capture)
+    results = teams.standings(schedule)
+    for team in results.values():
+        for g in team["games"]:
+            g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
+    explain_players(e, s, capture, listed, people, results, minutes)
     pages: dict[str, Any] = {
         "edition": meta,
-        "players": {"days": recent, "players": listed},
+        "players": {
+            "days": recent,
+            "players": listed,
+            "last": f"{s.start - 1}–{s.start % 100:02d}",
+        },
         "record": track_record(e, s, capture),
-        **{f"players/{i}": p for i, p in profiles.items()},
+        "teams": team_pages(e, s, listed, results, minutes),
+        **{f"players/{i}": p for i, p in people.items()},
     }
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)

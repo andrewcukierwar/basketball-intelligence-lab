@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import numpy as np
 
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
@@ -102,6 +103,19 @@ class Edition:
             raise SourceError("the download changed after the export")
         sdv_live.load_capture(path)
         return path
+
+    def possessions(self, season: int) -> dict[str, Any]:
+        """The night's possession table for ``season``, checked down from the season receipt."""
+        folder = self.file("season", "season/extension.json").parent
+        record = _json(folder / "extension.json")
+        panel = folder / "panel-cache-v2"
+        if sha256_file(panel / "manifest.json") != record["panel_manifest_sha256"]:
+            raise SourceError("the possession tables changed after the export")
+        entry = _json(panel / "manifest.json")["seasons"][str(season)]
+        if sha256_file(panel / entry["file"]) != entry["sha256"]:
+            raise SourceError(f"{entry['file']} changed after the export")
+        with np.load(panel / entry["file"], allow_pickle=False) as z:
+            return {k: z[k] for k in z.files}
 
 
 def rows(sql: str, *parameters: Any) -> list[dict[str, Any]]:

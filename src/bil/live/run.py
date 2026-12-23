@@ -48,7 +48,8 @@ NIGHTLY: dict[str, tuple[str, ...]] = {
     "season": (), "ratings": ("season",), "shared": ("ratings",), "prepare": ("shared",),
     "v10": ("shared",), "minutes": ("shared",), "played": ("shared",), "joint": ("prepare",),
     "totals": ("v10", "minutes"), "downstream": ("joint", "totals", "played"),
-    "impact": ("v10",), "export": ("downstream", "impact"),
+    "impact": ("v10",), "attribution": ("joint", "v10"),
+    "export": ("downstream", "impact", "attribution"),
 }  # fmt: skip
 REFRESH: dict[str, tuple[str, ...]] = {
     "reports": (), "shared": ("reports",), "v10": ("shared",), "minutes": ("shared",),
@@ -57,8 +58,8 @@ REFRESH: dict[str, tuple[str, ...]] = {
 }  # fmt: skip
 
 
-#: The one step that is hindsight has its own program, which no forecasting code imports.
-PROGRAM = {"impact": "bil.live.postgame_step"}
+#: The steps that are hindsight have their own program, which no forecasting code imports.
+PROGRAM = {"impact": "bil.live.postgame_step", "attribution": "bil.live.postgame_step"}
 
 
 class RunError(RuntimeError):

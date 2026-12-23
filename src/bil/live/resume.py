@@ -54,6 +54,8 @@ class Saved:
     points: tuple[Point, ...] = ()
     read: dict[int, Read] = field(default_factory=dict)
     snapshots: dict[int, pure.Snapshot] = field(default_factory=dict)
+    # This season's newcomers to the filter: day, offense and defense before their first game
+    entered: dict[int, tuple[int, float, float]] = field(default_factory=dict)
 
 
 def _digest(blocks: Sequence[pure.Block], players: IntArray) -> str:
@@ -140,6 +142,7 @@ def ratings(
     out: dict[int, pure.Snapshot] = {}
     read: dict[int, Read] = {}
     points: list[Point] = []
+    entered: dict[int, tuple[int, float, float]] = {}
     if point is None or saved is None:
         state = joint._start(rules, shape)
         previous: int | None = None
@@ -153,6 +156,7 @@ def ratings(
         out = {d: v for d, v in saved.snapshots.items() if d <= point.day}
         read = {d: v for d, v in saved.read.items() if d <= point.day}
         points = [p for p in saved.points if p.day <= point.day and p.season < season_of[today]]
+        entered = {p: v for p, v in saved.entered.items() if v[0] <= point.day}
 
     def keep(day: int, season: int) -> Point:
         return Point(
@@ -170,6 +174,7 @@ def ratings(
             points = [keep(previous, current)]
         if current is not None and season_of[day] != current:
             state = joint._new_season(state, day, last_seen, rules, shape)
+            entered = {}
         elif previous is not None:
             joint._drift(state, day - previous, rules, shape)
         previous, current = day, season_of[day]
@@ -182,6 +187,13 @@ def ratings(
             if seen >= day:
                 raise ValueError("a snapshot would include its own or later days")
             out[day] = joint._snapshot(state, players, (o, d), day, seen)
+        new = np.setdiff1d(_present(state.players, todays), state.players)
+        if new.size and state.players.size:
+            middle = _middle(state, o, 0), _middle(state, d, 1)
+            for p in new.tolist():
+                entered[int(players[p])] = (
+                    day, float(o[p, 0] - middle[0]), float(d[p, 0] - middle[1]),
+                )  # fmt: skip
         for b in todays:
             state = joint._enter(state, b.players, rules, shape)
             k = state.players.size
@@ -203,9 +215,16 @@ def ratings(
     before = {d: v for d, v in out.items() if d < today}
     kept = replace(
         saved or Saved(s, tuple(sorted(shot))), settings=s, shot_seasons=tuple(sorted(shot)),
-        points=tuple(points), read=read, snapshots=before,
+        points=tuple(points), read=read, snapshots=before, entered=entered,
     )  # fmt: skip
     return out, kept, point.day if point else None
+
+
+def _middle(state: joint._State, prior: FloatArray, side: int) -> float:
+    """What ``joint._snapshot`` takes off every rating so that they average zero."""
+    start = pure.FIXED + side * state.players.size
+    known = state.mean[0, start : start + state.players.size]
+    return float((prior[state.players, 0] + known).mean())
 
 
 def _count(order: Sequence[int], day: int) -> int:

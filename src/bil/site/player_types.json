@@ -1,0 +1,188 @@
+{
+ "about": "Ten k-means groups of 2015-16 to 2025-26 player-seasons with 500+ minutes, on bil.site.library's style numbers (#797). Names are ours.",
+ "style": [
+  "usage",
+  "threes",
+  "free_throws",
+  "assists",
+  "turnovers",
+  "offensive_rebounds",
+  "defensive_rebounds",
+  "steals",
+  "blocks",
+  "fouls",
+  "height"
+ ],
+ "types": [
+  {
+   "name": "Rim-running center",
+   "about": "Finishes near the basket, rebounds and blocks shots",
+   "centre": [
+    -0.66,
+    -1.741,
+    1.576,
+    -0.723,
+    -0.103,
+    2.237,
+    1.429,
+    -0.328,
+    1.708,
+    1.187,
+    1.262
+   ]
+  },
+  {
+   "name": "Offensive big",
+   "about": "A big who scores and creates for others",
+   "centre": [
+    1.327,
+    -0.926,
+    0.989,
+    0.683,
+    1.428,
+    1.011,
+    1.85,
+    0.074,
+    0.772,
+    0.392,
+    1.224
+   ]
+  },
+  {
+   "name": "Lead creator",
+   "about": "Runs the offense: high usage and many assists",
+   "centre": [
+    1.739,
+    -0.065,
+    0.495,
+    1.907,
+    1.843,
+    -0.573,
+    -0.246,
+    0.381,
+    -0.518,
+    -0.632,
+    -0.85
+   ]
+  },
+  {
+   "name": "Three-point specialist",
+   "about": "Mostly shoots threes and seldom has the ball",
+   "centre": [
+    -0.899,
+    1.244,
+    -0.857,
+    -0.756,
+    -1.09,
+    -0.542,
+    -0.577,
+    -0.404,
+    -0.453,
+    -0.179,
+    -0.098
+   ]
+  },
+  {
+   "name": "Disruptive wing",
+   "about": "Many steals and a small role on offense",
+   "centre": [
+    -0.642,
+    0.077,
+    -0.175,
+    -0.274,
+    -0.351,
+    -0.078,
+    -0.266,
+    1.419,
+    -0.058,
+    0.298,
+    -0.254
+   ]
+  },
+  {
+   "name": "Off-ball guard",
+   "about": "A smaller scorer who shoots many threes",
+   "centre": [
+    0.052,
+    0.591,
+    -0.632,
+    -0.091,
+    -0.301,
+    -0.726,
+    -0.776,
+    -0.296,
+    -0.657,
+    -0.635,
+    -0.73
+   ]
+  },
+  {
+   "name": "Stretch forward",
+   "about": "A taller player who shoots from outside and rebounds",
+   "centre": [
+    -0.243,
+    0.275,
+    -0.252,
+    -0.603,
+    -0.505,
+    0.049,
+    0.362,
+    -0.549,
+    0.031,
+    0.072,
+    0.656
+   ]
+  },
+  {
+   "name": "Table-setting guard",
+   "about": "A small guard who passes first",
+   "centre": [
+    0.084,
+    0.056,
+    -0.343,
+    1.334,
+    0.613,
+    -0.702,
+    -0.73,
+    0.639,
+    -0.624,
+    -0.363,
+    -1.362
+   ]
+  },
+  {
+   "name": "Scoring wing",
+   "about": "A mid-size, high-usage scorer",
+   "centre": [
+    0.973,
+    -0.259,
+    0.518,
+    0.264,
+    0.495,
+    -0.342,
+    0.043,
+    -0.193,
+    -0.382,
+    -0.683,
+    0.049
+   ]
+  },
+  {
+   "name": "Inside big",
+   "about": "Rebounds and protects the rim in a smaller role",
+   "centre": [
+    -0.221,
+    -0.913,
+    0.299,
+    -0.653,
+    -0.184,
+    0.995,
+    0.617,
+    -0.498,
+    1.201,
+    1.063,
+    1.08
+   ]
+  }
+ ]
+}

@@ -1,0 +1,306 @@
+import React from "react";
+import { shortDay, signed, percent, Table } from "./lib.jsx";
+
+const PARTS = {
+  scoring: "Scoring",
+  threes: "Three-point shooting",
+  playmaking: "Passing and turnovers",
+  rebounding: "Rebounding",
+  defensive_plays: "Steals, blocks and fouls",
+  team_results: "Box plus-minus and team results",
+  minutes: "Minutes played",
+  experience: "Age and experience",
+  other: "Not split by skill",
+  on_court: "Results with this player on court",
+};
+const season = (s) => `${s}–${String((s + 1) % 100).padStart(2, "0")}`;
+
+/** Bars left and right of zero on one shared scale. */
+export function Bars({ rows, format = signed, label }) {
+  const most = Math.max(...rows.map((r) => Math.abs(r.value)), 0.1);
+  return (
+    <ul className="bars" aria-label={label}>
+      {rows.map((r) => (
+        <li key={r.name}>
+          <span>{r.name}</span>
+          <i aria-hidden="true">
+            <b
+              className={r.value < 0 ? "minus" : "plus"}
+              style={{ width: `${(50 * Math.abs(r.value)) / most}%` }}
+            />
+          </i>
+          <strong>{format(r.value)}</strong>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Parts({ parts, p }) {
+  return (
+    <section>
+      <h2>What the rating is made of</h2>
+      <div className="halves">
+        {["offense", "defense"].map((side) => (
+          <div key={side}>
+            <h3>
+              {side === "offense" ? "Offense" : "Defense"} {signed(p[side])}
+            </h3>
+            <Bars
+              label={`Parts of the ${side} rating`}
+              rows={Object.entries(PARTS)
+                .filter(([key]) => key in parts[side])
+                .map(([key, name]) => ({ name, value: parts[side][key] }))}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="note">
+        The parts add up to the rating. All but the last come from the box
+        score, and the split into skills is approximate: “Not split by skill” is
+        what it misses. The last is what the box score does not explain: how the
+        team does with this player on court, after counting the other nine. Box
+        score numbers move together, so read each part as a share of the
+        estimate and not as proof of what one skill is worth.
+      </p>
+    </section>
+  );
+}
+
+function Skills({ d }) {
+  if (!d.skills.length) return null;
+  return (
+    <section>
+      <h2>Skills this season</h2>
+      <ul className="bars ranks">
+        {d.skills.map((r) => (
+          <li key={r.name}>
+            <span>{r.name}</span>
+            <i aria-hidden="true">
+              <b style={{ width: `${r.percentile}%` }} />
+            </i>
+            <strong>{r.value.toFixed(1)}</strong>
+            <em>{r.percentile}</em>
+          </li>
+        ))}
+      </ul>
+      <p className="note">
+        The second number is the percentile among players with{" "}
+        {d.regular_minutes}+ minutes this season; higher is better, also for
+        turnovers and fouls. Raw rates, so early-season numbers jump around.
+      </p>
+    </section>
+  );
+}
+
+function Type({ d }) {
+  if (!d.types.length)
+    return (
+      <section>
+        <h2>Player type</h2>
+        <p>Too few minutes so far to name a type.</p>
+      </section>
+    );
+  const [first, second] = d.types;
+  return (
+    <section>
+      <h2>Player type: {first.name}</h2>
+      <p className="lede">
+        {first.about}. {percent(first.share)} {first.name.toLowerCase()},{" "}
+        {percent(second.share)} {second.name.toLowerCase()}.
+      </p>
+      <Table
+        columns={[
+          { key: "name", title: "Most similar seasons", text: true },
+          { key: "season", title: "Season", show: (r) => season(r.season) },
+          { key: "age", title: "Age", show: (r) => r.age ?? "—" },
+          { key: "similarity", title: "Similarity" },
+          { key: "net", title: "Rating then", show: (r) => signed(r.net) },
+        ]}
+        rows={d.similar}
+      />
+      <p className="note">
+        Compared by style (what a player does and how often), height and age,
+        not by how good the player is. 100 would be identical. Types and their
+        names are ours, from every season since 2015–16. Early in a season this
+        player’s style also counts half of last season.
+      </p>
+    </section>
+  );
+}
+
+function PlayTypes({ d, last }) {
+  const sides = Object.entries(d.play_types);
+  if (!sides.length) return null;
+  return (
+    <section>
+      <h2>Play types last season</h2>
+      <div className="halves">
+        {sides.map(([side, list]) => (
+          <div key={side}>
+            <h3>{side === "offense" ? "With the ball" : "Defending"}</h3>
+            <Table
+              columns={[
+                { key: "name", title: "Play", text: true },
+                { key: "share", title: "Share", show: (r) => percent(r.share) },
+                {
+                  key: "points",
+                  title: "Points",
+                  show: (r) => r.points.toFixed(2),
+                },
+                {
+                  key: "percentile",
+                  title: "Pct.",
+                  show: (r) => r.percentile ?? "—",
+                },
+              ]}
+              rows={list.map((r) => ({ ...r, id: r.name }))}
+            />
+          </div>
+        ))}
+      </div>
+      <p className="note">
+        {last}: this source has no play types for the current season. Points per
+        possession; a higher percentile is better on both sides. No percentile
+        under 20 possessions.
+      </p>
+    </section>
+  );
+}
+
+function Matchups({ m, names }) {
+  if (!m) return null;
+  return (
+    <section>
+      <h2>Whom this player guards</h2>
+      <p className="lede">
+        The average opponent guarded this season has an offense rating of{" "}
+        <b>{signed(m.faced)}</b>, tougher than {m.percentile}% of defenders
+        face. {percent(m.positions.G)} guards, {percent(m.positions.F)}{" "}
+        forwards, {percent(m.positions.C)} centers.
+      </p>
+      <Table
+        columns={[
+          {
+            key: "id",
+            title: "Guarded most",
+            text: true,
+            show: (r) =>
+              names[r.id] ? (
+                <a href={"/players/" + r.id}>{names[r.id]}</a>
+              ) : (
+                "Unrated player"
+              ),
+          },
+          { key: "possessions", title: "Possessions" },
+          { key: "points", title: "Points scored" },
+        ]}
+        rows={m.most}
+      />
+      <p className="note">
+        From the NBA’s matchup tracking, over {m.possessions} partial
+        possessions. Points scored are the opponent’s against this defender;
+        help and switches make them a loose measure.
+      </p>
+    </section>
+  );
+}
+
+function Happened({ h }) {
+  if (!h) return null;
+  const credit = h.credit;
+  return (
+    <section className="hindsight">
+      <h2>What actually happened</h2>
+      <p>
+        Results so far, not a forecast. None of this feeds the rating above or
+        any prediction.
+      </p>
+      {h.adjusted && (
+        <dl className="tiles">
+          {[
+            ["Impact on results", h.raw.net],
+            ["From luck", h.luck.net],
+            ["Without the luck", h.adjusted.net],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{signed(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {h.adjusted && (
+        <p className="note">
+          Points per 100 possessions, counting teammates and opponents. Luck is
+          mostly how well others shot threes and free throws. Likely within ±
+          {(1.96 * h.sd).toFixed(1)}. Over{" "}
+          {h.possessions.toLocaleString("en-US")} possessions, about{" "}
+          {signed(h.points)} points on the scoreboard.
+        </p>
+      )}
+      {credit && (
+        <>
+          <h3>
+            Credit for each play: {signed(credit.points)} points,{" "}
+            {signed(credit.wpa, 2)} wins in {credit.games} games
+          </h3>
+          <Bars
+            label="Points by kind of play"
+            rows={credit.parts.map((r) => ({ name: r.name, value: r.points }))}
+          />
+          <p className="note">
+            Each game’s margin is shared out over its plays. About a point a
+            game goes to no one, and games without complete play-by-play are
+            left out. Defenders share the credit for a stop, and a passer shares
+            an assisted shot. Shot quality is the look; shot making is hitting
+            more or fewer than an average player would from there. Wins add up
+            how much each play moved the chance to win.
+          </p>
+          <details>
+            <summary>Game by game</summary>
+            <Table
+              columns={[
+                {
+                  key: "date",
+                  title: "Game",
+                  text: true,
+                  show: (r) =>
+                    `${shortDay(r.date)} ${r.where === "home" ? "vs" : "at"} ${r.opponent}`,
+                },
+                {
+                  key: "margin",
+                  title: "Team margin",
+                  show: (r) => signed(r.margin, 0),
+                },
+                {
+                  key: "points",
+                  title: "Points",
+                  show: (r) => signed(r.points),
+                },
+                { key: "wpa", title: "Wins", show: (r) => signed(r.wpa, 2) },
+              ]}
+              rows={[...credit.log]
+                .reverse()
+                .map((r) => ({ ...r, id: r.game_id }))}
+            />
+          </details>
+        </>
+      )}
+    </section>
+  );
+}
+
+export function Explained({ p, d, players, last }) {
+  const names = Object.fromEntries(players.map((q) => [q.id, q.name]));
+  return (
+    <>
+      <Parts parts={d.parts} p={p} />
+      <Skills d={d} />
+      <Type d={d} />
+      <PlayTypes d={d} last={last} />
+      <Matchups m={d.matchups} names={names} />
+      <Happened h={d.happened} />
+    </>
+  );
+}

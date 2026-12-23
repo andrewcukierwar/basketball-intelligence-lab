@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from bil.evaluation import bil_joint_run as joint
 from bil.evaluation import bil_xrapm_daily as daily
@@ -23,7 +25,7 @@ from bil.evaluation import m12_frontier as fr
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_strength as st
 from bil.evaluation.sub13_baseline import Forecast
-from bil.live import resume
+from bil.live import explain, resume
 from bil.models import bil_joint
 from bil.models import bil_xrapm_pure as model
 from bil.models import sub13_v4 as v4
@@ -40,8 +42,11 @@ class Prepared:
 def rate(
     days: st.Inputs, shots: Mapping[int, Mapping[tuple[int, int], float]], data: Path, panel: Path,
     saved: resume.Saved | None,
-) -> tuple[dict[int, model.Snapshot], resume.Saved, int | None]:  # fmt: skip
-    """``bil_joint_run.rate``, but the filter may continue from ``saved``."""
+) -> tuple[dict[int, model.Snapshot], resume.Saved, int | None, explain.Table]:  # fmt: skip
+    """``bil_joint_run.rate``, but the filter may continue from ``saved``.
+
+    Also returns the parts of the newest day's ratings.
+    """
     wanted = [(w.season, w.cutoff) for w in days.weeks]
     last = max(y for y, _ in wanted)
     listed, seasons = model.panel_seasons(panel, last)
@@ -62,7 +67,12 @@ def rate(
     xspm = joint.carried(joint.xspm_table(days, players), steps, {d: y for y, d in steps})
     prior = bil_joint.mixed_prior(running, xspm, bil_joint.SETTINGS.xspm)
     shot_seasons = [y for y, m in shots.items() if m]
-    return resume.ratings(blocks, prior, players, wanted, shot_seasons, saved)
+    made, kept, after = resume.ratings(blocks, prior, players, wanted, shot_seasons, saved)
+    season, today = max(wanted, key=lambda w: w[1])
+    ((_, _, features),) = model.stream_box_features(logs, players, [(season, today)], birth, draft)
+    offense, defense = (bil_joint.SETTINGS.filter.shrink * p for p in prior[today])
+    parts = explain.table(made[today], features.astype(float), (offense, defense), players)
+    return made, kept, after, parts
 
 
 def prepare(
@@ -79,10 +89,12 @@ def prepare(
     shots = got["xpts_by_yr"]
     if {y for y, m in shots.items() if m} != set(v4.AUDITED_SHOT_SHA256) & set(shots):
         raise ValueError("a season with shot data has no shots")
-    snapshots, kept, after = rate(days, shots, data, panel, saved)
+    snapshots, kept, after, parts = rate(days, shots, data, panel, saved)
     if min(day - s.evidence_day for day, s in snapshots.items()) < 1:
         raise ValueError("a rating uses a possession from its own day")
     joint.write_ratings(snapshots, output)
+    for name, rows in (("parts", parts), ("debuts", explain.debuts(kept.entered))):
+        pq.write_table(pa.table(rows), output.with_name(f"{name}.parquet"))
     return Prepared(days, snapshots, live.net_spreads(output)), kept, after
 
 

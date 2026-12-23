@@ -10,12 +10,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import duckdb
+import numpy as np
 import pytest
 
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export
-from bil.site import build, record, source
+from bil.site import build, library, profiles, record, source, teams
 
 TODAY = date(2026, 10, 24)
 OPENING = date(2026, 10, 20)
@@ -62,6 +63,42 @@ def _parquet(path: Path, sql: str) -> None:
     duckdb.execute(f"COPY ({sql}) TO '{path}' (FORMAT parquet)")
 
 
+def _panel(folder: Path) -> None:
+    """Two possessions for each side: T1's five (with player 7) scores 1 point on each."""
+    cache = folder / "panel-cache-v2"
+    cache.mkdir(parents=True)
+    ours, theirs = [7, 11, 12, 13, 14], [21, 22, 23, 24, 25]
+    a, b = str(TEAMS[1]), str(TEAMS[0])
+    np.savez(
+        cache / "s2026.npz",
+        seg_possession=np.arange(4), seg_share=np.ones(4), regular=np.ones(4, bool),
+        y_pp100=np.array([100.0, 0.0, 100.0, 0.0]), game_code=np.zeros(4, int),
+        offense_team=np.array([a, b, a, b]), defense_team=np.array([b, a, b, a]),
+        seg_offense=np.array([ours, theirs] * 2), seg_defense=np.array([theirs, ours] * 2),
+    )  # fmt: skip
+    digest = sha256_file(cache / "s2026.npz")
+    (cache / "manifest.json").write_text(
+        json.dumps({"seasons": {"2026": {"file": "s2026.npz", "sha256": digest}}})
+    )
+    (folder / "extension.json").write_text(
+        json.dumps({"panel_manifest_sha256": sha256_file(cache / "manifest.json")})
+    )
+
+
+def _library(folder: Path) -> None:
+    folder.mkdir()
+    zeros = ", ".join(f"(0.1 * n)::DOUBLE AS z_{k}" for k in library.STYLE)
+    sums = ", ".join(f"1000.0::DOUBLE AS {k}" for k in library.SUMS)
+    _parquet(folder / "seasons.parquet",
+             f"SELECT 2025 - CAST(n AS INTEGER) AS season, 50 + n AS player_id, 'Past ' || n AS name, "  # noqa: E501
+             f"25.0::DOUBLE AS age, 1.0::DOUBLE AS net, {zeros}, {sums} FROM range(6) t(n)")  # fmt: skip
+    _parquet(folder / "play_types.parquet",
+             "SELECT 7 AS player_id, 300 AS off_poss_listed, 200 AS off_isolation_poss, "
+             "210 AS off_isolation_pts, 0.67 AS off_isolation_share")  # fmt: skip
+    files = {p.name: sha256_file(p) for p in folder.glob("*.parquet")}
+    (folder / "manifest.json").write_text(json.dumps({"last_season": 2025, "files": files}))
+
+
 def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path:
     """One finished nightly run and its export, as ``bil.live.run`` leaves them."""
     run = root / "runs/2026-10-24/nightly-20261024T160000Z"
@@ -76,16 +113,29 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
         f"""
         SELECT '00226000' || lpad(CAST(i AS VARCHAR), 2, '0') AS game_id, 2027 AS season,
           CAST(DATE '2026-10-20' + CAST(i AS INTEGER) AS VARCHAR) AS game_date,
-          t AS home_team_id, 'T' || i AS home_team_abbreviation, 'Team ' || i AS home_team_name,
+          t AS home_team_id, lead(t, 1, 1610612737) OVER (ORDER BY i) AS away_team_id, 'T' || i AS home_team_abbreviation, 'Team ' || i AS home_team_name,
           CASE WHEN i < 4 THEN 105 END AS home_pts, CASE WHEN i < 4 THEN 100 END AS away_pts
         FROM (VALUES {teams}) v(i, t)""",
     )
     _parquet(capture / "rosters.parquet", "SELECT * FROM (VALUES (7, 'G', 25.0, '6-3', '4'), "
              "(8, 'C', 20.0, '7-0', 'R')) v(player_id, position, age, height, exp)")  # fmt: skip
-    _parquet(capture / "player_logs.parquet", "SELECT * FROM (VALUES "
-             "(7, '0022600000', '2026-10-20', 30.0), (7, '0022600001', '2026-10-21', 31.0), "
-             "(7, '0022600004', '2026-10-24', 40.0), (7, '0012600001', '2026-10-05', 9.0), "
-             "(8, '0022600002', '2026-10-22', 5.0)) v(player_id, game_id, game_date, min)")  # fmt: skip
+    _parquet(
+        capture / "player_logs.parquet",
+        """
+        SELECT *, 60.0 AS poss, 20 AS pts, 15 AS fga, 5 AS fg3a, 2 AS fg3m, 4 AS fta, 2 AS tov,
+          1 AS stl, 0 AS blk, 3 AS pf, 0.2 AS usg_pct, 0.1 AS ast_pct, 0.05 AS oreb_pct,
+          0.15 AS dreb_pct
+        FROM (VALUES (7, 1610612738, '0022600000', '2026-10-20', 60.0),
+          (7, 1610612738, '0022600001', '2026-10-21', 61.0),
+          (7, 1610612738, '0022600004', '2026-10-24', 40.0),
+          (7, 1610612738, '0012600001', '2026-10-05', 9.0),
+          (8, 1610612739, '0022600002', '2026-10-22', 5.0))
+          v(player_id, team_id, game_id, game_date, min)""",
+    )
+    _parquet(capture / "matchups.parquet", "SELECT * FROM (VALUES "
+             "('0022600000', 7, 8, 60.0::DOUBLE, 120.0::DOUBLE, 30), ('0022600004', 7, 9, 60.0, 900.0, 30)) "
+             "v(game_id, def_person_id, off_person_id, matchup_minutes_sort, "
+             "partial_possessions, player_points)")  # fmt: skip
     (capture / "capture.json").write_text(json.dumps(
         {n: {"sha256": sha256_file(capture / f"{n}.parquet")} for n in sdv_live.ASSETS}
     ))  # fmt: skip
@@ -97,6 +147,18 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
           (1.5 + d)::DOUBLE AS net, 1.0::DOUBLE AS net_sd
         FROM range(-3, 5) t(d), (VALUES (7), (8)) v(p) WHERE p = 7 OR d >= 3""",
     )
+    _parquet(run / "parts.parquet", "SELECT * FROM (VALUES (7, 'offense', 'scoring', 5.0::DOUBLE), "
+             "(7, 'defense', 'on_court', 0.5), (8, 'offense', 'scoring', 5.0::DOUBLE), "
+             "(8, 'defense', 'on_court', 0.5)) v(player_id, side, part, points)")  # fmt: skip
+    debut = date(2026, 10, 22).toordinal()
+    _parquet(run / "debuts.parquet",
+             f"SELECT 8 AS player_id, {debut} AS day, 1.0::DOUBLE AS offense, -0.5::DOUBLE AS defense")  # fmt: skip
+    values = ", ".join(f"1.5::DOUBLE AS postgame_{m}_{k}" for m in ("points", "wpa")
+                       for k in ("total", *profiles.COMPONENTS))  # fmt: skip
+    _parquet(run / "attribution.parquet",
+             f"SELECT 7 AS player_id, '0022600001' AS game_id, {values}")  # fmt: skip
+    _panel(run / "season")
+    _library(root / "library")
     pool = [SimpleNamespace(game_id=22500001 + n, season=2025, day=date(2025, 11, 1 + n),
                             home_team=str(TEAMS[0]), away_team=str(TEAMS[1]), neutral=False,
                             margin=4.0) for n in range(3)]  # fmt: skip
@@ -106,12 +168,14 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     (run / "shared.pkl").write_bytes(pickle.dumps(SimpleNamespace(pool=pool)))
     made = {str(g.game_id): [2.0, 0.6] for g in pool}
     (run / "joint.json").write_text(json.dumps({"joint_context": made}))
-    for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json")):  # fmt: skip  # noqa: E501
+    for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
+                       ("attribution", "attribution.parquet")):  # fmt: skip
+        listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
         (run / f"steps/{step}.json").write_text(
-            json.dumps({"files": {file: sha256_file(run / file)}})
-        )  # noqa: E501
+            json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
+        )
     (run / "steps/season.json").write_text(json.dumps(
-        {"files": {}, "checks": {"capture_sha256": sha256_file(capture / "capture.json")}}
+        {"files": {"season/extension.json": sha256_file(run / "season/extension.json")}, "checks": {"capture_sha256": sha256_file(capture / "capture.json")}}
     ))  # fmt: skip
     folder = root / "exports/2026-10-24/20261024T160000Z-nightly"
     folder.mkdir(parents=True)
@@ -123,6 +187,10 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
                     {"player_id": 8, "player": "Rookie", "team_id": None, **rating},
                     {"player_id": 9, "player": "Unrated", "team_id": TEAMS[0], **rating,
                      "rated": False}],
+        "impact": [{"postgame_player_id": 7, "postgame_possessions": 99.6, "postgame_sd_net": 2.0,
+                    "postgame_raw_points": 5.0, "postgame_raw_points_over_replacement": 6.0,
+                    **{f"postgame_{k}_{s}": 1.0 for k in ("raw", "adjusted", "luck")
+                       for s in ("off", "def", "net")}}],
     })  # fmt: skip
     (folder / "manifest.json").write_text(json.dumps({
         "schema": "1.0", "day": "2026-10-24", "as_of": "2026-10-24T16:00:00+00:00",
@@ -152,14 +220,46 @@ def test_build(tmp_path: Path) -> None:
     page = _page(made, "players")
     vet, rookie = page["players"]
     assert page["days"] == [f"2026-10-{d}" for d in range(20, 25)]
-    assert (vet["games"], vet["minutes"], vet["team"]) == (2, 61, "T0")  # not preseason or today
+    assert (vet["games"], vet["minutes"], vet["team"]) == (2, 121, "T0")  # not preseason or today
     assert vet["projection"] == 1.5 and vet["spark"] == [1.5, 2.5, 3.5, 4.5, 5.5]
-    assert rookie["projection"] is None and rookie["spark"] == [None, None, None, 4.5, 5.5]
+    assert (rookie["projection"], rookie["debut"], vet["debut"]) == (0.5, "2026-10-22", None)
+    assert rookie["spark"] == [None, None, None, 4.5, 5.5]
     assert rookie["team"] is None
     assert len(_page(made, "players/8")["history"]) == 2
+    d = _page(made, "players/7")
+    assert d["parts"] == {"offense": {"scoring": 5.0}, "defense": {"on_court": 0.5}}
+    assert {r["name"]: r["value"] for r in d["skills"]}["Points per 75"] == 25.0
+    assert d["types"][0]["name"] == vet["type"] and rookie["type"] is None  # 5 minutes
+    assert [r["season"] for r in d["similar"]][:1] and len(d["similar"]) == profiles.COMPARED
+    assert d["play_types"]["offense"][0]["points"] == 1.05
+    assert d["matchups"]["possessions"] == 120  # today's game is not counted
+    assert d["matchups"]["positions"]["C"] == 1.0
+    game = d["happened"]["credit"]["log"][0]
+    assert (game["where"], game["opponent"], game["margin"]) == ("home", "T2", 5)
+    squads = _page(made, "teams")
+    assert (squads["games"], squads["possession_games"]) == (4, 1)
+    one = next(t for t in squads["teams"] if t["abbreviation"] == "T1")
+    assert (one["wins"], one["losses"], one["margin"]) == (1, 1, 0.0)
+    assert one["lineups"] == []  # two possessions are far under the floor
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0
+
+
+def test_a_debut_the_model_saw_late_is_no_projection(tmp_path: Path) -> None:
+    run = _live(tmp_path)
+    logs = run / "capture/player_logs.parquet"
+    earlier = tmp_path / "logs.parquet"
+    _parquet(earlier, f"SELECT * FROM read_parquet('{logs}') UNION ALL SELECT * REPLACE "
+             f"('0022600001' AS game_id, '2026-10-21' AS game_date) FROM read_parquet('{logs}') "
+             "WHERE player_id = 8")  # fmt: skip
+    earlier.replace(logs)
+    capture = run / "capture/capture.json"
+    listed = json.loads(capture.read_text()) | {"player_logs": {"sha256": sha256_file(logs)}}
+    capture.write_text(json.dumps(listed))
+    e = build.Edition.open(tmp_path)
+    made, _, _ = build.players(e, build.season(run / "capture", e.day), run / "capture")
+    assert [p["projection"] for p in made] == [1.5, None]
 
 
 @pytest.mark.parametrize("clock_given", [False, True])
@@ -176,6 +276,10 @@ def test_only_forecasts_written_before_tip_are_sealed(tmp_path: Path, clock_give
     [
         ("ratings.parquet", "changed after"), ("shared.pkl", "changed after"),
         ("joint.json", "changed after"), ("steps/joint.json", "receipt changed"),
+        ("parts.parquet", "changed after"), ("attribution.parquet", "changed after"),
+        ("season/panel-cache-v2/s2026.npz", "changed after"),
+        ("season/panel-cache-v2/manifest.json", "possession tables changed"),
+        ("../../../library/seasons.parquet", "after the library"),
         ("capture/rosters.parquet", "changed after"), ("capture/capture.json", "download changed"),
     ],
 )  # fmt: skip
@@ -222,6 +326,56 @@ def test_refuses_an_export_no_run_made(tmp_path: Path) -> None:
 def test_refuses_two_different_scores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _live(tmp_path)
     monkeypatch.setattr(build, "rows", lambda sql, *p: [{"game_id": "0022600000", "margin": 1.0}]
-                        if "margin" in sql else source.rows(sql, *p))  # fmt: skip
+                        if sql.startswith("SELECT game_id, home_pts") else source.rows(sql, *p))  # fmt: skip
     with pytest.raises(source.SourceError, match="different scores"):
         build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
+
+
+def test_lineups_count_points_for_and_against(tmp_path: Path) -> None:
+    _panel(tmp_path / "season")
+    with np.load(tmp_path / "season/panel-cache-v2/s2026.npz") as z:
+        panel = {k: z[k] for k in z.files}
+    five = (7, 11, 12, 13, 14)
+    made = teams.lineups(panel)[str(TEAMS[1])]
+    assert made == {five: [2.0, 2.0, 0.0, 2.0]}
+    shown = teams.lineup_rows({five: [120.0, 100.0, 99.0, 90.0]}, dict.fromkeys(five, 2.0), 7.0)
+    assert (shown[0]["net"], shown[0]["expected"]) == (10.0, 3.0)
+    assert teams.lineup_rows({five: [120.0, 100.0, 9.0, 59.0]}, {}, 0.0) == []
+
+
+def test_order_cost_is_zero_only_when_the_best_play_most() -> None:
+    assert teams.order_cost([36, 24, 12], [5, 1, -2], 48) == 0
+    assert teams.order_cost([12, 24], [4, 2], 53) == pytest.approx(12 * 2 / 53)  # overtime
+
+
+def test_rotations_judge_a_game_with_the_ratings_before_it() -> None:
+    logs = [{"game_id": g, "team_id": t, "player_id": p, "day": d, "minutes": m}
+            for g, d in (("1", "a"), ("2", "b"))
+            for t, p, m in ((1, 10, 30.0), (1, 11, 9.0), (2, 20, 24.0))]  # fmt: skip
+    before = {(10, "a"): 1.0, (11, "a"): 3.0, (10, "b"): 3.0, (11, "b"): 1.0}
+    made, average = teams.rotations(logs, before, {10: 3.0, 11: 1.0, 20: -1.0})
+    assert made[1]["order_cost"] == round(21 * 2 / (39 / 5) / 2, 2)  # only the first game
+    assert made[1]["rotation"] == 1.0
+    assert made[1]["strength"] == -made[2]["strength"]  # compared with the average team
+    assert average == pytest.approx((5 * (30 * 3 + 9) / 39 - 5) / 2)
+
+
+def test_comparisons_leave_out_the_player_and_repeat_no_one(tmp_path: Path) -> None:
+    _library(tmp_path / "library")
+    shelf = profiles.Library.open(tmp_path, 2026)
+    shelf.seasons["player_id"][:] = [7, 50, 50, 51, 52, 53]
+    made = profiles.comparisons(7, np.zeros(len(library.STYLE)), 25.0, shelf)
+    assert [r["id"] for r in made] == [50, 51, 52, 53]
+    assert made[0]["similarity"] > made[1]["similarity"]
+    with pytest.raises(source.SourceError, match="last season"):
+        profiles.Library.open(tmp_path, 2027)
+
+
+def test_percentile_counts_ties_as_half() -> None:
+    assert profiles.percentile(2.0, np.array([1.0, 2.0, 2.0, 3.0])) == 50
+
+
+def test_player_types_are_shares() -> None:
+    kinds = library.player_types(np.zeros((1, len(library.STYLE))))[0]
+    assert kinds[0]["share"] >= kinds[1]["share"] > 0
+    assert kinds[0]["share"] + kinds[1]["share"] == pytest.approx(1)

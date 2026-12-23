@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Lines, Spark, ticks } from "./charts.jsx";
-import { Load, signed, sorted, Table } from "./lib.jsx";
+import { Explained } from "./profile.jsx";
+import { Load, shortDay, signed, sorted, Table } from "./lib.jsx";
 
 function Plot({ players, current, select }) {
   const [near, setNear] = useState(null);
@@ -121,8 +122,10 @@ function Spotlight({ p }) {
       <p className="note">
         Offense {signed(p.offense)}, defense {signed(p.defense)}. The true value
         is likely within ±{(1.96 * p.net_sd).toFixed(1)} of the estimate.
+        {p.debut &&
+          ` The projection is from ${shortDay(p.debut)}, before this player’s first game.`}
         {p.projection == null &&
-          " No projection, because JALEN had no rating for this player before opening night."}
+          " No projection, because this player had no rating to start from."}
       </p>
       <a href={"/players/" + p.id}>View profile →</a>
     </aside>
@@ -138,6 +141,7 @@ const columns = [
     show: (p) => <button className="plain">{p.name}</button>,
   },
   { key: "team", title: "Team", text: true, show: (p) => p.team ?? "—" },
+  { key: "type", title: "Type", text: true, show: (p) => p.type ?? "—" },
   { key: "minutes", title: "Min" },
   ...[
     ["offense", "Offense"],
@@ -176,7 +180,9 @@ export function Players({ data }) {
       change: p.projection == null ? null : p.net - p.projection,
     }));
   const rows = sorted(
-    ranked.filter((p) => `${p.name} ${p.team}`.toLowerCase().includes(wanted)),
+    ranked.filter((p) =>
+      `${p.name} ${p.team} ${p.type}`.toLowerCase().includes(wanted),
+    ),
     sort,
   );
   const plotted = rows.filter((p) => p.projection != null);
@@ -200,7 +206,7 @@ export function Players({ data }) {
         <input
           type="search"
           aria-label="Filter players"
-          placeholder="Player or team"
+          placeholder="Player, team or type"
           value={query}
           onChange={(e) => filter(e.target.value)}
         />
@@ -250,7 +256,8 @@ export function Players({ data }) {
             Impact is offense plus defense: JALEN’s best estimate before today’s
             games. It weighs this season’s play against earlier seasons, so it
             moves slowly. The projection is the same estimate from the morning
-            of opening night.
+            of opening night, or of the first game of a player who started
+            later.
           </p>
         </>
       )}
@@ -328,7 +335,10 @@ export function Profile({ id, data }) {
               <p className="note">
                 Points per 100 possessions, before each day’s games. The shaded
                 band is the 95% range for impact.
+                {p.debut &&
+                  ` The projection is from ${shortDay(p.debut)}, before this player’s first game.`}
               </p>
+              <Explained p={p} d={d} players={data.players} last={data.last} />
             </>
           );
         }}

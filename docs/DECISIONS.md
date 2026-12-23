@@ -1795,3 +1795,12 @@ V2 remains the event source of record.
 - **Track Record.** A live forecast written before tip-off replaces the one rebuilt later from dated information. Both kinds are counted openly, next to an untuned Elo and a home edge.
 - **Consequences.** The site must be rebuilt after each nightly run. Until a live job is installed, every scored forecast is a rebuilt one.
 - **Links:** [guide](site.md), [#873](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/873)
+
+## ADR-0104 — Explain ratings with a daily regression, and keep hindsight in its own box (#797)
+
+- **Status.** Accepted 2026-12-22. **Evidence class:** Original method, Experimental result.
+- **Context.** Readers want to know why a rating is what it is. The box-score prior is a set of trees, and #794's hindsight value answers another question than the rating.
+- **Decision.** The nightly `prepare` step splits each rating into skill parts with a ridge regression of the prior on its own inputs, plus the exact on-court part. The misfit is shown, not hidden. A new nightly `attribution` step writes #794/#796 play credits. Only the site reads both. The page puts hindsight in a separate box that says it is not a forecast.
+- **Play types** are shown for last season only, because #673 has no dated files for this season. Types and similar seasons describe style, not quality.
+- **Consequences.** Exports made before this change cannot feed the new pages; the next nightly build can. Parts are shares of an estimate, not causal values of a skill.
+- **Links:** [guide](site.md), [#797](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/797)
