@@ -863,22 +863,36 @@ def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_pat
     assert (c.output / "latest.json").read_text() == pointer
 
 
+def finished_today(c: Any, name: str, hour: int, **more: Any) -> Path:
+    """A finished run of the real today with its export."""
+    today = datetime.now(run.ET).date().isoformat()
+    folder, target = c.output / "runs" / today / f"nightly-{name}", c.output / "exports" / name
+    folder.mkdir(parents=True)
+    target.mkdir(parents=True)
+    at = f"{today}T{hour:02d}:00:00+00:00"
+    manifest = {"files": export.save(target, {"games": [{"game_id": "1"}]}), "as_of": at,
+                "day": today, "clock_given": False, **more}  # fmt: skip
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "run.json").write_text(json.dumps({"now": at}))
+    (folder / "done.json").write_text(json.dumps({"no_games": False, "export": {
+        "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
+    }}))  # fmt: skip
+    run.serve(c.output, folder)
+    return folder
+
+
 @pytest.fixture
 def real_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """An unsigned export of the real today, with stand-ins for the services and the site."""
-    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    """Stand-ins for the signing services and the site."""
+    c = settings(tmp_path)
     c.witness = True
-    folder = c.output / "exports/a"
-    shown = {"day": datetime.now(run.ET).date().isoformat(), "clock_given": False}
-    real_export = run.last_export
-    monkeypatch.setattr(run, "last_export", lambda root: {**(real_export(root) or {}), **shown})
     monkeypatch.setattr(run.Config, "load", lambda path: c)
     monkeypatch.setattr(run, "watch", lambda c, now, more: more)
     asked: list[str] = []
     working = {"sign": True, "site": True}
 
     def witness(directory: Path) -> str:
-        asked.append("sign")
+        asked.append(f"sign {directory.name}")
         if not working["sign"]:
             raise OSError("no network")
         (directory / "manifest.tsr").write_bytes(b"signed")
@@ -889,7 +903,8 @@ def real_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace
             raise run.rfc3161_receipts.ReceiptError("junk")
 
     def build(root: Path) -> None:
-        asked.append("site")
+        folder = root / json.loads((root / "latest.json").read_text())["folder"]
+        asked.append(f"site {folder.name}")
         if not working["site"]:
             raise run.RunError("broken page")
         receipt = folder / "manifest.tsr"
@@ -904,27 +919,27 @@ def real_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace
     monkeypatch.setattr(run.rfc3161_receipts, "verify_receipt", verify)
     monkeypatch.setattr(run, "build_site", build)
     return SimpleNamespace(
-        c=c, folder=folder, shown=shown, asked=asked, working=working,
-        tick=["tick", "--config", str(tmp_path / "c.json")],
-    )  # fmt: skip
+        c=c, asked=asked, working=working, tick=["tick", "--config", str(tmp_path / "c.json")]
+    )
 
 
 def test_the_newest_export_is_signed_and_shown_until_both_worked(real_day: Any) -> None:
     c, asked, working = real_day.c, real_day.asked, real_day.working
+    finished_today(c, "a", 1)
     working.update(sign=False, site=False)
     assert run.show(c) == [] and asked == []  # no library for a site
     (c.output / "library").mkdir()
-    assert run.sign(c, False) == (None, ["no valid outside timestamp for a"])
+    assert run.sign(c, False) == (None, ["no outside timestamp for a"])
     assert run.show(c) == ["the site was not rebuilt for a"]
     working["site"] = True
     assert run.show(c) == []
     working["sign"] = True
     asked.clear()
     assert run.sign(c, False) == ("freetsa now", []) and run.show(c) == []
-    assert asked == ["sign", "site"]  # the site is built again for the signature
+    assert asked == ["sign a", "site a"]  # the site is built again for the signature
     asked.clear()
     assert run.sign(c, False) == (None, []) and run.show(c) == [] and asked == []
-    (real_day.folder / "manifest.tsr").write_bytes(b"")
+    (c.output / "exports/a/manifest.tsr").write_bytes(b"")
     assert run.sign(c, False)[1] and asked == []  # a damaged signature is reported
     said = (c.output / "live.log").read_text()
     assert "signed a: freetsa now" in said and said.count("the site shows a") == 2
@@ -933,28 +948,37 @@ def test_the_newest_export_is_signed_and_shown_until_both_worked(real_day: Any) 
 
 def test_nothing_is_signed_when_a_clock_was_set_by_hand(real_day: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
     monkeypatch.setattr(run, "due", lambda *_: None)
-    today = real_day.shown["day"]
-    run.main([*real_day.tick, "--now", CLOCK.isoformat()])
-    run.main([*real_day.tick, "--day", today])
-    real_day.shown["clock_given"] = True
-    run.main(real_day.tick)
-    real_day.shown.update(clock_given=False, day="2026-12-21")  # an old export
-    run.main(real_day.tick)
+    finished_today(real_day.c, "a", 1)
+    finished_today(real_day.c, "b", 2, clock_given=True)
+    yesterday = real_day.c.output / "runs/2026-12-21"
+    shutil.copytree(finished_today(real_day.c, "c", 3), yesterday / "nightly-c")
+    shutil.rmtree(
+        real_day.c.output / "runs" / datetime.now(run.ET).date().isoformat() / "nightly-c"
+    )
+    run.main([*real_day.tick, "--now", datetime.now(UTC).isoformat()])
+    run.main([*real_day.tick, "--day", datetime.now(run.ET).date().isoformat()])
     assert real_day.asked == []
-    real_day.shown["day"] = today
     run.main(real_day.tick)
-    assert real_day.asked == ["sign"]
+    assert real_day.asked == ["sign a"]
 
 
-def test_a_missing_signature_is_asked_for_before_the_next_run(real_day: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+def test_a_missing_signature_is_asked_for_before_and_after_the_next_run(real_day: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    """The services fail, a new export replaces the unsigned one, and both are signed later."""
+    asked, wanted = real_day.asked, ["refresh"]
+    finished_today(real_day.c, "a", 1)
+
     def refresh(*_: Any) -> Path:
-        real_day.asked.append("refresh")
-        return real_day.c.output / "runs" / DAY.isoformat() / "nightly-1"
+        asked.append("refresh")
+        return finished_today(real_day.c, "b", 2)
 
-    monkeypatch.setattr(run, "due", lambda *_: "refresh")
+    monkeypatch.setattr(run, "due", lambda *_: wanted.pop() if wanted else None)
     monkeypatch.setattr(run, "refresh", refresh)
-    run.main(real_day.tick)
-    assert real_day.asked == ["sign", "refresh"]
+    real_day.working["sign"] = False
+    assert run.main(real_day.tick) == ["no outside timestamp for b"]
+    assert asked == ["sign a", "refresh", "sign b"]
+    real_day.working["sign"] = True
+    asked.clear()
+    assert run.main(real_day.tick) == [] and asked == ["sign b", "sign a"]
 
 
 @pytest.mark.parametrize(("night_by_hand", "now_by_hand"), [(True, False), (False, True), (False, False)])  # noqa: E501  # fmt: skip

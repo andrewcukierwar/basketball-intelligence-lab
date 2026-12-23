@@ -439,28 +439,37 @@ def newest_export(c: Config) -> dict[str, Any] | None:
 
 
 def sign(c: Config, clock_given: bool) -> tuple[str | None, list[str]]:
-    """Sign the newest export unless that is done. Returns the new signature and what went wrong.
+    """Sign today's exports that are not, newest first. Returns the last new signature and what
+    went wrong. Every tick asks again until the day ends, also for exports that newer ones replaced.
 
-    Only today's export counts, and only if neither it nor this command had its clock set by hand:
-    a signature on a rebuilt or past day proves nothing about its forecasts.
+    An export counts only if neither it nor this command had its clock set by hand: a signature on
+    a rebuilt or past day proves nothing about its forecasts.
     """
-    latest = newest_export(c)
-    today = datetime.now(ET).date().isoformat()
-    if not c.witness or clock_given or latest is None:
+    if not c.witness or clock_given:
         return None, []
-    if latest["day"] != today or latest.get("clock_given") is not False:
-        return None, []
-    folder = Path(latest["folder"])
-    try:
-        if (folder / "manifest.tsr").exists():
-            rfc3161_receipts.verify_receipt(folder / "manifest.tsr", folder / "manifest.json")
-            return None, []
-        signed = witness(folder)
-    except Exception as error:
-        note(c.output, f"signing {folder.name} failed: {error}")
-        return None, [f"no valid outside timestamp for {folder.name}"]
-    note(c.output, f"signed {folder.name}: {signed}")
-    return signed, []
+    day, signed, wrong = datetime.now(ET).date(), None, []
+    runs = [p for kind in ("nightly", "refresh") for p in finished(c.output, day, kind)]
+    for made in sorted(runs, key=clock, reverse=True):
+        try:
+            sealed = json.loads((made / "done.json").read_text())["export"]
+            if not sealed or sealed_manifest(made)["clock_given"]:
+                continue
+            folder = Path(sealed["folder"])
+            if (folder / "manifest.tsr").exists():
+                rfc3161_receipts.verify_receipt(folder / "manifest.tsr", folder / "manifest.json")
+                continue
+        except Exception as error:
+            note(c.output, f"checking the signature of {made.name} failed: {error}")
+            wrong.append(f"the export of {made.name} or its signature is damaged")
+            continue
+        try:
+            signed = witness(folder)
+            note(c.output, f"signed {folder.name}: {signed}")
+        except Exception as error:
+            note(c.output, f"signing {folder.name} failed: {error}")
+            wrong.append(f"no outside timestamp for {folder.name}")
+            break  # the services are probably down; the next tick goes on
+    return signed, wrong
 
 
 def show(c: Config) -> list[str]:
@@ -543,6 +552,8 @@ def broken(c: Config, command: str, day: date, error: Exception, now: datetime) 
     try:
         with only_one(c.output):
             watch(c, now, [message])
+    except Busy:  # the other run checks what is published
+        alert(c.output, message)
     except Exception as worse:
         alert(c.output, message)
         alert(c.output, f"the health check failed: {worse}")
@@ -596,12 +607,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                     damaged.append(str(error))
                     if a.command != "tick":  # a tick reports it with its health check
                         alert(c.output, damaged[0])
-            # A new run would take this export's last chance of a signature from before a tip-off.
-            signed, wrong = sign(c, extra["clock_given"])
+            # Before a new run, which can take until after the next tip-off.
+            _, wrong = sign(c, extra["clock_given"])
             wanted = due(c, day, now) if a.command == "tick" else a.command
             if wanted is None:
                 print("nothing is due")
                 return watch(c, now, [*damaged, *wrong, *show(c)])
+            show(c)  # in case the last try failed; it is tried again after the run
             note(c.output, f"{wanted} for {day} started")
             made = (
                 nightly(c, config, day, now, extra) if wanted == "nightly"

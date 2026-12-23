@@ -393,7 +393,7 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
   The daily source file has no retrieval times, so its rows count from the time printed on them.
-- After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed, and asks for a missing signature before it starts a new run. A command with `--day` or `--now` never asks for one.
+- After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed. It asks for every signature of the day that is missing, also of exports that newer ones have replaced, and does so before it starts a new run. A command with `--day` or `--now` never asks for one.
 - On a day without games nothing new is published, and the site keeps the last edition.
 - **`<output>/live.log` tells the story in plain lines**, in New York time: starts, waits, finishes, signatures, site rebuilds and alerts.
 - After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`, and one that repeats adds no more; `health.json` holds the current list.
@@ -439,7 +439,8 @@ Every failure adds a line to `<output>/live.log` with the failed step, and each 
 | `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
 | `tick no longer starts it` | The nightly build failed or was cut off three times today. Before 14:00, tries that broke during the download do not count. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
-| `no valid outside timestamp` | The export is fine but unsigned. Usually nothing to do: the next tick of the day asks again, and `live.log` has the reason. If it says a signature is invalid, the file or the manifest changed: move `manifest.tsr` away and the next tick asks for a new one |
+| `no outside timestamp` | The export is fine but unsigned. Usually nothing to do: the next tick of the day asks again, and `live.log` has the reason |
+| `or its signature is damaged` | The export's manifest or `manifest.tsr` changed. If only the signature is bad, move `manifest.tsr` away and the next tick of the day asks for a new one |
 | `the site was not rebuilt` | The site still shows the last edition. The next tick tries again; `live.log` has the reason |
 | `GB of disk space is free` | Clear old run folders, but keep each `done.json` (see Disk below) |
 | `another run is still going` (only in `live.log` for a tick) | Wait. The lock frees itself when that process ends, including after a crash |
