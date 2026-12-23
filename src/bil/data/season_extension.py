@@ -178,11 +178,60 @@ def _matchups(data: Path, capture: Path, cutoff: date) -> dict[str, Any]:
     return {str(k): int(v) for k, v in sorted(rows)}
 
 
-def _schedule(capture: Path, through: date) -> list[dict[str, Any]]:
+def fill_crosswalk(crosswalk: Path, capture: Path, through: date) -> list[str]:
+    """Match finished games that the source's list of ESPN game numbers does not have yet.
+
+    That list is updated later in the day than the results. A game is matched on its date and both
+    teams, whose ESPN numbers come from the games already matched. Returns the games added; one
+    without a single match stays out, and the context check then stops the build.
+    """
+    with duckdb.connect() as db:
+        for view in ("schedule", "espn_schedule"):
+            db.read_parquet(str(capture / f"{view}.parquet")).create_view(view)
+        db.execute(f"CREATE TABLE x AS SELECT * FROM read_parquet({_q(crosswalk)})")
+        found = db.execute(
+            """
+            WITH team AS (
+                SELECT DISTINCT nba_home_team_id AS nba, home_espn_team_id AS espn
+                FROM x WHERE nba_home_team_id IS NOT NULL
+                UNION SELECT DISTINCT nba_away_team_id, away_espn_team_id
+                FROM x WHERE nba_away_team_id IS NOT NULL
+            )
+            SELECT g.game_id, any_value(h.nba), any_value(a.nba), any_value(e.game_id::VARCHAR)
+            FROM (SELECT DISTINCT game_id, game_date, home_team_id, away_team_id FROM schedule
+                  WHERE game_id LIKE '002%' AND game_date::DATE <= ?) g
+            JOIN team h ON h.nba = g.home_team_id::VARCHAR
+            JOIN team a ON a.nba = g.away_team_id::VARCHAR
+            JOIN espn_schedule e
+              ON e.game_date = g.game_date::DATE AND e.home_id = h.espn AND e.away_id = a.espn
+            WHERE g.game_id NOT IN (SELECT nba_game_id FROM x WHERE nba_game_id IS NOT NULL)
+            GROUP BY 1 HAVING count(DISTINCT e.game_id) = 1 ORDER BY 1
+            """,
+            [through],
+        ).fetchall()
+        added = []
+        for game, home, away, espn in found:
+            changed = db.execute(
+                "UPDATE x SET nba_game_id = ?, nba_home_team_id = ?, nba_away_team_id = ?, "
+                "match_method = 'both', match_confidence = 1 "
+                "WHERE espn_game_id = ? AND nba_game_id IS NULL",
+                [game, home, away, espn],
+            ).fetchall()[0][0]
+            if changed:
+                added.append(str(game))
+        if added:
+            temporary = crosswalk.with_suffix(".new")
+            db.execute(f"COPY x TO {_q(temporary)} (FORMAT parquet)")
+            temporary.replace(crosswalk)
+    return added
+
+
+def _schedule(capture: Path, crosswalk: Path, through: date) -> list[dict[str, Any]]:
     """``game_context.schedules`` for the captured season, limited to completed days."""
     with duckdb.connect() as db:
-        for view in ("schedule", "espn_schedule", "schedule_crosswalk"):
+        for view in ("schedule", "espn_schedule"):
             db.read_parquet(str(capture / f"{view}.parquet")).create_view(view)
+        db.read_parquet(str(crosswalk)).create_view("schedule_crosswalk")
         rows = db.execute(
             """
             WITH xwalk AS (
@@ -234,7 +283,8 @@ def _coordinates(data: Path, root: Path) -> dict[str, tuple[float, float]]:
 def _context(data: Path, main: Path, capture: Path, through: date, root: Path) -> dict[str, Any]:
     """Released context rows for past seasons plus this season's, made by the same ledger."""
     history, _ = game_context.schedules(main / SDV)
-    games = [g for g in history if g["season"] < YEAR] + _schedule(capture, through)
+    crosswalk = data / COPIES["schedule_crosswalk"]
+    games = [g for g in history if g["season"] < YEAR] + _schedule(capture, crosswalk, through)
     game_context.fill_missing_venues(games, root / game_context.VENUE_OVERRIDES)
     played = [
         g
@@ -452,6 +502,9 @@ def build(
     sdv_live.convert(capture, data / SNAPSHOT, through, YEAR)
     for name, relative in COPIES.items():
         _place(data, relative).write_bytes((capture / f"{name}.parquet").read_bytes())
+    summary["games_matched_here"] = fill_crosswalk(
+        data / COPIES["schedule_crosswalk"], capture, through
+    )
     _draft(data, main, capture)
     summary["ages"], names = _ages(data, main, capture)
     with duckdb.connect() as db:

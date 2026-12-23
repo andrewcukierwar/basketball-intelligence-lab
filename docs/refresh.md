@@ -393,6 +393,7 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
   The daily source file has no retrieval times, so its rows count from the time printed on them.
+- The source's list that links league and ESPN game numbers updates later than the results. Finished games it lacks are matched on date and teams (`games_matched_here` in `season/extension.json`).
 - After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed. It asks for every signature of the day that is missing, also of exports that newer ones have replaced, and does so before it starts a new run. A command with `--day` or `--now` never asks for one.
 - On a day without games nothing new is published, and the site keeps the last edition.
 - **`<output>/live.log` tells the story in plain lines**, in New York time: starts, waits, finishes, signatures, site rebuilds and alerts.
