@@ -27,7 +27,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.8"
+SCHEMA = "1.9"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -399,7 +399,6 @@ def build(root: Path, now: datetime) -> Path:
     )  # fmt: skip
     grouped = team_pages(e, s, listed, results, minutes)
     pages: dict[str, Any] = {
-        "edition": meta,
         "players": {
             "days": recent,
             "players": listed,
@@ -428,6 +427,11 @@ def build(root: Path, now: datetime) -> Path:
         (staging / f"{name}.json").write_text(text + "\n", encoding="utf-8")
     for name, data in draws.items():
         (staging / f"props/{name}.bin").write_bytes(data)
+    # The web server refuses a file that is not the one listed here (#891).
+    files = {str(p.relative_to(staging)): sha256_file(p) for p in sorted(staging.rglob("*.*"))}
+    (staging / "files.json").write_text(json.dumps(files, indent=0) + "\n")
+    meta["files_sha256"] = sha256_file(staging / "files.json")
+    (staging / "edition.json").write_text(json.dumps(meta, ensure_ascii=False) + "\n", "utf-8")
     os.replace(staging, target)
     pointer = root / "site/latest.json"
     temporary = pointer.with_suffix(".new")

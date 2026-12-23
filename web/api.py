@@ -8,14 +8,36 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
-from loader import NoData, draws, live, newest, page, salaries
+from fastapi.responses import JSONResponse, PlainTextResponse
+from loader import SCHEMA, NoData, draws, live, newest, page, salaries
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
 from bil.site import inplay, props, roster, scenario  # noqa: E402
 
-app = FastAPI(title="BILL")
+app = FastAPI(
+    title="BILL",
+    version=SCHEMA,
+    summary="Read-only NBA ratings and forecasts of the experimental JALEN model.",
+    description=(Path(__file__).parent / "llms.md").read_text(encoding="utf-8"),
+    openapi_url="/api/openapi.json",
+    docs_url=None,  # both would load scripts from another site
+    redoc_url=None,
+)
+
+
+@app.get("/llms.txt", response_class=PlainTextResponse, include_in_schema=False)
+def for_assistants() -> str:
+    """What an AI assistant should know, and every address with its first line of help."""
+    lines = [
+        f"- `GET {path}`: {' '.join(call['get']['description'].split())}"
+        for path, call in app.openapi()["paths"].items()
+    ]
+    return (
+        f"# BILL\n\n> {app.summary}\n\n{app.description}\n## Addresses\n\n"
+        + "\n".join(lines)
+        + "\n"
+    )
 
 
 @app.exception_handler(NoData)
@@ -25,16 +47,19 @@ def no_data(_: Request, error: NoData) -> JSONResponse:
 
 @app.get("/api/edition")
 def edition() -> object:
+    """Which nightly edition this is: id, day, cutoff, model, code version, signature and sources."""
     return page("edition")
 
 
 @app.get("/api/players")
 def players(edition: str | None = None) -> object:
+    """Every rated player: offense, defense and net (points per 100 possessions), net_sd, projected WAR."""
     return page("players", edition)
 
 
 @app.get("/api/players/{player_id}")
 def player(player_id: int, edition: str | None = None) -> object:
+    """One profile: rating by day, its parts, rates, style, matchups; ``happened`` is hindsight."""
     try:
         return page(f"players/{player_id}", edition)
     except KeyError as error:
@@ -43,11 +68,13 @@ def player(player_id: int, edition: str | None = None) -> object:
 
 @app.get("/api/games")
 def games(edition: str | None = None) -> object:
+    """Today's games with JALEN's margin, win probability and total."""
     return page("games", edition)
 
 
 @app.get("/api/games/{game}")
 def game(game: str, edition: str | None = None) -> object:
+    """One of today's games: forecast, ranges, injury report, player lines and squads."""
     found = _game(game, edition)
     return {k: v for k, v in found.items() if k != "whatif"} | {
         "squads": {s: _squad(found["whatif"]["game"][s]) for s in ("home", "away")}
@@ -131,6 +158,7 @@ def _day(edition: str | None) -> str:
 
 @app.get("/api/inplay")
 def in_play(edition: str | None = None) -> object:
+    """Forecasts of first quarters and halves, games being played, and a list of finished games."""
     found, now = page("inplay", edition), _now(_day(edition), datetime.now(UTC))
     assert isinstance(found, dict)
     return found | {
@@ -155,6 +183,7 @@ def replay(game: str, edition: str | None = None) -> object:
 
 @app.get("/api/props/{game}")
 def prop_list(game: str, edition: str | None = None) -> object:
+    """Players of one of today's games with ranges of their stats, from ``draws`` simulated games."""
     return {k: v for k, v in _props(game, edition).items() if k != "order"}
 
 
@@ -189,7 +218,10 @@ def chance(
     leg: Annotated[list[str], Query(min_length=1, max_length=props.MOST_LEGS)],
     edition: str | None = None,
 ) -> object:
-    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``."""
+    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``.
+
+    ``draws`` counts the simulated games in which the least likely of these players plays.
+    """
     try:
         legs: list[dict[str, Any]] = []
         for one in leg:
@@ -221,16 +253,19 @@ def stack(
 
 @app.get("/api/fantasy")
 def fantasy(edition: str | None = None) -> object:
+    """Rest-of-season per-36 rates, minutes and availability, and who gains from today's injuries."""
     return page("fantasy", edition)
 
 
 @app.get("/api/teams")
 def teams(edition: str | None = None) -> object:
+    """Every team: results, strength from ratings, rotation and lineups."""
     return page("teams", edition)
 
 
 @app.get("/api/record")
 def record(edition: str | None = None) -> object:
+    """How good the forecasts were, against simple rivals and closing lines, with calibration."""
     return page("record", edition)
 
 
@@ -257,6 +292,7 @@ def _salaries(held: dict[str, Any]) -> tuple[dict[int, list[float]], dict[str, f
 
 @app.get("/api/roster")
 def rosters(edition: str | None = None) -> object:
+    """What each player is worth in wins now and in five seasons, with 80% ranges, and contracts."""
     held = _night(edition)
     return roster.listing(held, *_salaries(held))
 
@@ -279,12 +315,13 @@ def trade(
     if not all(new):
         raise HTTPException(422, "a signing is a team, a rating and minutes")
     held = _night(edition)
-    pay, others, _ = _salaries(held)
+    pay, others, source = _salaries(held)
     try:
         out = roster.trade(held, moves, [(m[1], float(m[2]), float(m[3])) for m in new if m])
     except roster.Impossible as error:
         raise HTTPException(422, str(error)) from error
-    return out | {"payrolls": roster.payrolls(held, pay, moves, others) if pay else []}
+    paid = roster.payrolls(held, pay, moves, others) if pay else []
+    return out | {"payrolls": paid, "salaries": source if paid else None}
 
 
 @app.get("/api/roster/deal")
@@ -305,6 +342,7 @@ def deal(
 
 @app.get("/api/roster/rest")
 def rest(player: int, days: int, first: str = "", edition: str | None = None) -> object:
+    """The games in which a player's absence costs the fewest wins. No health gain is counted."""
     try:
         return roster.rest(_night(edition), player, days, first)
     except roster.Impossible as error:
@@ -343,4 +381,5 @@ def _explored(name: str, edition: str | None) -> object:
 
 @app.get("/api/season")
 def season(edition: str | None = None) -> object:
+    """Win totals, places, playoff and title chances, picks and awards from 10,000 played-out seasons."""
     return page("season", edition)

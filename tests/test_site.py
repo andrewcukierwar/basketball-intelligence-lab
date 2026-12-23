@@ -371,6 +371,11 @@ def test_build(tmp_path: Path) -> None:
     made = build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
     assert _page(tmp_path / "site", "latest") == {"folder": made.name}
     assert _page(made, "edition")["season"] == "2026-27"
+    assert _page(made, "edition")["files_sha256"] == sha256_file(made / "files.json")
+    kept = {str(p.relative_to(made)): sha256_file(p) for p in made.rglob("*.*")}
+    assert _page(made, "files") == {
+        k: v for k, v in kept.items() if k not in ("edition.json", "files.json")
+    }  # noqa: E501
     page = _page(made, "players")
     vet, rookie = page["players"]
     assert page["days"] == [f"2026-10-{d}" for d in range(20, 25)]

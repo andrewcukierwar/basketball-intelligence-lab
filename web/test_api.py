@@ -1,3 +1,4 @@
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -64,6 +65,20 @@ def test_what_if(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.get("/api/games/..%2Fedition").status_code == 404
 
 
+def seal(folder: Path, **about: object) -> None:
+    """List the files of a hand-made edition, as ``bil.site.build`` does."""
+    files = {
+        str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in folder.rglob("*.*")
+        if p.name not in ("edition.json", "files.json")
+    }
+    listed = json.dumps(files)
+    (folder / "files.json").write_text(listed)
+    head = {"schema": loader.SCHEMA, "id": folder.name, **about}
+    head["files_sha256"] = hashlib.sha256(listed.encode()).hexdigest()
+    (folder / "edition.json").write_text(json.dumps(head))
+
+
 def test_missing_data_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("BILL_LIVE", raising=False)
     assert client.get("/api/edition").status_code == 503
@@ -76,16 +91,28 @@ def test_serves_the_newest_build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     folder = tmp_path / "site/20261222T000000Z"
     folder.mkdir(parents=True)
     (tmp_path / "site/latest.json").write_text('{"folder": "20261222T000000Z"}')
-    (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA, "synthetic": False}))
+    seal(folder, synthetic=False)
     assert client.get("/api/edition").json()["synthetic"] is False
     (folder / "edition.json").write_text(json.dumps({"schema": "1.0"}))
     assert client.get("/api/edition").status_code == 503
     old = tmp_path / "site/20261221T000000Z"
     old.mkdir()
-    (old / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA}))
     (old / "players.json").write_text('{"day": "old"}')
+    seal(old)
     assert client.get("/api/players?edition=20261221T000000Z").json() == {"day": "old"}
     assert client.get("/api/players?edition=../20261221T000000Z").status_code == 503
+    assert client.get("/api/impact?edition=20261221T000000Z").json() == {"board": None}  # not made
+    (old / "impact.json").write_text('{"board": 1}')  # not in the list
+    assert client.get("/api/impact?edition=20261221T000000Z").json() == {"board": None}
+    (old / "players.json").write_text('{"day": "new"}')
+    changed = client.get("/api/players?edition=20261221T000000Z")
+    assert changed.status_code == 503 and "changed" in changed.json()["detail"]
+    seal(old)
+    assert client.get("/api/players?edition=20261221T000000Z").status_code == 200
+    (old / "players.json").unlink()
+    assert client.get("/api/players?edition=20261221T000000Z").status_code == 503
+    seal(old, id="20261222T000000Z")
+    assert client.get("/api/edition?edition=20261221T000000Z").status_code == 503
 
 
 def test_props(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -149,10 +176,11 @@ def test_props_reads_the_list_and_the_draws_of_one_edition(
     for name in ("20261221T000000Z", "20261222T000000Z"):
         folder = tmp_path / "site" / name
         (folder / "props").mkdir(parents=True)
-        (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA}))
         (folder / "props/0022600500.json").write_text(json.dumps(listed))
     (tmp_path / "site/20261221T000000Z/props/0022600500.bin").write_bytes(data)
     (tmp_path / "site/20261222T000000Z/props/0022600500.bin").write_bytes(b"other")
+    for name in ("20261221T000000Z", "20261222T000000Z"):
+        seal(tmp_path / "site" / name)
     latest.write_text('{"folder": "20261221T000000Z"}')
     real = loader.page
 
@@ -179,8 +207,8 @@ def test_in_play(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     folder = tmp_path / "site/20261222T000000Z"
     folder.mkdir(parents=True)
     (tmp_path / "site/latest.json").write_text('{"folder": "20261222T000000Z"}')
-    (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA, "day": "2026-12-22"}))
     (folder / "inplay.json").write_text(json.dumps({"games": [{"id": "0022600500"}]}))
+    seal(folder, day="2026-12-22")
     held = loader.live("now")
     monkeypatch.setenv("BILL_LIVE", str(tmp_path))
     nothing = {"id": "0022600500", "now": None, "unread": None}
@@ -188,7 +216,7 @@ def test_in_play(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / "inplay").mkdir()
     (tmp_path / "inplay/now.json").write_text(json.dumps(held))
     assert client.get("/api/inplay").json()["games"][0]["now"] is None
-    (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA, "day": "2026-12-21"}))
+    seal(folder, day="2026-12-21")
     assert client.get("/api/inplay").json()["games"][0]["now"]["status"] == "delayed"
     # A watcher at work, with a file it cannot read.
     checked = datetime.now(UTC).isoformat()

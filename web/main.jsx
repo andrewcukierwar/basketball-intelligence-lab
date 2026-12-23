@@ -2,7 +2,7 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/source-serif-4";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { Edition, Load, shortDay, useApi } from "./lib.jsx";
+import { About, Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
 import { Fantasy } from "./fantasy.jsx";
 import { Roster } from "./roster.jsx";
@@ -211,7 +211,9 @@ function App() {
       <Notice edition={edition} />
       <main>
         <Edition value={edition.id}>
-          <Page edition={edition} />
+          <About value={edition}>
+            <Page edition={edition} />
+          </About>
         </Edition>
       </main>
       <footer>

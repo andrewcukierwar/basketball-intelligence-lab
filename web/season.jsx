@@ -172,6 +172,10 @@ export function Season({ data }) {
         </div>
       </div>
       <Table
+        copy={{
+          title: "JALEN season outlook, 10,000 simulated seasons",
+          kind: "estimate",
+        }}
         sort={sort}
         setSort={setSort}
         selected={picked}

@@ -47,6 +47,10 @@ export function Teams({ data }) {
         it has done all season.
       </p>
       <Table
+        copy={{
+          title: "NBA teams: results and JALEN strength",
+          kind: "estimate",
+        }}
         columns={columns}
         rows={sorted(rows, sort)}
         sort={sort}

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { markdown, page } from "./ai.js";
 
 export const signed = (n, digits = 1) => {
   if (n == null) return "—";
@@ -34,6 +35,27 @@ export function useApi(url) {
 }
 
 export const Edition = createContext("");
+/** The whole edition.json, for the notes that leave with a copy. */
+export const About = createContext(null);
+
+export function Copy({ children, text }) {
+  const [said, say] = useState("");
+  return (
+    <>
+      <button
+        onClick={() =>
+          navigator.clipboard
+            .writeText(text())
+            .then(() => say("Copied"))
+            .catch(() => say("The browser did not allow copying"))
+        }
+      >
+        {children}
+      </button>
+      <span role="status">{said}</span>
+    </>
+  );
+}
 
 /** One page of the edition that the masthead describes, even if a newer one appears. */
 export function Load({ url, children }) {
@@ -43,66 +65,94 @@ export function Load({ url, children }) {
   return data ? children(data) : <p>Loading…</p>;
 }
 
-export function Table({ columns, rows, selected, select, sort, setSort }) {
+export function Table({
+  columns,
+  rows,
+  selected,
+  select,
+  sort,
+  setSort,
+  copy,
+}) {
+  const edition = useContext(About);
   return (
-    <div className="scroll" tabIndex="0" role="region" aria-label="Table">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c) => (
-              <th
-                key={c.key}
-                className={c.text ? "text" : ""}
-                title={c.help}
-                aria-sort={
-                  sort?.key === c.key
-                    ? sort.dir === 1
-                      ? "ascending"
-                      : "descending"
-                    : undefined
-                }
-              >
-                {setSort && !c.fixed ? (
-                  <button
-                    onClick={() =>
-                      setSort({
-                        key: c.key,
-                        dir:
-                          sort.key === c.key
-                            ? -sort.dir
-                            : c.text || c.up
-                              ? 1
-                              : -1,
-                      })
-                    }
-                  >
-                    {c.title}
-                    {sort.key === c.key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
-                  </button>
-                ) : (
-                  c.title
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr
-              key={r.id}
-              className={selected === r.id ? "selected" : ""}
-              onClick={select && (() => select(r.id))}
-            >
+    <>
+      <div className="scroll" tabIndex="0" role="region" aria-label="Table">
+        <table>
+          <thead>
+            <tr>
               {columns.map((c) => (
-                <td key={c.key} className={c.text ? "text" : ""}>
-                  {c.show ? c.show(r) : r[c.key]}
-                </td>
+                <th
+                  key={c.key}
+                  className={c.text ? "text" : ""}
+                  title={c.help}
+                  aria-sort={
+                    sort?.key === c.key
+                      ? sort.dir === 1
+                        ? "ascending"
+                        : "descending"
+                      : undefined
+                  }
+                >
+                  {setSort && !c.fixed ? (
+                    <button
+                      onClick={() =>
+                        setSort({
+                          key: c.key,
+                          dir:
+                            sort.key === c.key
+                              ? -sort.dir
+                              : c.text || c.up
+                                ? 1
+                                : -1,
+                        })
+                      }
+                    >
+                      {c.title}
+                      {sort.key === c.key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+                    </button>
+                  ) : (
+                    c.title
+                  )}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr
+                key={r.id}
+                className={selected === r.id ? "selected" : ""}
+                onClick={select && (() => select(r.id))}
+              >
+                {columns.map((c) => (
+                  <td key={c.key} className={c.text ? "text" : ""}>
+                    {c.show ? c.show(r) : r[c.key]}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {copy && rows.length > 0 && (
+        <p className="copy">
+          <Copy
+            text={() =>
+              page(
+                copy.title,
+                edition,
+                copy.kind,
+                copy.note,
+                markdown(columns, rows),
+              )
+            }
+          >
+            Copy for AI
+          </Copy>
+        </p>
+      )}
+    </>
   );
 }
 

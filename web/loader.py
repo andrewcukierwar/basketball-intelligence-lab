@@ -5,6 +5,7 @@ for tests and design work, and every page then says so. Missing or broken data i
 never replaced by made-up data.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -13,7 +14,7 @@ from typing import Any
 
 from invented import synthetic
 
-SCHEMA = "1.8"  # of bil.site.build
+SCHEMA = "1.9"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
@@ -21,10 +22,14 @@ class NoData(Exception):
     pass
 
 
+class Unlisted(KeyError):
+    """The edition never had this page."""
+
+
 def page(name: str, edition: str | None = None) -> object:
     """A page of the newest edition, or of the one that the reader's other pages came from."""
     found = _find(f"{name}.json", edition)
-    return json.loads(found.read_text()) if isinstance(found, Path) else found
+    return json.loads(found) if isinstance(found, bytes) else found
 
 
 def newest() -> str | None:
@@ -40,8 +45,7 @@ def newest() -> str | None:
 
 def draws(game: str, edition: str | None = None) -> bytes:
     """A game's simulated draws, as ``bil.site.props`` reads them."""
-    found = _find(f"props/{game}.bin", edition)
-    data = found.read_bytes() if isinstance(found, Path) else found
+    data = _find(f"props/{game}.bin", edition)
     assert isinstance(data, bytes)
     return data
 
@@ -72,7 +76,7 @@ def salaries() -> dict[str, Any] | None:
 
 
 def _find(name: str, edition: str | None) -> object:
-    """The file, or the made-up page itself."""
+    """The file's bytes, exactly as the build wrote them, or the made-up page itself."""
     source = os.environ.get("BILL_LIVE")
     if not source:
         raise NoData("Set BILL_LIVE to the nightly runner's output folder")
@@ -85,12 +89,30 @@ def _find(name: str, edition: str | None) -> object:
         if not FOLDER.fullmatch(chosen):
             raise ValueError(chosen)
         folder = site / chosen
-        schema = json.loads((folder / "edition.json").read_text())["schema"]
+        head = (folder / "edition.json").read_bytes()
+        about = json.loads(head)
+        schema = about["schema"]
     except (OSError, ValueError, KeyError) as error:
         raise NoData("No site data yet: run python -m bil.site.build") from error
     if schema != SCHEMA:
         raise NoData(f"Site data has schema {schema}: rebuild it")
-    path = folder / name
-    if not path.is_file():
-        raise KeyError(name)
-    return path
+    try:
+        listed = (folder / "files.json").read_bytes()
+        if about["id"] != chosen or _digest(listed) != about["files_sha256"]:
+            raise ValueError(chosen)
+        if name == "edition.json":
+            return head
+        if (wanted := json.loads(listed).get(name)) is None:
+            raise Unlisted(name)
+        data = (folder / name).read_bytes()
+        if _digest(data) != wanted:
+            raise ValueError(name)
+    except Unlisted:
+        raise
+    except (OSError, ValueError, KeyError) as error:
+        raise NoData("Site data is damaged or was changed: rebuild it") from error
+    return data
+
+
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()

@@ -1,7 +1,17 @@
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
 import { Lines, Spark, ticks } from "./charts.jsx";
 import { Explained } from "./profile.jsx";
-import { Load, percent, shortDay, signed, sorted, Table } from "./lib.jsx";
+import { profile } from "./ai.js";
+import {
+  About,
+  Copy,
+  Load,
+  percent,
+  shortDay,
+  signed,
+  sorted,
+  Table,
+} from "./lib.jsx";
 
 function Plot({ players, current, select }) {
   const [near, setNear] = useState(null);
@@ -249,6 +259,11 @@ export function Players({ data }) {
           </section>
           <h2>Player ratings</h2>
           <Table
+            copy={{
+              title: "JALEN player ratings",
+              kind: "estimate",
+              note: "WAR is projected wins above replacement over 82 games.",
+            }}
             columns={columns}
             rows={visible}
             selected={current.id}
@@ -284,6 +299,7 @@ export function Players({ data }) {
 }
 
 export function Profile({ id, data }) {
+  const edition = useContext(About);
   const p = data.players.find((q) => String(q.id) === id);
   if (!p) return <h1>No rating for this player</h1>;
   return (
@@ -298,6 +314,9 @@ export function Profile({ id, data }) {
           const column = (f) => h.map(f);
           return (
             <>
+              <p className="copy">
+                <Copy text={() => profile(p, d, edition)}>Copy for AI</Copy>
+              </p>
               <p className="lede">
                 {[
                   d.age && `${Math.round(d.age)} years old`,
