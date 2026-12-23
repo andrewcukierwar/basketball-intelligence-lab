@@ -113,14 +113,14 @@ function Squad({ g, side, squad, changes, change, before, after }) {
     <div>
       <h3>{g[side]}</h3>
       <div className="scroll" tabIndex="0" role="region" aria-label={g[side]}>
-        <table>
+        <table className="squad">
           <thead>
             <tr>
               <th className="text">Player</th>
-              <th>Impact</th>
+              <th>Minutes</th>
               <th className="text">Status</th>
               <th>Limit</th>
-              <th>Minutes</th>
+              <th>Impact</th>
             </tr>
           </thead>
           <tbody>
@@ -134,7 +134,12 @@ function Squad({ g, side, squad, changes, change, before, after }) {
                   className={changes[p.id] ? "selected" : undefined}
                 >
                   <td className="text">{p.name ?? "Unknown"}</td>
-                  <td>{signed(p.offense + p.defense)}</td>
+                  <td>
+                    {now.toFixed(1)}
+                    {Math.abs(now - was) >= 0.05 && (
+                      <em> {signed(now - was)}</em>
+                    )}
+                  </td>
                   <td className="text">
                     <select
                       aria-label={`Status of ${p.name}`}
@@ -175,12 +180,7 @@ function Squad({ g, side, squad, changes, change, before, after }) {
                       }
                     />
                   </td>
-                  <td>
-                    {now.toFixed(1)}
-                    {Math.abs(now - was) >= 0.05 && (
-                      <em> {signed(now - was)}</em>
-                    )}
-                  </td>
+                  <td>{signed(p.offense + p.defense)}</td>
                 </tr>
               );
             })}

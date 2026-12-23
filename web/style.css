@@ -88,6 +88,9 @@ h1 {
   font-size: 1.05rem;
   max-width: 46em;
 }
+.note + h2 {
+  margin-top: 28px;
+}
 .note {
   font-size: 0.85rem;
   color: #46566b;
@@ -222,8 +225,21 @@ td select,
 td input {
   padding: 4px;
 }
+.squad {
+  font-size: 0.85rem;
+}
+.squad th,
+.squad td {
+  padding: 5px 6px;
+}
+.squad td.text {
+  white-space: normal;
+}
+.squad select {
+  width: 8.2em;
+}
 td input {
-  width: 4em;
+  width: 3.2em;
 }
 button:disabled {
   color: #6b6250;
@@ -435,6 +451,13 @@ footer {
   border-top: 4px double;
   padding: 18px 0;
   font-size: 0.9rem;
+}
+@media (min-width: 701px) {
+  .answer {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
 }
 @media (max-width: 700px) {
   .linked {
