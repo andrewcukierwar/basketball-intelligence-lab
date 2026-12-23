@@ -17,16 +17,18 @@ How to run and repair it: [refresh.md](../refresh.md#nightly-runner-for-2026-27-
 ## Time and memory
 
 Mac mini, 10 cores, 16 GB. Stored downloads were used, except where noted. At most three steps run together.
+"Together" adds up every process every three seconds, and counts shared pages more than once.
 
-| Run | Minutes | Largest step |
-| --- | ---: | ---: |
-| First night, from nothing (December 20) | 26.0 | 5.4 GB |
-| Next night, continued (December 21) | 8.3 | 5.7 GB |
-| Refresh with new injury reports, 18:10 | 5.6 | 5.8 GB |
-| Refresh with the day's last reports | 5.6 | 5.3 GB |
-| Night with its own download (December 22) | 8.6 | 5.4 GB |
+| Run | Minutes | Largest step | Together |
+| --- | ---: | ---: | ---: |
+| First night, from nothing (December 20) | 25.2 | 5.1 GB | 5.2 GB |
+| Next night, continued (December 21) | 8.4 | 4.7 GB | 4.6 GB |
+| Refresh with new injury reports, 18:10 | 5.9 | 4.2 GB | 4.1 GB |
+| Refresh with the day's last reports | 5.8 | 5.3 GB | 4.8 GB |
+| Night with its own download (December 22) | 8.7 | 4.4 GB | 4.7 GB |
 
-Before the filter could continue, its step alone took about 30 minutes every night.
+A short peak inside one step can fall between two samples, so the largest step can exceed the sampled total.
+Before the filter could continue, the rating step alone took 20 to 30 minutes every night. It now takes about 3.
 
 ## Parity
 
@@ -36,7 +38,7 @@ Before the filter could continue, its step alone took about 30 minutes every nig
 | Minutes, same games | Gap 0 |
 | Continued ratings against a full build: 1,055,990 player-days | Largest gap 1.5e-14 points per 100. Standard errors equal |
 | December 21 with other games' box scores as placeholders: every forecast, stat line and simulated draw | None changed. Largest gap 6e-14 |
-| Replay of the December 21 night: every export file | REPLAY |
+| Replay of the December 21 night: every export file | identical, with the rating filter started from nothing |
 | `lines` against #845, all eight stats; `environment` against #791, 6,140 games | Equal up to the saved files' rounding |
 
 `tests/test_live_runner.py` and `tests/test_live_resume.py` hold the same rules on small made-up seasons:

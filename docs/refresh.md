@@ -442,7 +442,7 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
-- **Disk.** Nothing is deleted automatically. A nightly run folder takes about GB_NIGHT GB and a refresh GB_REFRESH GB. Any run folder can be removed once a newer nightly build has
+- **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. Clear old ones weekly. Any run folder can be removed once a newer nightly build has
   finished, but a removed run can no longer be replayed. A refresh also needs its own night's folder. Always keep `exports/`.
 
 ## Replay
