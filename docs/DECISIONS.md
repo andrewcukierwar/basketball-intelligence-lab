@@ -1818,5 +1818,5 @@ V2 remains the event source of record.
 - **Status.** Accepted 2026-12-23. **Evidence class:** Experimental; the nine-category values are arithmetic on it.
 - **Context.** Fantasy tools need totals for the rest of a season. The model forecasts single games.
 - **Decision.** Multiply DARKO+'s per-36 rates, a regression for minutes and a regression for the share of games played. In walk-forward tests this beat season averages in every category. League settings, punting and points weights stay in the browser.
-- **Consequences.** The nightly run gains an `outlook` step of about 20 seconds. Injury news reaches it only through missed games. Extra stats from absences use usual rates and say so.
+- **Consequences.** The nightly run gains an `outlook` step of about 20 seconds. Injury news reaches it only through missed games. Openings show extra minutes at usual rates plus #792's effect of a bigger role, for points and assists only.
 - **Links:** [guide](site.md), [results](research/m13-outlook.md), [#799](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/799)

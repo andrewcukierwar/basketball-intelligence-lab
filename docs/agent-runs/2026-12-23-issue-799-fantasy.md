@@ -19,8 +19,10 @@ the maintainer's request for #797 to #804 on the local site.
 ## Key decisions and discoveries
 
 - Minutes, availability and rates are separate, so the reader can see which one drives a total.
-- The openings list uses the exact what-if arithmetic of #798 and not a second model. Extra stats are at usual rates, because the allowed
-  redistribution of #792 already sits in the day's own lines.
+- The openings list uses the exact what-if arithmetic of #798 and not a second model. The bigger role of the players left comes from running
+  #792's head again as if nobody were out; only points and assists passed on later seasons, so only those are shown.
+- Independent review found four blockers: the backtest knew how many games each team would play, the seven-day view counted players listed out
+  today, the bigger role was missing, and one accuracy claim was too wide. All were fixed and the backtest was rerun.
 
 ## Verification performed
 

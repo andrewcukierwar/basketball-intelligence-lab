@@ -154,6 +154,30 @@ def lines(
         ))  # fmt: skip
 
 
+def usage(
+    rows: ml.Rows, picks: Mapping[str, Mapping[str, Any]], at: NDArray[np.int64],
+    found: Sequence[Mapping[str, Any]],
+) -> dict[str, FloatArray]:  # fmt: skip
+    """How much of each line comes from the shots and passes of teammates listed out (#799).
+
+    The same head runs again as if nobody were out. Only the day's rows change, so every fit stays
+    the same. #792 confirmed this effect on later seasons for points and assists only.
+    """
+    gone = rows["vacated"].copy()
+    gone[at] = 0.0
+    without: ml.Rows = {**rows, "vacated": gone}
+    out = {}
+    for name in ("pts", "ast"):
+        stat = ml.STATS.index(name)
+        if picks[name]["mean"] != "redistribution":
+            raise ValueError(f"the {name} line does not use teammates' absences")
+        x = [ml.adjustment_inputs(without, stat)["redistribution"],
+             lc.extras(without, stat, lc.allowed(without))[LINE_ARM]]  # fmt: skip
+        mean = ml.adjusted(without, stat, without["kalman"][:, stat], np.column_stack(x))
+        out[name] = np.asarray(found[stat]["mean"] - mean[at])
+    return out
+
+
 # --- simulator --------------------------------------------------------------------
 
 

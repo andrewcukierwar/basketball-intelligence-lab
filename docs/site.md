@@ -98,13 +98,14 @@ change; teams that have not reported are treated as having nobody listed.
 
 - **Rest of season.** The nightly `outlook` step gives each regular player per-36 rates (DARKO+), minutes when playing, and the share of the
   team's games this player will play. The last two come from small regressions fitted on 2016-17 to 2025-26. Totals are share x games left on
-  the team's schedule x minutes x rate. Results against season averages: [m13-outlook.md](research/m13-outlook.md).
+  the team's schedule x minutes x rate. Today's game counts with its own forecast instead, or as nothing for a player listed out. Results against season averages: [m13-outlook.md](research/m13-outlook.md).
 - **Today** uses the day's own lines (#792) times the chance of playing. Those have no shot attempts, so FG% and FT% use the rates.
 - **Nine categories.** Each stat is measured in standard deviations from the average rostered player (13 per team). FG% and FT% count makes above
   the group's percentage, so volume matters, and turnovers count against. A weight of 0 punts a category. The browser does this arithmetic.
 - **Points leagues** multiply stats by weights the reader sets.
 - **Today's openings.** For each team with a report and a rotation player out, the what-if arithmetic runs twice, with and without those players.
-  Teammates who gain 2 minutes or more are listed. Their extra stats use their usual rates and leave out any change in role.
+  Teammates who gain 2 minutes, or 1 point from a bigger role, are listed. The extra minutes count at the player's usual rate. The bigger role is
+  #792's confirmed effect of absent teammates on points and assists: the `downstream` step runs the line model again as if nobody were out.
 
 Left out: players under 12 minutes a game, players who have not played this season, and players on no single current roster.
 
