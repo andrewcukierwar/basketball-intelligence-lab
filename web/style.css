@@ -88,6 +88,9 @@ h1 {
   font-size: 1.05rem;
   max-width: 46em;
 }
+.note + h2 {
+  margin-top: 28px;
+}
 .note {
   font-size: 0.85rem;
   color: #46566b;
@@ -179,6 +182,68 @@ figcaption {
 figcaption span {
   border-left: 4px solid var(--series);
   padding-left: 6px;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 24px 32px;
+}
+.cards article {
+  border-top: 5px solid var(--blue);
+  padding-top: 10px;
+}
+.chance {
+  display: flex;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+}
+.chance span {
+  background: #6b6250;
+  padding: 5px 10px;
+  flex-basis: 0;
+  min-width: max-content;
+}
+.chance span + span {
+  background: var(--blue);
+  text-align: right;
+}
+.answer {
+  background: var(--stone);
+  border-top: 5px solid var(--pick);
+  padding: 16px 24px;
+}
+.answer .tiles dd {
+  font-size: 1.4rem;
+}
+td em {
+  font-style: normal;
+  font-size: 0.85em;
+  color: #46566b;
+}
+td select,
+td input {
+  padding: 4px;
+}
+.squad {
+  font-size: 0.85rem;
+}
+.squad th,
+.squad td {
+  padding: 5px 6px;
+}
+.squad td.text {
+  white-space: normal;
+}
+.squad select {
+  width: 8.2em;
+}
+td input {
+  width: 3.2em;
+}
+button:disabled {
+  color: #6b6250;
+  cursor: default;
 }
 .halves {
   display: grid;
@@ -386,6 +451,13 @@ footer {
   border-top: 4px double;
   padding: 18px 0;
   font-size: 0.9rem;
+}
+@media (min-width: 701px) {
+  .answer {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
 }
 @media (max-width: 700px) {
   .linked {

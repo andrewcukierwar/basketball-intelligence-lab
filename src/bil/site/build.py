@@ -23,9 +23,10 @@ from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
 from bil.site import library as lib
 from bil.site import profiles, record, teams
+from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.1"
+SCHEMA = "1.2"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -301,6 +302,7 @@ def build(root: Path, now: datetime) -> Path:
         for g in team["games"]:
             g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
     explain_players(e, s, capture, listed, people, results, minutes)
+    slate, today = forecasts(e)
     pages: dict[str, Any] = {
         "edition": meta,
         "players": {
@@ -310,11 +312,14 @@ def build(root: Path, now: datetime) -> Path:
         },
         "record": track_record(e, s, capture),
         "teams": team_pages(e, s, listed, results, minutes),
+        "games": slate,
+        **{f"games/{i}": g for i, g in today.items()},
         **{f"players/{i}": p for i, p in people.items()},
     }
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)
-    (staging / "players").mkdir(parents=True)
+    for folder in ("players", "games"):
+        (staging / folder).mkdir(parents=True)
     for name, page in pages.items():
         text = json.dumps(page, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
         (staging / f"{name}.json").write_text(text + "\n", encoding="utf-8")
