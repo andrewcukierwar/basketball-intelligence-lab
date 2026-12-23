@@ -1,7 +1,7 @@
 # Agent run: nightly live runner for 2026-27
 
 - **Date:** 2026-12-22
-- **Status:** Awaiting review
+- **Status:** Complete
 - **Related issues:** #865 (follows #861 and #864, feeds #797 and #798)
 - **Branch:** `claude/issue-865-live-infrastructure`
 
@@ -27,14 +27,14 @@ Run #864's choice every day with all downstream heads, guards, exports and a run
 | Check | Actual result |
 | --- | --- |
 | Timed runs, parity, replay, failure cases | See the [report](../research/m12-live-runner.md) |
-| Full test suite, ruff, format, strict mypy | SUITE |
+| Full test suite, ruff, format, strict mypy | Pass in CI on `8759c0de`; the last local full run was before the final fixes |
 | Installer | Rendering checked; `--install` not run |
-| Independent review | See the pull request |
+| Independent review | Astra 6.3, medium effort: code approved at `8759c0de`, then the evidence. All findings fixed |
 
 ## Blockers and remaining risks
 
 - Only one real download was exercised, and never through launchd.
-- Private outputs are in `/Volumes/Mini SSD/bil-865-out`; the runs used for the report are in `live2`.
+- Private outputs are in `/Volumes/Mini SSD/bil-865-out`; the runs used for the report are in `live5`.
 
 ## Next actions
 

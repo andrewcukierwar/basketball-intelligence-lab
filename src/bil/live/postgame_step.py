@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -23,7 +24,7 @@ from bil.evaluation import m12_live_states as states
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
 from bil.live import steps
-from bil.models.m12_game_attribution import WinModel
+from bil.models.m12_game_attribution import BUCKETS, COMPONENTS, GameAttribution, WinModel
 
 #: #796's selected live model as #794 used it for the last week of 2025-26 (run2/live.npz,
 #: SHA-256 a123c3c2...). It is refitted when a finished season is added, not nightly.
@@ -66,6 +67,30 @@ def bonuses(rows: Sequence[tuple[float, ...]]) -> dict[int, float]:
     return dict(zip(s["seq"].astype(int).tolist(), value.tolist(), strict=True))
 
 
+def checks(games: Sequence[GameAttribution], attempts: Sequence[Any]) -> dict[str, float]:
+    """#794's accounting checks. Early in a season there may be nothing to check yet."""
+    if not games:
+        return {}
+    made = {
+        "largest_points_gap": max(abs(g.total(0) - g.margin) for g in games),
+        "largest_win_gap": max(abs(g.total(1) - np.copysign(0.5, g.margin)) for g in games),
+        "unallocated_points": np.mean([abs(sum(g.buckets[b][0] for b in BUCKETS)) for g in games]),
+    }
+    if len(attempts) >= 10:  # the calibration table has ten rows
+        made["largest_calibration_gap"] = max(abs(a - b) for a, b in actual.calibration(attempts))
+    return {k: float(v) for k, v in made.items()}
+
+
+def save(rows: Sequence[Mapping[str, Any]], path: Path) -> None:
+    """The columns are the same when there is no row yet."""
+    columns = {"player_id": pa.int64(), "game_id": pa.string()} | {
+        f"postgame_{w}_{n}": pa.float64()
+        for w in ("points", "wpa") for n in ("total", *COMPONENTS)
+    }  # fmt: skip
+    empty = pa.schema(list(columns.items()))
+    pq.write_table(pa.Table.from_pylist(list(rows), None if rows else empty), path)
+
+
 def attribution(c: steps.Config, a: argparse.Namespace) -> dict[str, Any]:
     """Points and win probability credited to each player in every usable finished game."""
     folder = steps.enter(a)
@@ -91,13 +116,10 @@ def attribution(c: steps.Config, a: argparse.Namespace) -> dict[str, Any]:
         bonus[n] = bonuses(rows)
     games, attempts, audit = actual.season_games(data, panel, extension.YEAR, homes, models, bonus)
     named = [actual.postgame(r) for g in games for r in actual.player_rows(g, extension.YEAR)]
-    pq.write_table(pa.Table.from_pylist(named), a.folder / "attribution.parquet")
-    checks = actual.game_checks(games, attempts)
+    save(named, a.folder / "attribution.parquet")
     return {
         "finished": len(done), **{k: audit[k] for k in ("games", "shots", "unlocated_shots")},
-        **{k: float(checks[k]) for k in (
-            "largest_points_gap", "largest_win_gap", "unallocated_points", "largest_calibration_gap",
-        )},
+        **checks(games, attempts),
     }  # fmt: skip
 
 

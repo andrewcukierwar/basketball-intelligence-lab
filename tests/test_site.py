@@ -275,6 +275,22 @@ def test_build(tmp_path: Path) -> None:
     assert log["rows"][0]["rmse"] == 3.0
 
 
+def test_a_debut_the_model_saw_late_is_no_projection(tmp_path: Path) -> None:
+    run = _live(tmp_path)
+    logs = run / "capture/player_logs.parquet"
+    earlier = tmp_path / "logs.parquet"
+    _parquet(earlier, f"SELECT * FROM read_parquet('{logs}') UNION ALL SELECT * REPLACE "
+             f"('0022600001' AS game_id, '2026-10-21' AS game_date) FROM read_parquet('{logs}') "
+             "WHERE player_id = 8")  # fmt: skip
+    earlier.replace(logs)
+    capture = run / "capture/capture.json"
+    listed = json.loads(capture.read_text()) | {"player_logs": {"sha256": sha256_file(logs)}}
+    capture.write_text(json.dumps(listed))
+    e = build.Edition.open(tmp_path)
+    made, _, _ = build.players(e, build.season(run / "capture", e.day), run / "capture")
+    assert [p["projection"] for p in made] == [1.5, None]
+
+
 @pytest.mark.parametrize("clock_given", [False, True])
 def test_only_forecasts_written_before_tip_are_sealed(tmp_path: Path, clock_given: bool) -> None:
     _live(tmp_path, early=True, clock_given=clock_given)
@@ -369,8 +385,8 @@ def test_lineups_count_points_for_and_against(tmp_path: Path) -> None:
 
 
 def test_order_cost_is_zero_only_when_the_best_play_most() -> None:
-    assert teams.order_cost([36, 24, 12], [5, 1, -2]) == 0
-    assert teams.order_cost([12, 24], [4, 2]) == pytest.approx(12 * 2 / 48)
+    assert teams.order_cost([36, 24, 12], [5, 1, -2], 48) == 0
+    assert teams.order_cost([12, 24], [4, 2], 53) == pytest.approx(12 * 2 / 53)  # overtime
 
 
 def test_rotations_judge_a_game_with_the_ratings_before_it() -> None:
@@ -379,7 +395,7 @@ def test_rotations_judge_a_game_with_the_ratings_before_it() -> None:
             for t, p, m in ((1, 10, 30.0), (1, 11, 9.0), (2, 20, 24.0))]  # fmt: skip
     before = {(10, "a"): 1.0, (11, "a"): 3.0, (10, "b"): 3.0, (11, "b"): 1.0}
     made, average = teams.rotations(logs, before, {10: 3.0, 11: 1.0, 20: -1.0})
-    assert made[1]["order_cost"] == round(21 * 2 / 48 / 2, 2)  # only the first game
+    assert made[1]["order_cost"] == round(21 * 2 / (39 / 5) / 2, 2)  # only the first game
     assert made[1]["rotation"] == 1.0
     assert made[1]["strength"] == -made[2]["strength"]  # compared with the average team
     assert average == pytest.approx((5 * (30 * 3 + 9) / 39 - 5) / 2)
