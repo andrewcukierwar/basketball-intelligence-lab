@@ -365,3 +365,111 @@ approved, on 2026-12-13 as planned. The job stays loaded, but runs after its
 amendments to this window and a qualified byte route. ADR-0051 later
 activated three-tier next-day finality without waiting for it, so the
 monitor's `report` output is descriptive and gates no decision.
+
+# Nightly runner for 2026-27 (#865)
+
+`bil.live.run` turns yesterday's results and the newest injury reports into the [exports](live-exports.md) that dashboards read.
+**It is not installed.** Installing it needs the maintainer's written approval. The model it runs is #864's choice.
+
+## Commands
+
+```sh
+export PYTHONPATH=src
+python -m bil.live.run tick    --config FILE   # does whatever is due; the scheduled job calls this
+python -m bil.live.run nightly --config FILE   # full build for today
+python -m bil.live.run refresh --config FILE   # newest injury reports on today's build
+python -m bil.live.run status  --config FILE   # exit code 1 if anything is late or broken
+python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignores the night before
+```
+
+`--day`, `--now` and `--capture DIR` run a past day from stored files. Steps refuse uncommitted changes under `src`.
+
+## What a day looks like (New York time)
+
+| When | What |
+| --- | --- |
+| From 9:08, every half hour | `tick` tries the nightly build until it finishes. It waits quietly while the source lacks any of yesterday's games, and sends an alert from 14:00 |
+| After each hourly injury report (:05), until the last tip-off | `tick` refreshes every game of the day |
+
+- Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
+  The daily source file has no retrieval times, so its rows count from the time printed on them.
+- After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`; `health.json` holds the current list.
+- The report store captures once an hour, so a 7:00 game uses the 6:00 report. Past-season tests could use the 6:30 one.
+- Early games are the weak spot: the sources updated between 7:30 and 13:50 on the days checked, so a noon game can come too early.
+
+## Steps
+
+`season` (download, build, checks, today's games, reports) → `ratings` (#684) → `shared` (minutes and context) →
+`prepare` (BIL-Joint's ratings), `v10`, `minutes`, `played` → `joint`, `totals`, `impact` → `downstream` (lines, simulator) → `export`.
+`prepare` continues the rating filter from the last night's `filter.pkl`. If an old game was corrected it goes back to the start of the season, and if
+the code, settings or an earlier season changed it starts over, which takes about half an hour. `continued_after` in `steps/prepare.json` says which.
+A refresh clones the night's season folder, swaps in the new reports and repeats all but `season`, `ratings`, `prepare` and `impact`.
+
+## When it stops itself
+
+Nothing is published and the last good export stays in place when:
+
+- the transactions page was last captured over 36 hours ago, at the nightly build or at a refresh;
+- for a refresh: the night's export, receipts, download or files changed, or other code made them;
+- the source lacks a finished game's score, box scores or play-by-play;
+- a possession, schedule or table check fails, or a row from the last build has disappeared;
+- a model misses any of its sealed 2021-22 to 2025-26 forecasts by more than 0.000001 (totals: 0.0001);
+- a game is missing, or a forecast is outside plausible limits;
+- a step takes over an hour.
+
+Corrected stats in old games are normal. They are used, and counted under `revisions` in `steps/season.json`.
+An unreadable injury report is skipped and listed under `captures_skipped`; an old or missing report does not stop an export, because mornings never have one. Each game's `reports_current` says so, and an alert follows
+when a game starts within an hour and its own report is missing or over two hours old.
+
+## Recovery
+
+Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its full log is `<output>/runs/<day>/<run>/logs/<step>.log`.
+
+| Problem | What to do |
+| --- | --- |
+| `source not complete` after 14:00 | Check the named games. If one was postponed and will never have data, run `nightly --allow-missing GAME`. Otherwise wait: `tick` keeps trying |
+| `the transactions page was last captured` | Check the capture job (#489). To publish anyway with old rosters, run `nightly --accept-stale-movements`; that day's refreshes then accept it too |
+| `other code made` or `changed after it was made` | Run `nightly` again; a refresh only continues a night made by the same code |
+| `the source dropped rows` | Compare `revisions` with the source. If the removal is right, run `nightly --accept-lost-rows` |
+| `failed its checks` or `accounting checks failed` | The source changed shape. Do not override; open an issue with the log |
+| `misses its sealed forecasts` | The code, a package or a pinned file changed. Go back to the installed revision and its own `.venv` |
+| `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
+| No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
+| `tick no longer starts it` | The nightly build failed or was cut off three times today. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
+| `no outside timestamp` | The export is fine but unsigned. Nothing to do: the next export asks again |
+| `another run is still going` | Wait. The lock frees itself when that process ends, including after a crash |
+| The Mac was off or asleep | Nothing to repair: the next `tick` does what is due |
+
+- **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
+- **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
+- **Disk.** Nothing is deleted automatically. A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. Clear old ones weekly. Any run folder can be removed once a newer nightly build has
+  finished, but a removed run can no longer be replayed. A refresh also needs its own night's folder. Always keep `exports/`.
+
+## Replay
+
+`replay` rebuilds a finished run in a new folder and lists any export file that differs. The list must be empty. Manifests are left out because they hold clock times.
+The run's own folder supplies the settings, download, transactions page, injury reports and clock. The reviewed data and sealed runs named in the settings must still exist. A refresh also reads its night's folder.
+The night before only saves time: without it, the rating filter starts from the beginning and gives the same files.
+
+## Installing (needs approval)
+
+```sh
+scripts/install_live_865_launchd.sh --config ABS/config.json                      # only renders and checks the job file
+scripts/install_live_865_launchd.sh --config ABS/config.json --revision REV --install   # maintainer only
+```
+
+`--install` pins a separate git worktree with its own `.venv`, so changes to the main checkout cannot affect the job, or the reverse.
+To stop it: `launchctl bootout gui/$(id -u)/com.basketball-intelligence-lab.live-865`, then remove the job file from `~/Library/LaunchAgents`.
+To update it, stop it, remove the old worktree with `git worktree remove`, and install the new revision.
+
+The config is one JSON file with exactly these fields:
+
+| Field | Value |
+| --- | --- |
+| `main`, `panel`, `ratings` | Reviewed data store, possession panels to 2025-26, and #684 run |
+| `sealed` | The nine sealed runs that each pass is checked against, named as in `m12_live_season.SEALED` |
+| `line_picks`, `sim_constants` | #792's `results.json` and #839's `constants-r2.json` |
+| `movements`, `reports` | Transactions page captures and the #55 report store |
+| `output` | A private folder outside the repository |
+| `model`, `shadows`, `totals` | #864's choice; the other models to export for comparison; `full` or `scorers` |
+| `witness` | `true` asks an outside service to sign and date each export's `manifest.json`. Only the file's hash is sent |
