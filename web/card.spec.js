@@ -234,7 +234,9 @@ test("cards say what a color, a range and a projection mean", async ({
   await page.getByLabel("Season").selectOption("2010");
   const old = await saved(page, page.locator("details.save").first(), "SVG");
   expect(old.data.toString()).toContain(">no rating</text>");
-  expect(receiptOf(old).uncertainty).toContain("no ratings for this season");
+  expect(receiptOf(old).uncertainty).toContain(
+    "None of the players shown has a rating",
+  );
   expect(receiptOf(old).uncertainty).not.toContain("The colors");
   await page.goto("/");
   const plot = await saved(page, page.locator("details.save").first(), "SVG");
