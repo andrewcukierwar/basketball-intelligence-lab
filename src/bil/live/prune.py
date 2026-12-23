@@ -47,6 +47,7 @@ SMALL = frozenset({
 })  # fmt: skip
 NAME = re.compile(r"(nightly|refresh)-(\d{8}T\d{6}Z)")
 EDITION = re.compile(r"\d{8}T\d{6}Z")
+GOING = ".pruned-"  # an edition gets this prefix first, so half of one is never left on the site
 UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError)
 
 
@@ -100,13 +101,17 @@ def _ours(run: Path) -> bool:
         return False
 
 
+def _export(root: Path, run: Path) -> Path:
+    kind, stamp = run.name.split("-")
+    return root / "exports" / run.parent.name / f"{stamp}-{kind}"
+
+
 def _sealed(root: Path, run: Path) -> dict[str, Any] | None:
     """The manifest of a finished run's export, if every file is still what it was."""
     try:
         made = _json(run / "done.json")["export"]
-        kind, stamp = run.name.split("-")
-        folder = root / "exports" / run.parent.name / f"{stamp}-{kind}"
-        if folder.parts[-2:] != Path(made["folder"]).parts[-2:] or not _real(folder):
+        folder = _export(root, run)
+        if folder.parts[-2:] != Path(made["folder"]).parts[-2:]:
             return None
         if sha256_file(folder / "manifest.json") != made["manifest_sha256"]:
             return None
@@ -116,9 +121,12 @@ def _sealed(root: Path, run: Path) -> dict[str, Any] | None:
 
 
 def _intact(root: Path, run: Path) -> bool:
-    """Whether a run has no export to lose. One that did not finish has none."""
+    """Whether a run's export is safe, or it never made one. One cut off at the very end may have."""
     if not os.path.lexists(run / "done.json"):
-        return True
+        traces = [run / "done.new", run / "steps/export.json"]
+        if NAME.fullmatch(run.name):
+            traces.append(_export(root, run))
+        return not any(map(os.path.lexists, traces))
     try:
         record = _json(run / "done.json")
         if record["export"] is None and record["no_games"] is True:
@@ -129,7 +137,7 @@ def _intact(root: Path, run: Path) -> bool:
 
 
 def _whole(root: Path, run: Path) -> bool:
-    """Whether a night still has its export and every file that its receipts list."""
+    """Whether a night still has its export and every file as its receipts list them."""
     if pruned(run) or not _ours(run) or (manifest := _sealed(root, run)) is None:
         return False
     try:
@@ -139,7 +147,7 @@ def _whole(root: Path, run: Path) -> bool:
             receipt = run / f"steps/{step}.json"
             if sha256_file(receipt) != digest:
                 return False
-            if not all((run / name).is_file() for name in _json(receipt)["files"]):
+            if any(sha256_file(run / k) != v for k, v in _json(receipt)["files"].items()):
                 return False
     except UNREADABLE:
         return False
@@ -184,9 +192,12 @@ def plan(root: Path, keep: int) -> Plan:
     if keep < 1:
         raise ValueError("keep at least one day")
     root = root.resolve()
-    for name in ("runs", "site", "site/.pruned", "exports"):
+    for name in ("runs", "site", "exports"):
         if (root / name).is_symlink():  # what lies behind it is not this job's
             raise PruneError(f"{name} is a link")
+    for path in (root / "exports").rglob("*"):
+        if path.is_symlink():  # the export may really lie inside a run
+            raise PruneError(f"{path.relative_to(root)} is a link")
     days, whole = list(_days(root)), []
     for day, folder in reversed(days):  # the newest first; older ones need no check
         if any(_whole(root, r) for r in folder.glob("nightly-*")):
@@ -209,7 +220,9 @@ def plan(root: Path, keep: int) -> Plan:
             out.remove[run] = sorted(p for p in run.iterdir() if p.name in LARGE)
             out.unknown |= {p.name for p in run.iterdir()
                             if p.name not in LARGE | SMALL and not p.name.endswith("-receipt.json")}  # noqa: E501  # fmt: skip
-    out.editions = _editions(root, whole[-1])
+    cut_off = [p for p in sorted((root / "site").glob(f"{GOING}*"))
+               if EDITION.fullmatch(p.name.removeprefix(GOING)) and _real(p)]  # fmt: skip
+    out.editions = [*cut_off, *_editions(root, whole[-1])]
     return out
 
 
@@ -235,11 +248,11 @@ def prune(root: Path, keep: int) -> Plan:
                 }, indent=1) + "\n")  # fmt: skip
         for path in large:
             _delete(path)
-    going = root / "site/.pruned"  # an edition moves here first, so half of one is never left
     for folder in made.editions:
-        going.mkdir(exist_ok=True)
-        os.replace(folder, going / folder.name)
-    if _real(going):
+        going = folder
+        if not folder.name.startswith(GOING):
+            going = folder.with_name(GOING + folder.name)
+            os.rename(folder, going)
         _delete(going)
     return made
 

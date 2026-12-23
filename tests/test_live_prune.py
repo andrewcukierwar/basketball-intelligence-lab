@@ -34,7 +34,9 @@ def make(root: Path, day: date, kind: str = "nightly", hour: int = 13, games: bo
         "kind": kind, "day": day.isoformat(), "now": f"{day}T{hour:02d}:00:00+00:00",
         "nightly": str(night) if kind == "refresh" else None,
     }))  # fmt: skip
-    (folder / "steps/prepare.json").write_text(json.dumps({"files": {"ratings.parquet": "-"}}))
+    (folder / "steps/prepare.json").write_text(
+        json.dumps({"files": {"ratings.parquet": sha256_file(folder / "ratings.parquet")}})
+    )
     made = None
     if games:
         target = root / "exports" / day.isoformat() / f"{stamp}-{kind}"
@@ -154,7 +156,7 @@ def test_nothing_goes_while_the_export_on_show_is_unclear(season: Path, wrong: A
     assert files(season / "runs") == before
 
 
-@pytest.mark.parametrize("harm", ["record", "export", "file", "receipt", "pruned"])
+@pytest.mark.parametrize("harm", ["record", "export", "file", "content", "receipt", "pruned"])
 def test_a_broken_recent_build_does_not_count(season: Path, harm: str) -> None:
     night = runs(season, 8)[0]
     if harm == "record":
@@ -163,6 +165,8 @@ def test_a_broken_recent_build_does_not_count(season: Path, harm: str) -> None:
         shutil.rmtree(season / "exports/2026-12-09/20261209T130000Z-nightly")
     elif harm == "file":
         (night / "ratings.parquet").unlink()
+    elif harm == "content":
+        (night / "ratings.parquet").write_text("")
     elif harm == "receipt":
         (night / "steps/prepare.json").write_text('{"files": {}}')
     else:
@@ -231,21 +235,43 @@ def test_an_interrupted_pruning_goes_on(season: Path, monkeypatch: pytest.Monkey
 
 
 def test_half_a_removed_edition_goes_the_next_time(season: Path, monkeypatch: Any) -> None:
+    delete = prune._delete
+
+    def cut_off(path: Path) -> None:
+        if path.parent.name == "site":
+            (path / "edition.json").unlink()
+            raise OSError("cut off")
+        delete(path)
+
+    mine = season / "site/.pruned-by-me"
+    mine.mkdir()
     with monkeypatch.context() as m, pytest.raises(OSError):
-        m.setattr(prune, "_delete", _fail)
+        m.setattr(prune, "_delete", cut_off)
         prune.prune(season, 7)
+    half = season / "site/.pruned-20261201T130000Z"
+    assert half.is_dir() and half in prune.plan(season, 7).editions
     prune.prune(season, 7)
-    assert not (season / "site/.pruned").exists()
-    left = season / "site/.pruned/20261201T130000Z/props"
-    left.mkdir(parents=True)
-    prune.prune(season, 7)
-    assert not (season / "site/.pruned").exists()
+    assert not half.exists() and mine.is_dir()
 
 
-def _fail(path: Path) -> None:
-    if path.name == ".pruned":
-        raise OSError("cut off")
-    shutil.rmtree(path) if path.is_dir() else path.unlink()
+def test_an_export_inside_a_run_is_safe(season: Path) -> None:
+    day, inside = season / "exports/2026-12-01", runs(season, 0)[0] / "season/exports"
+    day.rename(inside)
+    day.symlink_to(inside)
+    before = files(inside)
+    with pytest.raises(prune.PruneError, match="is a link"):
+        prune.prune(season, 7)
+    assert files(inside) == before
+
+
+@pytest.mark.parametrize("trace", ["done.new", "steps/export.json", None])
+def test_a_run_cut_off_after_its_export_keeps_its_day(season: Path, trace: str | None) -> None:
+    refresh = runs(season, 0)[1]
+    done = refresh / "done.json"
+    done.rename(refresh / trace) if trace else done.unlink()
+    before = files(season / "runs/2026-12-01")
+    assert prune.prune(season, 7).damaged == [refresh.name]
+    assert files(season / "runs/2026-12-01") == before
 
 
 def test_links_are_removed_and_never_followed(season: Path, tmp_path_factory: Any) -> None:
