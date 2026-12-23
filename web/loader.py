@@ -12,7 +12,7 @@ from pathlib import Path
 
 from invented import synthetic
 
-SCHEMA = "1.4"  # of bil.site.build
+SCHEMA = "1.5"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 

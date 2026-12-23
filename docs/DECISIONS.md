@@ -1828,3 +1828,11 @@ V2 remains the event source of record.
 - **Decision.** Ask the shipped code questions about past seasons, with limits set first, and offer only the kinds that pass. Count one player's stats together, and a player with the game's total. Multiply different players, because linking them forecast no better; this leaves #800's teammate links undelivered. Correct blocks and fouls with two numbers each. Save 5,000 draws a game and count them on request.
 - **Consequences.** Refused: a team win as a leg, rebounds + assists, legs under 3% or over 97%, more than five legs. Any change to the simulator, the lines or `bil.site.props` needs a new run of `bil.evaluation.m13_props`. No betting data is involved.
 - **Links:** [guide](site.md), [results](research/m13-props.md), [#800](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/800)
+
+## ADR-0108 — Forecast the season by playing it out from player ratings and the team's margin (#801)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
+- **Context.** The site needs win totals, playoff and title chances, lottery and award races. The model forecasts single games.
+- **Decision.** Simulate the remaining schedule and the playoffs 10,000 times from ratings, expected minutes and week-by-week absences that can last into the playoffs, with team-level error and drift fitted by likelihood. The team's own margin so far gets a weight; ratings alone did as well. Awards are a small voting model on ten winners.
+- **Consequences.** The nightly run gains a `playout` step. In the last three seasons win totals and playoff chances were no better than from team margins alone; title chances were. The page says so. Lottery details that no source states are assumptions, named in the results.
+- **Links:** [guide](site.md), [results](research/m13-season.md), [#801](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/801)

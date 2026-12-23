@@ -547,3 +547,39 @@ button.plain {
   color: inherit;
   border-bottom: 2px solid;
 }
+.columns {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 130px;
+  overflow: hidden;
+}
+.columns div {
+  flex: 1;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  text-align: center;
+}
+.columns i {
+  background: var(--blue);
+  min-height: 1px;
+}
+.columns small {
+  font-size: 0.6rem;
+  line-height: 1.4;
+}
+.race li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.4rem;
+  padding: 0.25rem 0;
+}
+.race strong {
+  margin-left: auto;
+}
+.race small {
+  flex-basis: 100%;
+}

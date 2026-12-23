@@ -216,6 +216,25 @@ test("fantasy values follow their definition", async () => {
   expect(pointsLeague(rows, { pts: 1, tov: -1 })[0].value).toBe(560);
 });
 
+for (const width of [390, 1280])
+  test(`season outlook at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/research");
+    await page.getByRole("link", { name: "Season outlook" }).click();
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toContainText("20–8");
+    await expect(rows.first()).toContainText("50–62");
+    await page.getByRole("button", { name: "West" }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(page.locator("h2").first()).toHaveText(
+      "Los Angeles Lakers, 10–18",
+    );
+    await expect(page.getByText("First pick: 10%")).toBeVisible();
+    await expect(page.locator(".race").first()).toContainText("65% chance");
+    await noOverflow(page, width);
+  });
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");
