@@ -3,7 +3,7 @@
 <!-- #865: nightly build and pregame refresh for 2026-27. Every half hour it runs one command that
      does whatever is due, or nothing. It runs a pinned worktree with its own Python environment
      and writes only to its own output folder. Template: scripts/install_live_865_launchd.sh fills
-     the tokens below. Installing it needs the maintainer's written approval. -->
+     the tokens below. Approved December 23, 2026 (ADR-0112). -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>

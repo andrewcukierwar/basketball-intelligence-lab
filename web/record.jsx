@@ -139,10 +139,12 @@ export function Record({ data }) {
             ? `${data.sealed} of ${data.games} forecasts were saved before tip-off.`
             : "None of these forecasts were saved before tip-off."}
         </b>{" "}
-        {data.sealed ? "The others" : "They"} were made later, using only games,
-        ratings and injury reports dated before each game. The model was chosen
-        partly on this season’s games, so its score here can flatter it a
-        little.
+        {data.sealed > 0 &&
+          `Of those, ${data.signed} ${data.signed === 1 ? "has" : "have"} a timestamp from an outside service from before the scheduled tip-off, so any later change would show. `}
+        {data.sealed < data.games &&
+          `${data.sealed ? `The other ${data.games - data.sealed}` : "They"} ${data.games - data.sealed === 1 ? "was" : "were"} made later, using only games, ratings and injury reports dated before each game. `}
+        The model was chosen partly on this season’s games, so its score here
+        can flatter it a little.
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
@@ -227,7 +229,7 @@ export function Record({ data }) {
           {
             key: "sealed",
             title: "Saved before tip",
-            show: (g) => (g.sealed ? "Yes" : "No"),
+            show: (g) => (g.signed ? "Yes, signed" : g.sealed ? "Yes" : "No"),
           },
         ]}
       />

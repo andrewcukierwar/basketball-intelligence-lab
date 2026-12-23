@@ -232,7 +232,7 @@ def test_every_graph_ends_in_an_export_of_known_steps() -> None:
 
 
 def test_one_run_at_a_time(tmp_path: Path) -> None:
-    with run.only_one(tmp_path), pytest.raises(run.Waiting), run.only_one(tmp_path):
+    with run.only_one(tmp_path), pytest.raises(run.Busy), run.only_one(tmp_path):
         pass
 
 
@@ -240,7 +240,9 @@ def test_one_run_at_a_time(tmp_path: Path) -> None:
 
 
 def settings(root: Path) -> Any:
-    return SimpleNamespace(output=root / "out", reports=root / "reports", model="joint")
+    return SimpleNamespace(
+        output=root / "out", reports=root / "reports", model="joint", witness=False
+    )
 
 
 def night(root: Path, day: date = DAY, no_games: bool = False, now: str = "2026-12-21T17:00:00+00:00") -> Path:  # noqa: E501  # fmt: skip
@@ -266,8 +268,9 @@ def test_due_builds_once_then_follows_new_reports_until_the_last_tip(tmp_path: P
     c = settings(tmp_path)
     at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
     assert run.due(c, DAY, at) == "nightly"
-    early = datetime(2026, 12, 21, 13, 38, tzinfo=UTC)
-    assert run.due(c, DAY, early) is None  # 8:38 in New York
+    early = datetime(2026, 12, 21, 9, 38, tzinfo=UTC)
+    assert run.due(c, DAY, early) is None  # 4:38 in New York
+    assert run.due(c, DAY, early + timedelta(minutes=30)) == "nightly"
     night(tmp_path)
     assert run.due(c, DAY, at) is None  # no report since the build
     stored_report(tmp_path, "2026-12-21T23:05:00+00:00")
@@ -594,25 +597,42 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(run, "private_output", lambda folder: None)
     (tmp_path / "config.json").write_text("{}")
     with pytest.raises(type(error)):
+        run.nightly(
+            settings(tmp_path), tmp_path / "config.json", DAY, CLOCK - timedelta(hours=8), {}
+        )
+    waited = isinstance(error, run.Waiting)
+    # Before 14:00 New York time a try that broke during the download is free. Later it counts, and
+    # so does one that broke further on.
+    assert run.failures(tmp_path / "out", DAY) == 0
+    with pytest.raises(type(error)):
         run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
-    assert run.failures(tmp_path / "out", DAY) == (0 if isinstance(error, run.Waiting) else 1)
+    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 1)
+    for folder in (tmp_path / "out/runs" / DAY.isoformat()).iterdir():
+        (folder / "capture").mkdir()  # the download was whole, so something else broke
+        (folder / "capture/capture.json").write_text("{}")
+    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 2)
 
 
 def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
-    (tmp_path / "done.json").write_text(json.dumps({"export": None}))
-    assert run.witness(tmp_path) is None  # a day without games has no export
     folder, _ = published(tmp_path, "a", "2026-12-21T20:00:00+00:00")
-    (tmp_path / "done.json").write_text(json.dumps({"export": {"folder": str(folder)}}))
-    asked = []
+    asked, cut = [], [True]
 
     def sign(directory: Path, manifest: Path) -> tuple[datetime, str, list[Any]]:
-        asked.append((directory, manifest))
+        asked.append(manifest)
+        (directory / "manifest.tsq").write_bytes(b"question")
         (directory / "manifest.tsr").write_bytes(b"signed")
+        if cut.pop():
+            raise KeyboardInterrupt  # stopped after the answer, before it was checked
         return CLOCK, "freetsa", []
 
     monkeypatch.setattr(run.rfc3161_receipts, "timestamp_with_fallback", sign)
-    assert run.witness(tmp_path) == f"freetsa {CLOCK.isoformat()}"
-    assert asked == [(folder, folder / "manifest.json")]
+    with pytest.raises(KeyboardInterrupt):
+        run.witness(folder)
+    assert not (folder / "manifest.tsr").exists()
+    cut.append(False)
+    assert run.witness(folder) == f"freetsa {CLOCK.isoformat()}"
+    assert asked == [folder / "manifest.json"] * 2
+    assert (folder / "manifest.tsr").read_bytes() == b"signed"
     export.verify(folder)  # the receipt beside the files does not break the check
 
 
@@ -655,6 +675,8 @@ def served(root: Path, now: datetime, published: list[str | None], movement: str
     }  # fmt: skip
     (target / "manifest.json").write_text(json.dumps(manifest))
     (folder / "steps").mkdir()
+    (folder / "capture").mkdir()
+    (folder / "capture/capture.json").write_text("{}")
     (folder / "done.json").write_text(json.dumps({"no_games": False, "export": {
         "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
     }}))  # fmt: skip
@@ -839,6 +861,166 @@ def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_pat
     command = ["nightly", "--config", str(tmp_path / "c.json"), "--now", CLOCK.isoformat()]
     assert run.main(command) == 0
     assert (c.output / "latest.json").read_text() == pointer
+
+
+def finished_today(c: Any, name: str, hour: int, **more: Any) -> Path:
+    """A finished run of the real today with its export."""
+    today = datetime.now(run.ET).date().isoformat()
+    folder, target = c.output / "runs" / today / f"nightly-{name}", c.output / "exports" / name
+    folder.mkdir(parents=True)
+    target.mkdir(parents=True)
+    at = f"{today}T{hour:02d}:00:00+00:00"
+    manifest = {"files": export.save(target, {"games": [{"game_id": "1"}]}), "as_of": at,
+                "day": today, "clock_given": False, **more}  # fmt: skip
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "run.json").write_text(json.dumps({"now": at}))
+    (folder / "done.json").write_text(json.dumps({"no_games": False, "export": {
+        "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
+    }}))  # fmt: skip
+    run.serve(c.output, folder)
+    return folder
+
+
+@pytest.fixture
+def real_day(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Stand-ins for the signing services and the site."""
+    c = settings(tmp_path)
+    c.witness = True
+    monkeypatch.setattr(run.Config, "load", lambda path: c)
+    monkeypatch.setattr(run, "watch", lambda c, now, more: more)
+    asked: list[str] = []
+    working = {"sign": True, "site": True}
+
+    def witness(directory: Path) -> str:
+        asked.append(f"sign {directory.name}")
+        if not working["sign"]:
+            raise OSError("no network")
+        (directory / "manifest.tsr").write_bytes(b"signed")
+        return "freetsa now"
+
+    def verify(receipt: Path, manifest: Path) -> None:
+        if receipt.read_bytes() != b"signed":
+            raise run.rfc3161_receipts.ReceiptError("junk")
+
+    def build(root: Path) -> None:
+        folder = root / json.loads((root / "latest.json").read_text())["folder"]
+        asked.append(f"site {folder.name}")
+        if not working["site"]:
+            raise run.RunError("broken page")
+        receipt = folder / "manifest.tsr"
+        (root / "site/one").mkdir(parents=True, exist_ok=True)
+        (root / "site/one/edition.json").write_text(json.dumps({
+            "manifest_sha256": sha256_file(folder / "manifest.json"),
+            "receipt_sha256": sha256_file(receipt) if receipt.exists() else None,
+        }))  # fmt: skip
+        (root / "site/latest.json").write_text('{"folder": "one"}')
+
+    monkeypatch.setattr(run, "witness", witness)
+    monkeypatch.setattr(run.rfc3161_receipts, "verify_receipt", verify)
+    monkeypatch.setattr(run, "build_site", build)
+    return SimpleNamespace(
+        c=c, asked=asked, working=working, tick=["tick", "--config", str(tmp_path / "c.json")]
+    )
+
+
+def test_the_newest_export_is_signed_and_shown_until_both_worked(real_day: Any) -> None:
+    c, asked, working = real_day.c, real_day.asked, real_day.working
+    finished_today(c, "a", 1)
+    working.update(sign=False, site=False)
+    assert run.show(c) == [] and asked == []  # no library for a site
+    (c.output / "library").mkdir()
+    assert run.sign(c, False) == (None, ["no outside timestamp for a"])
+    assert run.show(c) == ["the site was not rebuilt for a"]
+    working["site"] = True
+    assert run.show(c) == []
+    working["sign"] = True
+    asked.clear()
+    assert run.sign(c, False) == ("freetsa now", []) and run.show(c) == []
+    assert asked == ["sign a", "site a"]  # the site is built again for the signature
+    asked.clear()
+    assert run.sign(c, False) == (None, []) and run.show(c) == [] and asked == []
+    (c.output / "exports/a/manifest.tsr").write_bytes(b"")
+    assert run.sign(c, False)[1] and asked == []  # a damaged signature is reported
+    said = (c.output / "live.log").read_text()
+    assert "signed a: freetsa now" in said and said.count("the site shows a") == 2
+    assert "no network" in said and "broken page" in said and "junk" in said
+
+
+def test_nothing_is_signed_when_a_clock_was_set_by_hand(real_day: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    monkeypatch.setattr(run, "due", lambda *_: None)
+    finished_today(real_day.c, "a", 1)
+    finished_today(real_day.c, "b", 2, clock_given=True)
+    yesterday = real_day.c.output / "runs/2026-12-21"
+    shutil.copytree(finished_today(real_day.c, "c", 3), yesterday / "nightly-c")
+    shutil.rmtree(
+        real_day.c.output / "runs" / datetime.now(run.ET).date().isoformat() / "nightly-c"
+    )
+    run.main([*real_day.tick, "--now", datetime.now(UTC).isoformat()])
+    run.main([*real_day.tick, "--day", datetime.now(run.ET).date().isoformat()])
+    assert real_day.asked == []
+    run.main(real_day.tick)
+    assert real_day.asked == ["sign a"]
+
+
+def test_a_missing_signature_is_asked_for_before_and_after_the_next_run(real_day: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    """The services fail, a new export replaces the unsigned one, and both are signed later."""
+    asked, wanted = real_day.asked, ["refresh"]
+    finished_today(real_day.c, "a", 1)
+
+    def refresh(*_: Any) -> Path:
+        asked.append("refresh")
+        return finished_today(real_day.c, "b", 2)
+
+    monkeypatch.setattr(run, "due", lambda *_: wanted.pop() if wanted else None)
+    monkeypatch.setattr(run, "refresh", refresh)
+    real_day.working["sign"] = False
+    assert run.main(real_day.tick) == ["no outside timestamp for b"]
+    assert asked == ["sign a", "refresh", "sign b"]
+    real_day.working["sign"] = True
+    asked.clear()
+    assert run.main(real_day.tick) == [] and asked == ["sign b", "sign a"]
+
+
+@pytest.mark.parametrize(("night_by_hand", "now_by_hand"), [(True, False), (False, True), (False, False)])  # noqa: E501  # fmt: skip
+def test_a_refresh_of_a_night_with_a_set_clock_counts_as_such(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, night_by_hand: bool, now_by_hand: bool) -> None:  # noqa: E501  # fmt: skip
+    path = night(tmp_path) / "run.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "clock_given": night_by_hand}))
+    monkeypatch.setattr(run, "start", lambda *a: a[-1])
+    made: Any = run.refresh(settings(tmp_path), tmp_path / "c.json", DAY, CLOCK, now_by_hand)
+    assert made["clock_given"] is (night_by_hand or now_by_hand)
+
+
+def test_a_repeated_failure_alerts_once_and_a_busy_tick_only_leaves_a_note(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+
+    def fail(*_: Any) -> None:
+        raise run.RunError("broken")
+
+    monkeypatch.setattr(run.Config, "load", lambda path: c)
+    monkeypatch.setattr(run, "due", fail)
+    command = ["tick", "--config", str(tmp_path / "c.json"), "--now", CLOCK.isoformat()]
+    assert run.main(command) == run.main(command) == 1
+    assert alerts(c).count("tick for 2026-12-21: broken") == 1
+    before = alerts(c), (c.output / "health.json").read_bytes()
+    with run.only_one(c.output):
+        assert run.main(command) == 0
+    assert (alerts(c), (c.output / "health.json").read_bytes()) == before
+    said = (c.output / "live.log").read_text()
+    assert said.count("  tick for 2026-12-21: broken") == 2 and "skipped: another run" in said
+
+
+def test_a_first_day_without_games_is_not_a_problem(tmp_path: Path) -> None:
+    night(tmp_path, no_games=True)
+    assert run.problems(settings(tmp_path), CLOCK)[0] == []
+
+
+def test_low_disk_space_is_a_problem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    before = run.problems(c, CLOCK)[0]
+    monkeypatch.setattr(run.shutil, "disk_usage", lambda _: SimpleNamespace(free=10e9))
+    assert [p for p in run.problems(c, CLOCK)[0] if p not in before] == [
+        "less than 40 GB of disk space is free"
+    ]
 
 
 def test_the_newest_run_is_found_across_time_zones(tmp_path: Path) -> None:

@@ -420,6 +420,31 @@ def test_refuses_changed_files(tmp_path: Path, file: str, message: str) -> None:
     assert not (tmp_path / "site").exists()
 
 
+def test_a_signature_counts_only_from_before_tip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    _live(tmp_path, early=True)
+    folder = next((tmp_path / "exports").glob("*/*"))
+    now = datetime(2026, 10, 24, 17, tzinfo=UTC)
+    made = build.build(tmp_path, now)
+    assert _page(made, "record")["signed"] == 0
+    assert (_page(made, "edition")["signed"], _page(made, "edition")["receipt_sha256"]) == (
+        None,
+    ) * 2
+    (folder / "manifest.tsr").write_bytes(b"junk")  # not signed by anyone we know
+    made = build.build(tmp_path, now + timedelta(minutes=1))
+    assert _page(made, "record")["signed"] == 0 and _page(made, "edition")["signed"] is None
+    assert _page(made, "edition")["receipt_sha256"] == sha256_file(folder / "manifest.tsr")
+    tip = datetime.fromisoformat(json.loads((folder / "games.json").read_text())[0]["tip_utc"])
+    for minutes, count in ((-1, 1), (0, 0)):
+        at = tip + timedelta(minutes=minutes)
+        monkeypatch.setattr(
+            source.rfc3161_receipts, "verify_receipt", lambda *_, at=at: (at, "freetsa")
+        )
+        made = build.build(tmp_path, now + timedelta(minutes=5 + minutes))
+        log = _page(made, "record")
+        assert (log["sealed"], log["signed"], log["log"][0]["signed"]) == (1, count, bool(count))
+        assert _page(made, "edition")["signed"] == {"at": at.isoformat(), "by": "FreeTSA"}
+
+
 def test_a_copy_reads_only_itself(tmp_path: Path) -> None:
     _live(tmp_path / "a", early=True)
     (tmp_path / "a").rename(tmp_path / "b")
