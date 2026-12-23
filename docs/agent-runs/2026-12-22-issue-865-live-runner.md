@@ -27,14 +27,14 @@ Run #864's choice every day with all downstream heads, guards, exports and a run
 | Check | Actual result |
 | --- | --- |
 | Timed runs, parity, replay, failure cases | See the [report](../research/m12-live-runner.md) |
-| Full test suite, ruff, format, strict mypy | SUITE |
+| Full test suite, ruff, format, strict mypy | Pass in CI on `8759c0de`; the last local full run was before the final fixes |
 | Installer | Rendering checked; `--install` not run |
 | Independent review | See the pull request |
 
 ## Blockers and remaining risks
 
 - Only one real download was exercised, and never through launchd.
-- Private outputs are in `/Volumes/Mini SSD/bil-865-out`; the runs used for the report are in `live2`.
+- Private outputs are in `/Volumes/Mini SSD/bil-865-out`; the runs used for the report are in `live5`.
 
 ## Next actions
 
