@@ -47,7 +47,7 @@ function colorOf(data, by) {
 const ratedNote = (shown) =>
   shown.some((r) => r.net != null)
     ? " The colors are JALEN’s ratings; their uncertainty is not shown."
-    : " JALEN has no ratings for this season.";
+    : " None of the players shown has a rating.";
 
 function Legend({ data, by, shown }) {
   const listed =
