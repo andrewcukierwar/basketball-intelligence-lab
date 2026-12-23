@@ -55,6 +55,7 @@ class Config:
     model: str  # #864's choice
     shadows: tuple[str, ...]
     totals: str  # ``full`` or ``scorers``, #864's choice
+    witness: bool  # send each export's hash to an outside timestamp service
 
     @classmethod
     def load(cls, path: Path) -> Config:
@@ -63,7 +64,7 @@ class Config:
             raise ValueError(f"the config needs exactly {sorted(cls.__dataclass_fields__)}")
         if raw["sealed"].keys() != set(live.SEALED):
             raise ValueError(f"sealed needs exactly {sorted(live.SEALED)}")
-        plain = ("sealed", "model", "shadows", "totals")
+        plain = ("sealed", "model", "shadows", "totals", "witness")
         found: dict[str, Any] = {k: raw[k] for k in plain}
         found |= {k: Path(v).expanduser() for k, v in raw.items() if k not in plain}
         found["sealed"] = {k: Path(v).expanduser() for k, v in raw["sealed"].items()}
@@ -72,6 +73,8 @@ class Config:
             "full", "scorers",
         ):  # fmt: skip
             raise ValueError("unknown model or totals choice")
+        if not isinstance(found["witness"], bool):
+            raise ValueError("witness is true or false")
         return cls(**found)
 
 

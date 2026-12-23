@@ -28,14 +28,16 @@ from zoneinfo import ZoneInfo
 
 from bil.data import live_reports
 from bil.data.pilot_sources import sha256_file
+from bil.evaluation import rfc3161_receipts
 from bil.evaluation.sub13_development import private_output, write
 from bil.live import export
 from bil.live.steps import NO_GAMES, NOT_READY, Config
 
 ET = ZoneInfo("America/New_York")
-LIMIT = 1800.0  # seconds for one step
+LIMIT = 3600.0  # seconds for one step
 AT_ONCE = 3
 THREADS = "2"
+TRIES = 3  # failed nightly builds in one day before ``tick`` stops repeating them
 REPORT_AGE = timedelta(hours=2)  # the store adds a report every hour from 9:05 to 22:05
 MOVEMENT_AGE = timedelta(hours=36)
 FIRST_TRY = 9  # New York hour; the job does nothing earlier
@@ -145,6 +147,11 @@ def finished(root: Path, day: date, kind: str) -> list[Path]:
     return sorted(p.parent for p in (root / "runs" / day.isoformat()).glob(f"{kind}-*/done.json"))
 
 
+def failures(root: Path, day: date) -> int:
+    """Nightly builds that broke today. Waiting for a late source does not count."""
+    return len(list((root / "runs" / day.isoformat()).glob("nightly-*/failed.json")))
+
+
 def last_night(root: Path, before: date) -> Path | None:
     days = sorted((root / "runs").glob("*/nightly-*/season/684/ratings.csv"), reverse=True)
     for ratings in days:
@@ -176,7 +183,13 @@ def start(c: Config, config: Path, day: date, now: datetime, kind: str, extra: M
     if settings["accept_lost_rows"]:
         arguments += ["--accept-lost-rows"]
     began = time.monotonic()
-    result = run_steps(NIGHTLY if kind == "nightly" else REFRESH, folder, arguments)
+    try:
+        result = run_steps(NIGHTLY if kind == "nightly" else REFRESH, folder, arguments)
+    except Waiting:
+        raise
+    except Exception as error:
+        write(folder / "failed.json", {"error": str(error)})
+        raise
     write(folder / "done.json", {
         "no_games": result.no_games, "seconds": round(time.monotonic() - began, 1),
         "steps": result.timings,
@@ -217,7 +230,8 @@ def due(c: Config, day: date, now: datetime) -> str | None:
     """The run that is needed now, if any."""
     nights = finished(c.output, day, "nightly")
     if not nights:
-        return "nightly" if now.astimezone(ET).hour >= FIRST_TRY else None
+        ready = now.astimezone(ET).hour >= FIRST_TRY and failures(c.output, day) < TRIES
+        return "nightly" if ready else None
     if json.loads((nights[-1] / "done.json").read_text())["no_games"]:
         return None
     slate = json.loads((nights[-1] / "season/extension.json").read_text())["slate"]["games"]
@@ -237,6 +251,8 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
     nights = finished(c.output, day, "nightly")
     if not nights:
         found.append("today's nightly build has not finished")
+        if failures(c.output, day) >= TRIES:
+            found.append(f"it failed {TRIES} times, so tick no longer starts it")
     try:
         latest = last_export(c.output)
     except (RunError, export.ExportError, OSError) as error:
@@ -268,6 +284,16 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
     if now - moved > MOVEMENT_AGE:
         found.append(f"the transactions page was last captured {moved.isoformat()}")
     return found, state
+
+
+def witness(made: Path) -> str | None:
+    """Have an outside service sign the export's hash and the time. Only the hash is sent."""
+    receipt = made / "steps/export.json"
+    if not receipt.exists():
+        return None  # no games
+    folder = Path(json.loads(receipt.read_text())["checks"]["folder"])
+    at, authority, _ = rfc3161_receipts.timestamp_with_fallback(folder, folder / "manifest.json")
+    return f"{authority} {at.isoformat()}"
 
 
 def differences(a: Path, b: Path) -> list[str]:
@@ -341,7 +367,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         c.output.mkdir(parents=True, exist_ok=True)
         alert(c.output, f"{a.command} for {day}: {error}")
         return 1
-    print(json.dumps({"folder": str(made), **json.loads((made / "done.json").read_text())}))
+    signed = None
+    if c.witness and a.now is None:  # a signature on a rebuilt past day would mean nothing
+        try:
+            signed = witness(made)
+        except Exception as error:  # the export stands without it
+            alert(c.output, f"no outside timestamp for {made.name} of {day}: {error}")
+    print(
+        json.dumps(
+            {"folder": str(made), "witness": signed, **json.loads((made / "done.json").read_text())}
+        )
+    )
     return 0
 
 

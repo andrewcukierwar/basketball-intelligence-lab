@@ -409,7 +409,7 @@ Nothing is published and the last good export stays in place when:
 - a possession, schedule or table check fails, or a row from the last build has disappeared;
 - a model misses any of its sealed 2021-22 to 2025-26 forecasts by more than 0.000001 (totals: 0.0001);
 - a game is missing, or a forecast is outside plausible limits;
-- a step takes over 30 minutes.
+- a step takes over an hour.
 
 Corrected stats in old games are normal. They are used, and counted under `revisions` in `steps/season.json`.
 An unreadable injury report is skipped and listed under `captures_skipped`; `status` warns when the newest one is over two hours old near a tip-off.
@@ -426,6 +426,8 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 | `misses its sealed forecasts` | The code, a package or a pinned file changed. Go back to the installed revision and its own `.venv` |
 | `differs from its pin` or `differs from extension.json` | A file changed after it was made. Delete nothing: run `nightly` again, which builds a new folder |
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
+| `tick no longer starts it` | The nightly build failed three times today. Fix the cause in `alerts.jsonl`, then run `nightly` by hand |
+| `no outside timestamp` | The export is fine but unsigned. Nothing to do: the next export asks again |
 | `another run is still going` | Wait. The lock frees itself when that process ends, including after a crash |
 | The Mac was off or asleep | Nothing to repair: the next `tick` does what is due |
 
@@ -459,3 +461,4 @@ The config is one JSON file with exactly these fields:
 | `movements`, `reports` | Transactions page captures and the #55 report store |
 | `output` | A private folder outside the repository |
 | `model`, `shadows`, `totals` | #864's choice; the other models to export for comparison; `full` or `scorers` |
+| `witness` | `true` asks an outside service to sign and date each export's `manifest.json`. Only the file's hash is sent |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,15 @@ from bil.data import season_extension as extension
 from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
 from bil.data.pilot_sources import sha256_file
 from bil.data.season_extension import ExtensionError
-from bil.live import export, run, steps
+from bil.evaluation import bil_joint_run as batch
+from bil.evaluation import bil_xrapm_daily as daily
+from bil.evaluation import bil_xrapm_pure_run as weekly
+from bil.evaluation import m12_live_season as live
+from bil.evaluation import m12_strength as st
+from bil.evaluation.sub13_baseline import Forecast
+from bil.live import export, joint, run, steps
+from bil.models import bil_xrapm_pure as model
+from bil.models import sub13_v4 as v4
 
 DAY = date(2026, 12, 21)
 CLOCK = datetime(2026, 12, 21, 23, 0, tzinfo=UTC)
@@ -369,3 +378,116 @@ def test_a_missing_game_stops_the_export() -> None:
 def test_status_reports_a_missing_build_and_a_missing_export(tmp_path: Path) -> None:
     found, _ = run.problems(settings(tmp_path), CLOCK)
     assert found == ["today's nightly build has not finished", "nothing has been published"]
+
+
+# --- the live split of BIL-Joint against its batch build ------------------------------------------
+
+
+@pytest.fixture
+def joint_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Two games on two days with real side ratings and stand-ins for the slow data steps."""
+    home, away = str(model.FIRST_TEAM_ID), str(model.FIRST_TEAM_ID + 1)
+    random = np.random.default_rng(865)
+    first = DAY.toordinal()
+    snapshots = {
+        first + i: model.Snapshot(
+            first + i, first + i - 1, np.array([1, 2, 3, 4]), *random.normal(size=(2, 4)),
+            *random.normal(size=(2, model.TEAMS)), np.full((4, 3), 0.5),
+        )
+        for i in (0, 1)
+    }  # fmt: skip
+
+    def shared(played: float) -> Any:
+        minutes = {(g, t): {p: played, p + 1: 48.0 - played}
+                   for g in (10, 11) for t, p in ((home, 1), (away, 3))}  # fmt: skip
+        return SimpleNamespace(minutes=minutes)
+
+    def capture(s: Any, data: Path, ratings: Path, panel: Path, got: dict[str, Any]) -> Any:
+        got["xpts_by_yr"] = {y: {(1, 1): 1.0} for y in v4.AUDITED_SHOT_SHA256}
+        weeks = tuple(st.Week(2026, first + i, (10 + i,), np.arange(4), ()) for i in (0, 1))
+        sides = {g: (home, away) for g in (10, 11)}
+        return None, st.Inputs(np.arange(4), (home, away), (), (), (), weeks, dict(s.minutes), sides, {})  # noqa: E501  # fmt: skip
+
+    def head(s: Any, arms: Any, weights: Any, sides: Any) -> dict[int, Forecast]:
+        assert set(weights) == {weekly.KALMAN}
+        return {g: Forecast(arms[weekly.KALMAN][g] + sum(sides[g]) / 7, 0.5) for g in sides}
+
+    def every_arm(s: Any, arms: Any, xrapm: Any, kalman: Any) -> dict[str, Any]:
+        own = {weekly.KALMAN: model.side_features(kalman)[0]}
+        return {k: head(s, own, {weekly.KALMAN: 1.0}, kalman) for k in ("kalman", "xrapm4_kalman")}
+
+    monkeypatch.setattr(weekly, "refuse_outside_ratings", lambda data: None)
+    monkeypatch.setattr(daily, "capture", capture)
+    monkeypatch.setattr(daily, "solve_season", lambda days, year: None)
+    monkeypatch.setattr(weekly, "xrapm_games", lambda days, solved: ({}, {}))
+    monkeypatch.setattr(weekly, "forecast", head)
+    monkeypatch.setattr(weekly, "arm_forecasts", every_arm)
+    monkeypatch.setattr(batch, "rate", lambda *_: snapshots)
+    monkeypatch.setattr(live, "adjusted", lambda s, made, spreads: {
+        g: Forecast(f.margin + sum(spreads[DAY].values()), f.probability) for g, f in made.items()
+    })  # fmt: skip
+    return SimpleNamespace(shared=shared, snapshots=snapshots, paths=(tmp_path,) * 3)
+
+
+def test_a_refresh_equals_a_batch_build_on_the_new_minutes(tmp_path: Path, joint_world: SimpleNamespace) -> None:  # noqa: E501  # fmt: skip
+    night_time, evening = joint_world.shared(30.0), joint_world.shared(12.0)
+    ready = joint.prepare(night_time, *joint_world.paths, tmp_path / "ratings.parquet")
+    for shared in (night_time, evening):
+        whole = batch.build(shared, *joint_world.paths)
+        batch.write_ratings(whole.ratings, tmp_path / "again.parquet")
+        base = whole.forecasts[batch.CANDIDATE]
+        moved = live.adjusted(shared, base, live.net_spreads(tmp_path / "again.parquet"))
+        assert joint.refresh(ready, shared) == {"joint": base, "joint_context": moved}
+    assert joint.refresh(ready, evening) != joint.refresh(ready, night_time)
+
+
+def test_a_rating_that_saw_its_own_day_is_refused(tmp_path: Path, joint_world: SimpleNamespace) -> None:  # noqa: E501  # fmt: skip
+    day = DAY.toordinal()
+    joint_world.snapshots[day] = replace(joint_world.snapshots[day], evidence_day=day)
+    with pytest.raises(ValueError, match="its own day"):
+        joint.prepare(joint_world.shared(30.0), *joint_world.paths, tmp_path / "ratings.parquet")
+
+
+# --- repeated failures and outside timestamps --------------------------------------------------
+
+
+def test_tick_gives_up_after_three_failures_and_status_says_so(tmp_path: Path) -> None:
+    c = settings(tmp_path)
+    at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
+    for i in range(run.TRIES):
+        assert run.due(c, DAY, at) == "nightly"
+        folder = c.output / "runs" / DAY.isoformat() / f"nightly-{i}"
+        folder.mkdir(parents=True)
+        (folder / "failed.json").write_text("{}")
+    assert run.due(c, DAY, at) is None
+    assert any("no longer starts it" in p for p in run.problems(c, at)[0])
+
+
+@pytest.mark.parametrize("error", [run.RunError("broken"), run.Waiting("late")])
+def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:  # noqa: E501  # fmt: skip
+    def stop(*_: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(run, "run_steps", stop)
+    monkeypatch.setattr(run, "private_output", lambda folder: None)
+    with pytest.raises(type(error)):
+        run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
+    assert run.failures(tmp_path / "out", DAY) == (0 if isinstance(error, run.Waiting) else 1)
+
+
+def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    assert run.witness(tmp_path) is None  # a day without games has no export
+    folder, _ = published(tmp_path, "a", "2026-12-21T20:00:00+00:00")
+    (tmp_path / "steps").mkdir()
+    (tmp_path / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(folder)}}))
+    asked = []
+
+    def sign(directory: Path, manifest: Path) -> tuple[datetime, str, list[Any]]:
+        asked.append((directory, manifest))
+        (directory / "manifest.tsr").write_bytes(b"signed")
+        return CLOCK, "freetsa", []
+
+    monkeypatch.setattr(run.rfc3161_receipts, "timestamp_with_fallback", sign)
+    assert run.witness(tmp_path) == f"freetsa {CLOCK.isoformat()}"
+    assert asked == [(folder, folder / "manifest.json")]
+    export.verify(folder)  # the receipt beside the files does not break the check
