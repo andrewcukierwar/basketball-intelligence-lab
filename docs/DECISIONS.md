@@ -1861,6 +1861,15 @@ V2 remains the event source of record.
 - **Consequences.** #804 stays open until the maintainer chooses a licensed source of timed player-prop prices and the prospective tests pass. The result on spreads is no evidence of an edge: the forecast can use later news than the opening line, opening and closing lines mostly come from different sources, and betting every game at the close returned nothing.
 - **Links:** [results](research/m13-execution.md), [#804](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/804)
 
+## ADR-0112 — Install the nightly runner, sign every export and rebuild the site after each run (#884)
+
+- **Status.** Accepted by the maintainer, 2026-12-23. **Evidence class:** Original (operations).
+- **Context.** #865 left the scheduled job and outside timestamps to the maintainer, who approved both: a build "overnight after West Coast games finish, with clear logs", around 5:00 New York time, and RFC 3161 signatures "so our Track Record is verifiable".
+- **Decision.** The job tries from 5:08, every half hour. The sources mostly update later in the morning, so waiting is normal, and early tries that break during the download do not use up the day's three attempts. Each export of the day is signed: only its hash is sent, to FreeTSA first, then Sectigo and DigiCert. A missing signature is asked for again before the next run starts. After each export the job rebuilds the local site. Forecasts of the Track Record count as signed only with a valid signature from before the scheduled tip-off.
+- **Consequences.** This extends the earlier low-volume approval of these services (#44) to about ten requests on a normal day with games, more when a service fails. Nothing is published outside this Mac. A run made by hand for a past day is never signed. Old runs are not deleted automatically; an alert comes when disk space runs low.
+- **Unchanged:** ADR-0051, the live feed (#803), prop prices (#804), the 2027 trial (#668) and Render (#874).
+- **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#884](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/884)
+
 ## ADR-0113 — Show salaries from a pinned, unlicensed GitHub file on the private site (#802)
 
 - **Status.** Accepted by the maintainer, 2026-12-23 ("Yes" to using the public GitHub salary file). **Evidence class:** Documented (the figures), Original (the payroll totals).

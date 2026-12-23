@@ -4,9 +4,10 @@
     python -m bil.live.run nightly|refresh|status --config FILE
     python -m bil.live.run replay --folder RUN --output NEW
 
-``tick`` does whatever is due, then checks the health of what is published. It is safe to repeat. Every step is a separate process, so memory is
-returned between them. If one fails, the rest stop, nothing is published, the last good export
-stays in place and ``alerts.jsonl`` gets a line. See docs/refresh.md for recovery.
+``tick`` does whatever is due, has the newest export signed, rebuilds the site and checks the health
+of what is published. It is safe to repeat. Every step is a separate process, so memory is returned
+between them. If one fails, the rest stop, nothing is published, the last good export
+stays in place and ``alerts.jsonl`` gets a line. ``live.log`` tells the whole story. See docs/refresh.md for recovery.
 """
 
 from __future__ import annotations
@@ -15,8 +16,10 @@ import argparse
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -41,8 +44,10 @@ SAMPLE = 3.0  # seconds between looks at the memory in use
 THREADS = "2"
 UNFINISHED = "today's nightly build has not finished"
 TRIES = 3  # failed nightly builds in one day before ``tick`` stops repeating them
-FIRST_TRY = 9  # New York hour; the job does nothing earlier
+FIRST_TRY = 5  # New York hour, after the last West Coast game; the job does nothing earlier
 SOURCE_DUE = 14  # New York hour; the sources have updated between 7:30 and 13:50
+SITE_LIMIT = 900.0  # seconds
+ROOM = 40.0  # GB that must stay free; a day of runs takes up to 7
 
 NIGHTLY: dict[str, tuple[str, ...]] = {
     "season": (), "ratings": ("season",), "shared": ("ratings",), "prepare": ("shared",),
@@ -70,7 +75,11 @@ class RunError(RuntimeError):
 
 
 class Waiting(RunError):
-    """Nothing is wrong yet: the source is late, or another run holds the lock."""
+    """Nothing is wrong yet: the source is late."""
+
+
+class Busy(RunError):
+    """Another run holds the lock."""
 
 
 @dataclass
@@ -162,14 +171,21 @@ def only_one(root: Path) -> Iterator[None]:
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise Waiting("another run is still going") from None
+            raise Busy("another run is still going") from None
         yield
+
+
+def note(root: Path, message: str) -> None:
+    """One line for people, in New York time."""
+    with (root / "live.log").open("a", encoding="utf-8") as stream:
+        stream.write(f"{datetime.now(ET):%Y-%m-%d %H:%M %Z}  {' '.join(message.split())}\n")
 
 
 def alert(root: Path, message: str) -> None:
     line = json.dumps({"at": datetime.now(UTC).isoformat(timespec="seconds"), "message": message})
     with (root / "alerts.jsonl").open("a") as stream:
         stream.write(line + "\n")
+    note(root, f"ALERT {message}")
     print(line, file=sys.stderr)
 
 
@@ -198,12 +214,23 @@ def clock(folder: Path) -> datetime:
 def failures(root: Path, day: date) -> int:
     """Nightly builds that broke today, also those cut off by a crash. Waiting does not count.
 
-    A build that is still going counts as well, so ask only while holding the lock.
+    Nor does one that broke during the download before the sources are due: that is the network or a
+    file being replaced, and a new try is cheap. A build that is still going counts as well, so ask only while
+    holding the lock.
     """
     return sum(
-        not ended(p) and not (p / "waiting.json").exists()
+        not ended(p) and not (p / "waiting.json").exists() and not _too_early(p)
         for p in (root / "runs" / day.isoformat()).glob("nightly-*")
     )
+
+
+def _too_early(folder: Path) -> bool:
+    if (folder / "capture/capture.json").exists():  # written once every file is there
+        return False
+    try:
+        return clock(folder).astimezone(ET).hour < SOURCE_DUE
+    except (OSError, ValueError, KeyError):
+        return False
 
 
 def last_night(root: Path, before: date) -> Path | None:
@@ -286,9 +313,11 @@ def nightly(c: Config, config: Path, day: date, now: datetime, extra: Mapping[st
 
 
 def refresh(c: Config, config: Path, day: date, now: datetime, clock_given: bool = False) -> Path:
+    """Refresh the day's build. If its clock was set by hand, the refresh counts as such too."""
     nights = finished(c.output, day, "nightly")
     if not nights:
         raise RunError(f"no finished nightly build for {day}")
+    clock_given |= json.loads((nights[-1] / "run.json").read_text()).get("clock_given", False)
     return start(c, config, day, now, "refresh", {
         "nightly": str(nights[-1]), "clock_given": clock_given,
     })  # fmt: skip
@@ -326,6 +355,8 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
     day = now.astimezone(ET).date()
     found: list[str] = []
     state: dict[str, Any] = {"now": now.isoformat(), "day": day.isoformat()}
+    if c.output.exists() and shutil.disk_usage(c.output).free < ROOM * 1e9:
+        found.append(f"less than {ROOM:.0f} GB of disk space is free")
     nights = finished(c.output, day, "nightly")
     if not nights:
         found.append(UNFINISHED)
@@ -335,12 +366,13 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
         latest = last_export(c.output)
     except (RunError, export.ExportError, OSError) as error:
         return [*found, str(error)], state
+    quiet = bool(nights) and json.loads((nights[-1] / "done.json").read_text())["no_games"]
     if latest is None:
-        return [*found, "nothing has been published"], state
+        return found if quiet else [*found, "nothing has been published"], state
     state["latest"] = {
         k: latest[k] for k in ("folder", "day", "kind", "as_of", "data_through", "model")
     }  # noqa: E501
-    if not nights or json.loads((nights[-1] / "done.json").read_text())["no_games"]:
+    if not nights or quiet:
         return found, state
     if latest["day"] != day.isoformat():
         found.append(f"the newest export is for {latest['day']}")
@@ -366,14 +398,95 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
     return found, state
 
 
-def witness(made: Path) -> str | None:
+def witness(folder: Path) -> str:
     """Have an outside service sign the export's hash and the time. Only the hash is sent."""
-    sealed = json.loads((made / "done.json").read_text())["export"]
-    if not sealed:
-        return None  # no games
-    folder = Path(sealed["folder"])
-    at, authority, _ = rfc3161_receipts.timestamp_with_fallback(folder, folder / "manifest.json")
+    with tempfile.TemporaryDirectory(prefix=".signing-", dir=folder.parent) as name:
+        at, authority, _ = rfc3161_receipts.timestamp_with_fallback(
+            Path(name), folder / "manifest.json"
+        )
+        for file in ("manifest.tsq", "manifest.tsr"):  # moved once checked, so a crash leaves none
+            os.replace(Path(name) / file, folder / file)
     return f"{authority} {at.isoformat()}"
+
+
+def site_due(root: Path, export_folder: Path) -> bool:
+    """Whether the site shows another export, or this one without its newest signature."""
+    receipt = export_folder / "manifest.tsr"
+    want = [sha256_file(export_folder / "manifest.json"), sha256_file(receipt) if receipt.exists() else None]  # noqa: E501  # fmt: skip
+    try:
+        name = json.loads((root / "site/latest.json").read_text())["folder"]
+        shown = json.loads((root / "site" / name / "edition.json").read_text())
+        return [shown["manifest_sha256"], shown["receipt_sha256"]] != want
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
+def build_site(root: Path) -> None:
+    """In a process of its own. The site's library of past seasons must be there."""
+    done = subprocess.run(
+        [sys.executable, "-m", "bil.site.build", "--live", str(root)],
+        capture_output=True, text=True, timeout=SITE_LIMIT, check=False,
+    )  # fmt: skip
+    if done.returncode:
+        raise RunError((done.stderr or done.stdout).strip()[-400:])
+
+
+def newest_export(c: Config) -> dict[str, Any] | None:
+    try:
+        return last_export(c.output)
+    except (RunError, export.ExportError, OSError):
+        return None  # the health check reports it
+
+
+def sign(c: Config, clock_given: bool) -> tuple[str | None, list[str]]:
+    """Sign today's exports that are not, newest first. Returns the last new signature and what
+    went wrong. Every tick asks again until the day ends, also for exports that newer ones replaced.
+
+    An export counts only if neither it nor this command had its clock set by hand: a signature on
+    a rebuilt or past day proves nothing about its forecasts.
+    """
+    if not c.witness or clock_given:
+        return None, []
+    day, signed, wrong = datetime.now(ET).date(), None, []
+    runs = [p for kind in ("nightly", "refresh") for p in finished(c.output, day, kind)]
+    for made in sorted(runs, key=clock, reverse=True):
+        try:
+            sealed = json.loads((made / "done.json").read_text())["export"]
+            if not sealed or sealed_manifest(made)["clock_given"]:
+                continue
+            folder = Path(sealed["folder"])
+            if (folder / "manifest.tsr").exists():
+                rfc3161_receipts.verify_receipt(folder / "manifest.tsr", folder / "manifest.json")
+                continue
+        except Exception as error:
+            note(c.output, f"checking the signature of {made.name} failed: {error}")
+            wrong.append(f"the export of {made.name} or its signature is damaged")
+            continue
+        try:
+            signed = witness(folder)
+            note(c.output, f"signed {folder.name}: {signed}")
+        except Exception as error:
+            note(c.output, f"signing {folder.name} failed: {error}")
+            wrong.append(f"no outside timestamp for {folder.name}")
+            break  # the services are probably down; the next tick goes on
+    return signed, wrong
+
+
+def show(c: Config) -> list[str]:
+    """Rebuild the site for the newest export unless that is done. Returns what went wrong."""
+    latest = newest_export(c)
+    if latest is None or not (c.output / "library").is_dir():
+        return []
+    folder = Path(latest["folder"])
+    if not site_due(c.output, folder):
+        return []
+    try:
+        build_site(c.output)
+    except Exception as error:
+        note(c.output, f"the site build for {folder.name} failed: {error}")
+        return [f"the site was not rebuilt for {folder.name}"]
+    note(c.output, f"the site shows {folder.name}")
+    return []
 
 
 def watch(c: Config, now: datetime, more: Sequence[str] = ()) -> bool:
@@ -428,14 +541,22 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
 
 
 def broken(c: Config, command: str, day: date, error: Exception, now: datetime) -> int:
-    """Alert about a failed command, then about what is still published."""
+    """Report a failed command. A tick alerts once about a failure that repeats, and also checks
+    what is still published. Every failure is in ``live.log``."""
     c.output.mkdir(parents=True, exist_ok=True)
-    alert(c.output, f"{command} for {day}: {error}")
-    if command == "tick":
-        try:
-            watch(c, now)
-        except Exception as worse:
-            alert(c.output, f"the health check failed: {worse}")
+    message = f"{command} for {day}: {error}"
+    if command != "tick":
+        alert(c.output, message)
+        return 1
+    note(c.output, message)
+    try:
+        with only_one(c.output):
+            watch(c, now, [message])
+    except Busy:  # the other run checks what is published
+        alert(c.output, message)
+    except Exception as worse:
+        alert(c.output, message)
+        alert(c.output, f"the health check failed: {worse}")
     return 1
 
 
@@ -486,30 +607,44 @@ def main(argv: Sequence[str] | None = None) -> int:
                     damaged.append(str(error))
                     if a.command != "tick":  # a tick reports it with its health check
                         alert(c.output, damaged[0])
+            # Before a new run, which can take until after the next tip-off.
+            _, wrong = sign(c, extra["clock_given"])
             wanted = due(c, day, now) if a.command == "tick" else a.command
             if wanted is None:
                 print("nothing is due")
-                return watch(c, now, damaged)
+                return watch(c, now, [*damaged, *wrong, *show(c)])
+            show(c)  # in case the last try failed; it is tried again after the run
+            note(c.output, f"{wanted} for {day} started")
             made = (
                 nightly(c, config, day, now, extra) if wanted == "nightly"
                 else refresh(c, config, day, now, extra["clock_given"])
             )  # fmt: skip
-            later = a.now or datetime.now(UTC)
-            bad = a.command == "tick" and watch(c, later, damaged)
+            record = json.loads((made / "done.json").read_text())
+            note(c.output, f"{wanted} for {day} finished: " + ("no games today" if record["no_games"] else f"{made.name}, {record.get('seconds', 0) / 60:.0f} minutes"))  # noqa: E501  # fmt: skip
+            signed, wrong = sign(c, extra["clock_given"])
+            if not (c.output / "library").is_dir():
+                note(c.output, "no site was built: the library of past seasons is missing")
+            wrong += show(c)
+            if a.command == "tick":
+                bad = watch(c, a.now or datetime.now(UTC), [*damaged, *wrong])
+            else:
+                bad = False
+                for problem in wrong:
+                    alert(c.output, problem)
+    except Busy as reason:
+        if a.command != "tick":
+            return broken(c, a.command, day, reason, now)
+        note(c.output, f"skipped: {reason}")
+        return 0
     except Waiting as reason:
         if a.command == "tick" and now.astimezone(ET).hour < SOURCE_DUE:
+            note(c.output, f"waiting: {reason}")
             print(f"waiting: {reason}")
             return 0
         return broken(c, a.command, day, reason, now)
     except Exception as error:  # every failure must reach the alert file
         return broken(c, a.command, day, error, now)
-    signed = None
-    if c.witness and not extra["clock_given"]:  # a signature on a rebuilt past day means nothing
-        try:
-            signed = witness(made)
-        except Exception as error:  # the export stands without it
-            alert(c.output, f"no outside timestamp for {made.name} of {day}: {error}")
-    print(json.dumps({"folder": str(made), "witness": signed, **json.loads((made / "done.json").read_text())}))  # noqa: E501  # fmt: skip
+    print(json.dumps({"folder": str(made), "witness": signed, **record}))
     return bad
 
 

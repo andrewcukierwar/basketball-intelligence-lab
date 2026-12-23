@@ -25,9 +25,9 @@ from bil.site import fantasy, profiles, props, record, roster, teams, tonight
 from bil.site import library as lib
 from bil.site import season as season_page
 from bil.site.games import forecasts
-from bil.site.source import Edition, SourceError, rows, sealed_forecasts
+from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.7"
+SCHEMA = "1.8"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -272,12 +272,12 @@ def track_record(e: Edition, s: Season, capture: Path) -> Made:
     saved = json.loads(e.file(step, f"{step}.json").read_text())[model]
     done, played = games(e, s, capture)
     names = {g.game for g in done if g.season == s.start}
+    sealed = {g: v for g, v in sealed_forecasts(e.root, model).items() if g in names}
     return record.track_record(
         done, s.start,
         {g: (v[0], v[1]) for k, v in saved.items() if (g := f"{int(k):010d}") in names},
-        {g: (v["margin"], v["home_win_probability"])
-         for g, v in sealed_forecasts(e.root, model).items() if g in names},
-        played,
+        {g: (v["margin"], v["home_win_probability"]) for g, v in sealed.items()},
+        played, {g for g, v in sealed.items() if v["signed"]},
     )  # fmt: skip
 
 
@@ -316,6 +316,7 @@ def build(root: Path, now: datetime) -> Path:
     listed, people, recent = players(e, s, capture)
     target = root / "site" / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     private_output(target)
+    receipt = e.export / "manifest.tsr"
     meta = {
         "id": target.name, "schema": SCHEMA, "synthetic": False, "label": e.manifest["label"],
         "season": f"{s.start}-{(s.start + 1) % 100:02d}", "opening": s.opening.isoformat(),
@@ -323,6 +324,8 @@ def build(root: Path, now: datetime) -> Path:
         "model": MODEL_NAMES.get(e.manifest["model"], e.manifest["model"]),
         "version": e.manifest["source_tree"][:8], "export": e.export.name,
         "manifest_sha256": sha256_file(e.export / "manifest.json"), "sources": SOURCES,
+        "signed": signature(e.export),
+        "receipt_sha256": sha256_file(receipt) if receipt.exists() else None,
     }  # fmt: skip
     schedule, minutes = finished(e, capture)
     results = teams.standings(schedule)

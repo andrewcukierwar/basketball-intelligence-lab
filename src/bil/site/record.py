@@ -1,13 +1,13 @@
 """The Track Record page (#873): forecasts against final scores, next to simple baselines.
 
 Forecasts come from two places and are never mixed silently. ``sealed`` ones were written before
-tip-off by the live runner. ``rebuilt`` ones were made later from information dated before each
+tip-off by the live runner, and an outside service may have signed the time. ``rebuilt`` ones were made later from information dated before each
 game (#864). Both are scored the same way and counted apart.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -133,9 +133,13 @@ def running(games: Sequence[Final], made: Mapping[str, Made]) -> list[dict[str, 
 
 
 def track_record(
-    games: Sequence[Final], season: int, rebuilt: Made, sealed: Made, played: int
-) -> dict[str, Any]:
-    """The whole page. A sealed forecast replaces the rebuilt one of the same game."""
+    games: Sequence[Final], season: int, rebuilt: Made, sealed: Made, played: int,
+    signed: Set[str] = frozenset(),
+) -> dict[str, Any]:  # fmt: skip
+    """The whole page. A sealed forecast replaces the rebuilt one of the same game.
+
+    ``signed`` are the sealed ones with an outside service's time from before tip-off.
+    """
     done = sorted((g for g in games if g.season == season), key=lambda g: (g.day, g.game))
     model = {**rebuilt, **sealed}
     missing = [g.game for g in done if g.game not in model]
@@ -144,7 +148,7 @@ def track_record(
     arms: dict[str, Made] = {"jalen": model, "elo": elo(games, season), "home": home_edge(games, season)}  # noqa: E501  # fmt: skip
     live = [g for g in done if g.game in sealed]
     return {
-        "season": season, "games": len(done), "played": played, "sealed": len(live),
+        "season": season, "games": len(done), "played": played, "sealed": len(live), "signed": sum(g.game in signed for g in live),
         "first": done[0].day.isoformat() if done else None,
         "last": done[-1].day.isoformat() if done else None,
         "rows": [{"key": k, **score(done, v)} for k, v in arms.items()] if done else [],
@@ -154,7 +158,8 @@ def track_record(
         "log": [
             {"game_id": g.game, "date": g.day.isoformat(), "home": g.home, "away": g.away,
              "margin": round(model[g.game][0], 1), "chance": round(model[g.game][1], 3),
-             "actual": int(g.margin), "sealed": g.game in sealed}
+             "actual": int(g.margin), "sealed": g.game in sealed,
+             "signed": g.game in signed}
             for g in reversed(done)
         ],
     }  # fmt: skip

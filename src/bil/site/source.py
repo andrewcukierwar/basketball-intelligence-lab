@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,10 @@ import numpy as np
 
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
+from bil.evaluation import rfc3161_receipts
 from bil.live import export
+
+AUTHORITIES = {"freetsa": "FreeTSA", "sectigo": "Sectigo", "digicert": "DigiCert"}
 
 
 class SourceError(ValueError):
@@ -125,13 +128,27 @@ def rows(sql: str, *parameters: Any) -> list[dict[str, Any]]:
         return [dict(zip(names, r, strict=True)) for r in cursor.fetchall()]
 
 
+def signature(folder: Path) -> dict[str, str] | None:
+    """Who signed an export's manifest and when, checked offline against pinned certificates."""
+    receipt = folder / "manifest.tsr"
+    if not receipt.exists():
+        return None
+    try:
+        at, authority = rfc3161_receipts.verify_receipt(receipt, folder / "manifest.json")
+    except (rfc3161_receipts.ReceiptError, OSError):
+        return None  # then the site claims no signature
+    return {"at": at.isoformat(), "by": AUTHORITIES[authority]}
+
+
 def sealed_forecasts(root: Path, model: str) -> dict[str, dict[str, Any]]:
     """``model``'s last forecast of each game that was really written before its tip-off.
 
-    A replay, or any run whose clock was set by hand, never counts.
+    A replay, or any run whose clock was set by hand, never counts. ``signed`` says whether an
+    outside service also put its time on the forecast before tip-off.
     """
     found: dict[str, dict[str, Any]] = {}
     newest: dict[str, str] = {}
+    made: dict[str, Path] = {}
     for _, folder, digest in runs(root):
         if sha256_file(folder / "manifest.json") != digest:
             raise SourceError(f"the manifest of {folder.name} changed after it was made")
@@ -145,5 +162,12 @@ def sealed_forecasts(root: Path, model: str) -> dict[str, dict[str, Any]]:
             game = g["game_id"]
             if game in early and manifest["written_at"] > newest.get(game, ""):
                 newest[game] = manifest["written_at"]
-                found[game] = g
+                found[game], made[game] = g, folder
+    times = {f: signature(f) for f in set(made.values())}
+    for game, folder in made.items():
+        seal = times[folder]
+        early_ = seal and datetime.fromisoformat(seal["at"]) < datetime.fromisoformat(
+            found[game]["tip_utc"]
+        )
+        found[game] = {**found[game], "signed": bool(early_)}
     return found
