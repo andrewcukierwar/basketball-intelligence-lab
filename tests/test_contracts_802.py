@@ -36,10 +36,12 @@ def test_contracts_and_money_that_stays_with_a_team() -> None:
 @pytest.mark.parametrize(
     "row",
     [
-        "Here,1,1,PG,25.0,1.0,0.0,0.0,0.0,0.0,0.0,BOS\n",  # a second contract
-        "New,9,9,PG,25.0,1.0,0.0,0.0,0.0,0.0,0.0,SEA\n",
-        "New,9,9,PG,25.0,1.0,0.0,2.0,0.0,0.0,0.0,BOS\n",
-        "New,9,9,PG,25.0,-1.0,0.0,0.0,0.0,0.0,0.0,BOS\n",
+        "Here,1,1,PG,25.0,1000000.0,0.0,0.0,0.0,0.0,0.0,BOS\n",  # a second contract
+        "New,9,9,PG,25.0,1000000.0,0.0,0.0,0.0,0.0,0.0,SEA\n",
+        "New,9,9,PG,25.0,1000000.0,0.0,2000000.0,0.0,0.0,0.0,BOS\n",
+        "New,9,9,PG,25.0,1000000.0,0.0,1.0,0.0,0.0,0.0,BOS\\n",
+        "New,9,9,PG,25.0,-1.0,0.0,0.0,0.0,0.0,0.0,BOS\\n",
+        "New,9,9,PG,25.0,-1000000.0,0.0,0.0,0.0,0.0,0.0,BOS\n",
     ],
 )
 def test_a_strange_row_is_refused(row: str) -> None:
@@ -53,6 +55,8 @@ def test_only_the_pinned_file_is_written(tmp_path: Path, monkeypatch: pytest.Mon
         contracts_802.capture(tmp_path, lambda url, user_agent: body)
     assert not list(tmp_path.iterdir())
     monkeypatch.setattr(contracts_802, "SIZE", len(body))
+    with pytest.raises(contracts_802.SalaryError):  # the right size, another file
+        contracts_802.capture(tmp_path, lambda url, user_agent: body)
     monkeypatch.setattr(contracts_802, "SHA256", hashlib.sha256(body).hexdigest())
     contracts_802.capture(tmp_path, lambda url, user_agent: body)
     assert [f.name for f in tmp_path.iterdir()] == ["salaries.json"]

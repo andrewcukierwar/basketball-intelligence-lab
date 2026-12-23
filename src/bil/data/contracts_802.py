@@ -50,7 +50,7 @@ def read(body: bytes) -> dict[str, Any]:
     fixed: dict[str, float] = defaultdict(float)
     for row in csv.DictReader(io.StringIO(body.decode("utf-8"))):
         name, team = row["Player"], row["Team"]
-        pay = [round(float(row[y] or 0) / 1e6, 3) for y in years]
+        pay = [float(row[y] or 0) / 1e6 for y in years]
         if team not in NBA_TEAM_IDS or any(not 0 <= v < 100 for v in pay):
             raise SalaryError(f"bad team or salary: {name}")
         while pay and pay[-1] == 0:
@@ -63,7 +63,7 @@ def read(body: bytes) -> dict[str, Any]:
             raise SalaryError(f"two contracts: {name}")
         if any(v == 0 for v in pay):
             raise SalaryError(f"a season without pay inside a contract: {name}")
-        players[str(int(who))] = {"team": team, "pay": pay}
+        players[str(int(who))] = {"team": team, "pay": [round(v, 3) for v in pay]}
     return {
         "season": SEASON, "source": SOURCE, "as_of": AS_OF, "url": URL, "sha256": SHA256,
         "players": players, "fixed": {t: round(v, 3) for t, v in sorted(fixed.items())},

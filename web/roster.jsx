@@ -79,6 +79,9 @@ function Trade({ data }) {
   const set = (i, m) => setMoves(moves.map((x, j) => (i === j ? m : x)));
   const taken = moves.map((m) => m.who);
   const next = players.find((p) => !taken.includes(p.id));
+  const unpaid = players
+    .filter((p) => taken.includes(p.id) && !p.pay.length)
+    .map((p) => p.name);
   return (
     <>
       <h2>Trade or sign</h2>
@@ -254,9 +257,13 @@ function Trade({ data }) {
               {made.payrolls.length > 0 &&
                 Object.keys(data.payrolls).length > 0 && (
                   <p className="note">
-                    Salaries: {data.salaries}. Players count for the team they
-                    are on now, and money owed to waived players is included.
-                    Bonuses and contracts signed since are not.
+                    Payrolls are estimates. Salaries: {data.salaries}. Players
+                    count for the team they are on now. Money owed to waived
+                    players is included, and so are paid players missing from
+                    tonight’s list, mostly injured ones, on the team they had
+                    then. Bonuses and contracts signed since are not.
+                    {unpaid.length > 0 &&
+                      ` No salary is listed for ${unpaid.join(", ")}, so they count as nothing.`}
                   </p>
                 )}
               {made.payrolls.length > 0 && newcomers.length > 0 && (
@@ -287,7 +294,7 @@ function Contract({ data }) {
   const rest = (x) =>
     data.payrolls[x.team] === undefined
       ? ""
-      : (data.payrolls[x.team] - (x.pay[0] ?? 0)).toFixed(1);
+      : String(+(data.payrolls[x.team] - (x.pay[0] ?? 0)).toFixed(3));
   const [others, setOthers] = useState(() => rest(p));
   const start = (x) =>
     (x.pay.length

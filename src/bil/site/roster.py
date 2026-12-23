@@ -217,7 +217,7 @@ def listing(
         "salaries": source if pay else None,
         "payrolls": {
             t: round(others[t] + sum(
-                pay[p["id"]][0] for p in held["players"] if p["team"] == i and pay.get(p["id"])), 1)
+                pay[p["id"]][0] for p in held["players"] if p["team"] == i and pay.get(p["id"])), 3)
             for i, t in enumerate(held["teams"])
         } if pay and others else {},
         "players": [
