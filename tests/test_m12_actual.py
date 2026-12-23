@@ -283,7 +283,7 @@ def test_season_records_are_guarded_too() -> None:
 
 def test_no_forecasting_module_imports_the_descriptive_ones() -> None:
     root = Path(actual.__file__).parents[1]
-    barred = {"m12_actual", "m12_game_attribution", "m12_descriptive"}
+    barred = {"m12_actual", "m12_game_attribution", "m12_descriptive", "postgame_step"}
     allowed = {f"{name}.py" for name in barred}
     found = []
     for path in root.rglob("*.py"):
