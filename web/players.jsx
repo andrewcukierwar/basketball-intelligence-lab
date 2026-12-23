@@ -32,7 +32,7 @@ function Plot({ players, current, select }) {
       className="plot"
       viewBox={`0 0 ${size} ${size}`}
       role="group"
-      aria-label="Season impact against preseason projection"
+      aria-label="Season impact against starting projection"
     >
       {scale.at.map((t) => (
         <g key={t}>
@@ -59,7 +59,7 @@ function Plot({ players, current, select }) {
         Season impact
       </text>
       <text x={(size + left) / 2} y={size - 6} textAnchor="middle">
-        Preseason projection
+        Starting projection
       </text>
       <text className="zone" x={left + 8} y={top + 16}>
         Beating the projection

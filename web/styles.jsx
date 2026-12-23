@@ -44,11 +44,18 @@ function colorOf(data, by) {
   return (r) => (r[by] == null ? GRAY : shades[bin(edges, r[by])]);
 }
 
-function Legend({ data, by }) {
+const ratedNote = (shown) =>
+  shown.some((r) => r.net != null)
+    ? " The colors are JALEN’s ratings; their uncertainty is not shown."
+    : " JALEN has no ratings for this season.";
+
+function Legend({ data, by, shown }) {
   const listed =
     by === "type"
       ? data.families.map((name, i) => [name, FAMILY[i]])
       : COLORS[by].says.map((name, i) => [name, COLORS[by].shades[i]]);
+  if (by !== "type" && shown.some((r) => r[by] == null))
+    listed.push([by === "net" ? "no rating" : "age not known", GRAY]);
   return (
     <figcaption className="legend">
       <b>{COLORS[by].name + (by === "net" ? ", points per 100" : "")}</b>
@@ -176,7 +183,7 @@ function StyleMap({ data, every, shown, color, target, near, choose, by }) {
         {target && label(target, "name")}
         {named && named.key !== target?.key && label(named, "name")}
       </svg>
-      <Legend data={data} by={by} />
+      <Legend {...{ data, by, shown }} />
     </figure>
   );
 }
@@ -590,7 +597,7 @@ export function Styles({ data }) {
         <Card
           title={`Map of playing styles, ${season(year)}`}
           kind="style"
-          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. A place on it says how someone plays, not how well.${by === "net" ? " The colors are JALEN’s ratings, typically within ±3 (95% range)." : ""}`}
+          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. A place on it says how someone plays, not how well.${by === "net" ? ratedNote(shown) : ""}`}
           data={shown.map((r) => ({
             id: r.id,
             name: r.name,
