@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
+import { placeLabels } from "./labels.js";
 import { Card } from "./card.jsx";
 import { Bars } from "./profile.jsx";
 import { Copy, Edition, shortDay, sorted, Table } from "./lib.jsx";
@@ -92,8 +93,8 @@ function painter(rows, column, whole) {
     };
   }
   const named = groups(whole);
-  const colors = ["var(--blue)", "var(--pick)", "#2a9d8f"];
-  const paint = (v) => colors[named.indexOf(v)] ?? "#a59d8c";
+  const colors = ["var(--blue)", "var(--pick)", "#475569"];
+  const paint = (v) => colors[named.indexOf(v)] ?? "#b8ae9a";
   const others = values.some((v) => !named.includes(v));
   return {
     paint,
@@ -106,7 +107,7 @@ function painter(rows, column, whole) {
 
 const number = (v, type) => (type === "date" ? Date.parse(v) / DAY : v);
 
-/** The four points farthest from the middle, unless a name would run into another. */
+/** The points farthest from the middle, the farthest first. */
 function outliers(dots, px, py) {
   if (dots.length < 10) return [];
   const far = [px, py].map((f) => {
@@ -115,21 +116,10 @@ function outliers(dots, px, py) {
     const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
     return v.map((x) => ((x - mean) / (sd || 1)) ** 2);
   });
-  const order = dots
+  return dots
     .map((_, i) => i)
-    .sort((i, j) => far[0][j] + far[1][j] - far[0][i] - far[1][i]);
-  const named = [];
-  for (const i of order.slice(0, 12))
-    if (
-      named.length < 4 &&
-      named.every(
-        (k) =>
-          Math.abs(py(dots[k]) - py(dots[i])) > 16 ||
-          Math.abs(px(dots[k]) - px(dots[i])) > 220,
-      )
-    )
-      named.push(i);
-  return named;
+    .sort((i, j) => far[0][j] + far[1][j] - far[0][i] - far[1][i])
+    .slice(0, 12);
 }
 
 /** The rows that have a place on the chart. */
@@ -147,7 +137,7 @@ function Scatter({ rows, columns, state, whole }) {
   const narrow = window.innerWidth < 700;
   const [width, height, left, right, top, bottom] = narrow
     ? [380, 360, 52, 14, 14, 46]
-    : [900, 500, 60, 16, 16, 48];
+    : [1100, 520, 60, 16, 16, 48];
   const scale = (c, count) => {
     const v = dots.map((r) => number(r[c.name], c.type));
     return axis(
@@ -202,6 +192,24 @@ function Scatter({ rows, columns, state, whole }) {
   );
   const digits = Object.fromEntries(told.map((n) => [n, digitsOf(dots, n)]));
   const title = (r) => r.name ?? r.team ?? "Row";
+  const spot = (i) => ({
+    key: i,
+    name: String(title(dots[i])),
+    x: px(dots[i]),
+    y: py(dots[i]),
+    r: radius(dots[i]),
+  });
+  const spots = dots.map((_, i) => spot(i));
+  const area = { x0: left, x1: width - right, y0: 0, y1: height - bottom };
+  const main = placeLabels(chosen ? [spot(at)] : [], spots, area, { size: 13 });
+  const names = placeLabels(
+    outliers(dots, px, py)
+      .filter((i) => i !== at && dots[i].name)
+      .map(spot),
+    spots,
+    area,
+    { taken: main.map((m) => m.box) },
+  ).slice(0, 4);
   return (
     <figure className="explored">
       <svg
@@ -266,22 +274,17 @@ function Scatter({ rows, columns, state, whole }) {
             style={{ fill: paint(r[state.color]) }}
           />
         ))}
-        {outliers(dots, px, py)
-          .filter((i) => i !== at && dots[i].name)
-          .map((i) => {
-            const end = px(dots[i]) > width * 0.75;
-            return (
-              <text
-                key={`o${i}`}
-                className="outlier"
-                x={px(dots[i]) + (end ? -1 : 1) * (radius(dots[i]) + 4)}
-                y={py(dots[i]) + 4}
-                textAnchor={end ? "end" : "start"}
-              >
-                {dots[i].name}
-              </text>
-            );
-          })}
+        {names.map((l) => (
+          <text
+            key={`o${l.key}`}
+            className="outlier"
+            x={l.at.x}
+            y={l.at.y}
+            textAnchor={l.at.anchor}
+          >
+            {l.name}
+          </text>
+        ))}
         {chosen && (
           <>
             <circle
@@ -290,14 +293,17 @@ function Scatter({ rows, columns, state, whole }) {
               cy={py(chosen)}
               r={radius(chosen) + 2}
             />
-            <text
-              className="name"
-              x={px(chosen) + (px(chosen) > width * 0.6 ? -12 : 12)}
-              y={Math.max(py(chosen) - 8, 12)}
-              textAnchor={px(chosen) > width * 0.6 ? "end" : "start"}
-            >
-              {title(chosen)}
-            </text>
+            {main.map((l) => (
+              <text
+                key="name"
+                className="name"
+                x={l.at.x}
+                y={l.at.y}
+                textAnchor={l.at.anchor}
+              >
+                {l.name}
+              </text>
+            ))}
           </>
         )}
       </svg>

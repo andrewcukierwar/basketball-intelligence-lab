@@ -16,39 +16,66 @@ function Alerts({ alerts }) {
     return (
       <p>No rotation player is listed out in a game with an injury report.</p>
     );
+  const gone = (a) =>
+    a.out.map((p) => `${p.name} (${p.minutes.toFixed(0)} min)`).join(", ");
+  const quiet = alerts.filter((a) => !a.gains.length);
   return (
-    <div className="cards">
-      {alerts.map((a) => (
-        <article key={a.team}>
-          <h3>
-            <a href={"/forecasts/" + a.game_id}>{a.team}</a>
-          </h3>
-          <p>
-            Out:{" "}
-            {a.out
-              .map((p) => `${p.name} (${p.minutes.toFixed(0)} min)`)
-              .join(", ")}
-          </p>
+    <>
+      <div className="cards">
+        {alerts
+          .filter((a) => a.gains.length)
+          .map((a) => (
+            <article key={a.team}>
+              <h3>
+                <a href={"/forecasts/" + a.game_id}>{a.team}</a>
+              </h3>
+              <p className="hint">Out: {gone(a)}</p>
+              <table className="openings">
+                <thead>
+                  <tr>
+                    <th className="text">Player</th>
+                    {["Min", "Pts", "Reb", "Ast"].map((n) => (
+                      <th key={n}>+{n}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.gains.slice(0, 5).map((p) => (
+                    <tr key={p.id}>
+                      <td className="text">{p.name}</td>
+                      <td title={`To ${p.minutes.toFixed(0)} minutes`}>
+                        {signed(p.more)}
+                      </td>
+                      {[
+                        p.extra && p.extra.pts + p.role.pts,
+                        p.extra && p.extra.reb,
+                        p.extra && p.extra.ast + p.role.ast,
+                      ].map((v, i) => (
+                        <td key={i}>{signed(v)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </article>
+          ))}
+      </div>
+      {quiet.length > 0 && (
+        <details>
+          <summary>
+            {quiet.length} {quiet.length === 1 ? "team" : "teams"} with someone
+            out but no clear gain
+          </summary>
           <ul className="plainlist">
-            {a.gains.slice(0, 5).map((p) => (
-              <li key={p.id}>
-                <b>{p.name}</b> {signed(p.more)} min, to {p.minutes.toFixed(0)}
-                {p.extra && (
-                  <em>
-                    {" "}
-                    {signed(p.extra.pts + p.role.pts)} pts,{" "}
-                    {signed(p.extra.reb)} reb,{" "}
-                    {signed(p.extra.ast + p.role.ast)} ast
-                    {Math.abs(p.role.pts) >= 0.1 &&
-                      ` (${signed(p.role.pts)} pts from a bigger role)`}
-                  </em>
-                )}
+            {quiet.map((a) => (
+              <li key={a.team}>
+                <a href={"/forecasts/" + a.game_id}>{a.team}</a>, out: {gone(a)}
               </li>
             ))}
           </ul>
-        </article>
-      ))}
-    </div>
+        </details>
+      )}
+    </>
   );
 }
 

@@ -129,15 +129,17 @@ for (const width of [390, 1280])
     await page.goto("/research");
     await page.getByRole("link", { name: "Fantasy" }).click();
     await expect(page.locator("article")).toContainText("Sam Lane (28 min)");
-    const first = page.locator("tbody tr").first();
+    const first = page.locator("tbody").last().locator("tr").first();
     const before = await first.innerText();
     for (const name of ["Points", "Steals", "FG%"])
       await page.getByLabel(name, { exact: true }).selectOption("0");
     await expect(first).not.toHaveText(before);
     await page.getByLabel("Stats for").selectOption("today");
-    const some = await page.locator("tbody tr").count();
+    const some = await page.locator("tbody").last().locator("tr").count();
     await page.getByLabel("Stats for").selectOption("season");
-    expect(await page.locator("tbody tr").count()).toBeGreaterThan(some);
+    expect(
+      await page.locator("tbody").last().locator("tr").count(),
+    ).toBeGreaterThan(some);
     await page.getByLabel("League").selectOption("points");
     for (const name of [
       "Rebounds",
