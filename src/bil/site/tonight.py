@@ -35,7 +35,7 @@ def page(
             continue
         home, away = (int(v) for v in found["points"][-1][1:3])
         if home - away != f["margin"]:
-            continue  # the events miss or repeat a score
+            raise ValueError(f"the replay of {f['game_id']} has another final score")
         row = {"id": f["game_id"], "date": f["date"], "home": names[f["home"]], "away": names[f["away"]],
                "home_points": home, "away_points": away, "low": found["low"], "swings": found["swings"],
                "played": found["points"][-1][0]}  # fmt: skip

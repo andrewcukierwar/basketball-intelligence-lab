@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import api
@@ -151,7 +152,8 @@ def test_in_play(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     found = client.get("/api/inplay").json()
     now, waiting = (g["now"] for g in found["games"])
     assert now["status"] == "delayed" and now["age"] > 60 and waiting is None
-    assert len(client.get("/api/inplay/0022600500").json()["points"]) == 87
+    assert len(now["points"]) == 87 and found["watching"] is False
+    assert client.get("/api/inplay/0022600500").status_code == 404  # only finished games
     assert client.get("/api/inplay/0022600400").json()["home"] == "NYK"
     for bad in ("0022600501", "x", "..%2fedition"):
         assert client.get(f"/api/inplay/{bad}").status_code == 404
@@ -163,9 +165,16 @@ def test_in_play(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (folder / "inplay.json").write_text(json.dumps({"games": [{"id": "0022600500"}]}))
     held = loader.live("now")
     monkeypatch.setenv("BILL_LIVE", str(tmp_path))
-    assert client.get("/api/inplay").json()["games"] == [{"id": "0022600500", "now": None}]
+    nothing = {"id": "0022600500", "now": None, "unread": None}
+    assert client.get("/api/inplay").json() == {"watching": False, "games": [nothing]}
     (tmp_path / "inplay").mkdir()
     (tmp_path / "inplay/now.json").write_text(json.dumps(held))
     assert client.get("/api/inplay").json()["games"][0]["now"] is None
     (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA, "day": "2026-12-21"}))
     assert client.get("/api/inplay").json()["games"][0]["now"]["status"] == "delayed"
+    # A watcher at work, with a file it cannot read.
+    checked = datetime.now(UTC).isoformat()
+    broken = {"day": "2026-12-21", "checked": checked, "games": {}, "unread": {"0022600500": "x"}}
+    (tmp_path / "inplay/now.json").write_text(json.dumps(broken))
+    found = client.get("/api/inplay").json()
+    assert found["watching"] is True and found["games"][0]["unread"] == "x"
