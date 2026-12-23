@@ -115,11 +115,11 @@ Left out: players under 12 minutes a game, players who have not played this seas
 
 `/research/props` gives the chance of stats in one game, alone or up to five together, and the range of two or three players' fantasy points together.
 
-- The nightly `props` step simulates each game 5,000 times with #795's simulator and saves every draw. A chance is the share of draws in which all legs happen,
-  among those in which every named player appears. `bil.site.props` counts; the web server imports that file.
-- Only kinds of question that passed the calibration limits are offered: [m13-props.md](research/m13-props.md). A player's stat together with a team win failed.
-- Sums and fantasy points come from the same draws. Fantasy points use DraftKings' published scoring.
-- No betting line, price or payout appears anywhere on the page.
+- The nightly `props` step simulates each game 5,000 times with #795's simulator and saves every draw, with corrected blocks and fouls. `bil.site.props` counts; the web
+  server imports that file.
+- One player's stats are counted together, and so are a player and the game's total. Different players are multiplied.
+- Every kind of question offered passed the calibration limits: [m13-props.md](research/m13-props.md). Refused: a team win, rebounds + assists, and any leg under 3% or over 97%.
+- Fantasy points use DraftKings' published scoring. No betting line, price or payout appears on the page.
 
 ## Season outlook (#801)
 
