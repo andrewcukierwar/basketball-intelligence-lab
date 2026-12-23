@@ -53,7 +53,8 @@ class Settings:
     game: float  # standard deviation of one game's margin
     start: float  # of a team's level around the estimate
     drift: float  # of its change from one week to the next
-    streaky: float  # Beta size of a player's share of games: low means long absences
+    streaky: float  # Beta size of a player's long-run share of games around its forecast
+    lasting: float  # how much of this week's state, in or out, carries over to the next week
     power: float = 2.0  # playoff minutes are regular minutes to this power (#793)
     team: float = 0.0  # points per point of the rating's own team term
     record: float = 0.0  # points per point of a team's average margin so far
@@ -110,18 +111,25 @@ def share_out(minutes: FloatArray, power: float) -> FloatArray:
 def absences(s: Season, k: Settings, draws: int, rng: np.random.Generator) -> BoolArray:
     """Who can play: draws x players x weeks, playoffs included.
 
-    A player's share of games is a Beta draw around the forecast, and the missed games are one
-    spell. A player who is out now is out first; anyone else's spell can start in any week.
+    Every player is in or out for a week at a time. Next week keeps this week's
+    state, except that a share ``1 - lasting`` of the time it is drawn anew. So a long
+    absence can last into the playoffs. The chance of a new draw being "in" is set so that the
+    expected share of the regular season is the forecast one, given who is out today.
     """
-    n, weeks = len(s.team), s.weeks + PLAYOFF_WEEKS
+    n, first = len(s.team), max(s.weeks, 1)
+    weeks = s.weeks + PLAYOFF_WEEKS
     p = np.clip(s.share, 0.02, 0.98)
     share = rng.beta(p * k.streaky, (1 - p) * k.streaky, (draws, n))
-    # The forecast share is about the regular season, so a current absence is measured on that.
-    length = np.where(s.out_now, max(s.weeks, 1), weeks)
-    begin = np.where(s.out_now, 0.0, rng.random((draws, n)) * weeks)
-    w = np.arange(weeks) + 0.5
-    since = np.where(s.out_now[None, :, None], w, (w - begin[:, :, None]) % weeks)
-    return np.asarray(since >= ((1 - share) * length)[:, :, None])
+    here = np.broadcast_to(~s.out_now, (draws, n)).copy()
+    # Today's state fades as ``lasting ** w``; this is its average weight over the season.
+    kept = float(np.mean(k.lasting ** np.arange(1, first + 1)))
+    fresh = np.clip((share - ~s.out_now * kept) / (1 - kept), 0.0, 1.0)
+    out = np.empty((draws, n, weeks), dtype=bool)
+    for w in range(weeks):
+        renewed = rng.random((draws, n)) >= k.lasting
+        here = np.where(renewed, rng.random((draws, n)) < fresh, here)
+        out[:, :, w] = here
+    return out
 
 
 def strengths(s: Season, k: Settings, here: BoolArray) -> FloatArray:
@@ -161,7 +169,7 @@ class Outcome:
     seed: IntArray
     reached: IntArray
     pick: IntArray  # place in the draft of a team's own pick, 0 if outside the lottery
-    share: FloatArray  # draws x players: share of the weeks left in which each can play
+    games: IntArray  # draws x players: regular-season games still to play
 
 
 def seeds(wins: IntArray, beat: IntArray, rng: np.random.Generator) -> IntArray:
@@ -225,6 +233,8 @@ def playoffs(
             last = np.where(_wins(level, down, low, first, k, one, rng), down, low)
             lost[:, c] = down
             seven, eight = up, last
+            seed = seed.copy()  # home court goes by the seed the play-in gave
+            seed[rows, seven], seed[rows, eight] = 7, 8
         field_ = np.column_stack([order[:, :6], seven, eight])
         reached[rows[:, None], field_] = 0
         alive.append(field_[:, [0, 7, 3, 4, 2, 5, 1, 6]])  # neighbours meet
@@ -302,12 +312,33 @@ def _batch(s: Season, k: Settings, draws: int, rng: np.random.Generator) -> Outc
     place = seeds(wins, beat, rng)
     reached, lost = playoffs(level, place, wins, s.weeks, k, rng, s.play_in)
     pick = lottery(place, wins, lost, rng) if s.play_in else np.zeros_like(place)
-    return Outcome(wins, place, reached, pick, here[:, :, : s.weeks].mean(2))
+    due = np.zeros((len(TEAMS), s.weeks), dtype=np.int64)
+    for side in (1, 2):
+        np.add.at(due, (s.left[:, side], s.left[:, 0]), 1)
+    games = np.einsum("dpw,pw->dp", here[:, :, : s.weeks].astype(np.int64), due[s.team])
+    return Outcome(wins, place, reached, pick, games)
 
 
 def simulate(s: Season, k: Settings, draws: int, seed: int) -> Outcome:
     """``draws`` seasons, the same ones every time for the same input."""
+    if draws < BATCH or draws % BATCH:
+        raise ValueError(f"the number of draws must be a multiple of {BATCH}")
     made = [
         _batch(s, k, BATCH, np.random.default_rng((801, seed, i))) for i in range(draws // BATCH)
     ]
     return Outcome(*(np.concatenate([getattr(m, f.name) for m in made]) for f in fields(Outcome)))
+
+
+def fill(home: IntArray, away: IntArray, length: int, rng: np.random.Generator) -> IntArray:
+    """Pairs for games that exist but have no teams yet, such as before the Cup's knockout round.
+
+    Everyone is filled up to ``length`` games against random others who also miss some.
+    """
+    missing = length - np.bincount(np.concatenate([home, away]), minlength=len(TEAMS))
+    if int(np.min(missing)) < 0 or int(missing.sum()) % 2 or int(np.max(missing)) > 2:
+        raise ValueError("the schedule is not a season with a few games still open")
+    for _ in range(1000):
+        slots = rng.permutation(np.repeat(np.arange(len(TEAMS)), missing)).reshape(-1, 2)
+        if (slots[:, 0] != slots[:, 1]).all():
+            return np.asarray(slots, dtype=np.int64)
+    raise ValueError("the open games cannot be paired")
