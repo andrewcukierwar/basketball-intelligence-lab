@@ -48,7 +48,7 @@ SUM_SQL = """
     SELECT {season} AS season, CAST(player_id AS BIGINT) AS player_id, count(*) AS games,
       sum(min) AS minutes, sum(p) AS possessions, sum(fga) AS fga, sum(fg3a) AS fg3a,
       sum(fta) AS fta, sum(tov) AS tov, sum(stl) AS stl, sum(blk) AS blk, sum(pf) AS pf,
-      sum(p * usg_pct) AS used, sum(p * ast_pct) AS assisted,
+      arg_max(CAST(team_id AS BIGINT), game_date) AS team_id, sum(p * usg_pct) AS used, sum(p * ast_pct) AS assisted,
       sum(p * oreb_pct) AS offensive_boards, sum(p * dreb_pct) AS defensive_boards
     FROM (SELECT *, CASE WHEN poss >= 1 THEN poss ELSE min * 2.05 END AS p
           FROM read_parquet(?) WHERE CAST(game_id AS VARCHAR) LIKE '002%' AND min > 0 {where})

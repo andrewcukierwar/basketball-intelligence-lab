@@ -291,6 +291,52 @@ def roster(players: list[dict[str, Any]]) -> dict[str, Any]:
     )  # fmt: skip
 
 
+def styles(players: list[dict[str, Any]]) -> dict[str, object]:
+    """Made-up style numbers in the shape of ``bil.site.styles``: a few past seasons and this one."""
+    names = ("Usage", "Threes, share of shots", "Free throw tries per 100 shots", "Assist rate",
+             "Turnovers per 75", "Offensive rebound rate", "Defensive rebound rate", "Steals per 75",
+             "Blocks per 75", "Fouls per 75", "Height")  # fmt: skip
+    units = ("%", "%", "", "%", "", "%", "%", "", "", "", "in")
+    draw = Random(892)
+    rows: list[tuple[Any, ...]] = []
+    for n in range(60):
+        started, age, net = 2010 + n % 13, 20.5 + n % 9, draw.uniform(-3, 5)
+        size, ball = draw.gauss(0, 1), draw.gauss(0, 1)
+        for later in range(1 + n % 7):
+            if later == 3 and n % 5 == 0:
+                continue  # too few minutes that season
+            at = started + later
+            rows.append((100 + n, at, "NYK" if n % 2 else "DEN", age + later, 900 + 10 * n,
+                         round(net - 0.4 * later, 2) if at >= 2016 else None, size, ball))  # fmt: skip
+    past = {r[0]: f"Past Player {r[0] - 100}" for r in rows}
+    seen = [p for p in players if p["type"]]
+    rows += [
+        (p["id"], 2026, p["team"], 24.0, p["minutes"], p["net"], draw.gauss(0, 1), draw.gauss(0, 1))
+        for p in seen
+    ]  # noqa: E501
+    big, busy = (0, -1, 1, -1, 0, 1, 1, -1, 1, 1, 1), (1, -1, 1, 1, 1, 0, 0, 0, 0, 0, 0)
+    z = [[round(60 * (b * r[6] + u * r[7])) + 7 * ((i * 5 + n) % 7) for n, r in enumerate(rows)]
+         for i, (b, u) in enumerate(zip(big, busy, strict=True))]  # fmt: skip
+    ids, seasons, teams, ages, minutes, nets, sizes, balls = (
+        list(c) for c in zip(*rows, strict=True)
+    )
+    return dict(
+        season=2026,
+        style=[dict(key=n.split(",")[0].lower(), name=n, unit=u, mean=79.0 if u == "in" else 15.0, sd=3.0)
+               for n, u in zip(names, units, strict=True)],
+        middle=[0.0] * 11,
+        axes=[dict(share=0.4, weights=[b / 3 for b in big]), dict(share=0.2, weights=[b / 2.2 for b in busy])],
+        types=[dict(name=t["name"], about=t["about"], family=f, x=x, y=0.0)
+               for t, f, x in zip(TYPES, ("Guards", "Bigs"), (-1.5, 1.5), strict=True)],
+        families=["Guards", "Bigs"],
+        names={str(i): n for i, n in past.items()} | {str(p["id"]): p["name"] for p in seen},
+        rows=dict(id=ids, season=seasons, team=teams, age=ages, minutes=minutes, net=nets,
+                  type=[int(s > 0) for s in sizes], z=z,
+                  x=[round(sum(b / 3 * c[n] for b, c in zip(big, z, strict=True)) / 100, 3) for n in range(len(ids))],
+                  y=[round(sum(b / 2.2 * c[n] for b, c in zip(busy, z, strict=True)) / 100, 3) for n in range(len(ids))]),
+    )  # fmt: skip
+
+
 def impact() -> dict[str, object]:
     """Made-up yardsticks in the shape of ``bil.site.impact_bench``."""
 
@@ -549,5 +595,6 @@ def synthetic() -> dict[str, object]:
             ),
         ),
         "impact": dict(board=impact()),
+        "styles": styles(players),
     }  # fmt: skip
     return pages

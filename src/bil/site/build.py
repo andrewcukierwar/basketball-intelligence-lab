@@ -21,7 +21,7 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import explore, fantasy, profiles, props, record, roster, teams, tonight
+from bil.site import explore, fantasy, profiles, props, record, roster, styles, teams, tonight
 from bil.site import library as lib
 from bil.site import season as season_page
 from bil.site.games import forecasts
@@ -164,8 +164,11 @@ def explain_players(
     people: dict[int, Made],
     results: Mapping[int, Made],
     minutes: list[Made],
-) -> None:
-    """Fill the profiles: parts of the rating, skills, type, comparisons, matchups, hindsight."""
+) -> Made:
+    """Fill the profiles: parts of the rating, skills, type, comparisons, matchups, hindsight.
+
+    Returns the style map, which is made from the same numbers as the types and comparisons.
+    """
     library = profiles.Library.open(e.root, s.start)
     today = e.day.isoformat()
     logs = capture / "player_logs.parquet"
@@ -209,6 +212,9 @@ def explain_players(
             "play_types": plays.get(p["id"], {}), "matchups": guarded.get(p["id"]),
             "happened": past.get(p["id"]),
         }  # fmt: skip
+    return styles.page(
+        library, at, z, listed, people, {i: t["abbreviation"] for i, t in s.teams.items()}
+    )
 
 
 def wins(
@@ -384,7 +390,7 @@ def build(root: Path, now: datetime) -> Path:
     for team in results.values():
         for g in team["games"]:
             g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
-    explain_players(e, s, capture, listed, people, results, minutes)
+    style_map = explain_players(e, s, capture, listed, people, results, minutes)
     held = roster.page(
         json.loads(e.file("playout", "roster.json").read_text()), e.day.isoformat(), listed,
         [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
@@ -411,6 +417,7 @@ def build(root: Path, now: datetime) -> Path:
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
         "season": season_page.page(e, listed, s.teams, results),
         "roster": held,
+        "styles": style_map,
         "inplay": live,
         **explore.pages(listed, people, grouped["teams"], e.day.isoformat()),
         **{f"replays/{i}": p for i, p in replays.items()},

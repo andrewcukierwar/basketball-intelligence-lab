@@ -722,3 +722,74 @@ pre.warn {
 .copy {
   font-size: 0.85rem;
 }
+.plot.styles circle {
+  stroke: var(--paper);
+  stroke-width: 1;
+}
+.plot.styles circle.close,
+.plot.styles circle:hover,
+.plot.styles circle:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.tie {
+  stroke: currentColor;
+  opacity: 0.45;
+}
+.target {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.kind {
+  fill: #46566b;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4px;
+  pointer-events: none;
+}
+.finder {
+  position: relative;
+}
+.finder ul {
+  position: absolute;
+  z-index: 2;
+  margin: 2px 0;
+  padding: 8px 12px;
+  background: var(--stone);
+  min-width: 100%;
+  box-sizing: border-box;
+}
+.dials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px 32px;
+  font-size: 0.9rem;
+}
+.dials label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 10px;
+}
+.dials label span {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+}
+.dials input {
+  accent-color: var(--blue);
+  min-width: 0;
+}
+.dials input.any {
+  opacity: 0.4;
+}
+.faint .line,
+.faint .mark {
+  opacity: 0.4;
+}
+.reach {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}

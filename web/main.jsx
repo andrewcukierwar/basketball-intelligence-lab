@@ -14,6 +14,7 @@ import { Team, Teams } from "./teams.jsx";
 import { Explore } from "./explore.jsx";
 import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
+import { Styles } from "./styles.jsx";
 import "./style.css";
 
 const routes = {
@@ -39,6 +40,11 @@ const tools = [
     "/explore",
     "Explore the numbers",
     "Draw, filter and sort every table yourself, or ask in SQL. It runs in your browser, and a link keeps what you made.",
+  ],
+  [
+    "/research/styles",
+    "Player styles",
+    "A map of who plays like whom, in every season since 2001–02, and how the players most like someone aged.",
   ],
   [
     "/research/live",
@@ -133,6 +139,8 @@ function Page({ edition }) {
   if (path === "/research/live") return <InPlay />;
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;
+  if (path === "/research/styles")
+    return <Load url="/api/styles">{(data) => <Styles data={data} />}</Load>;
   if (path === "/research/roster")
     return <Load url="/api/roster">{(data) => <Roster data={data} />}</Load>;
   if (path === "/research/props")
