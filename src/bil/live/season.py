@@ -23,34 +23,59 @@ from bil.live import heads
 from bil.live.outlook import teams as rosters
 from bil.models import season_awards as awards
 from bil.models import season_sim as sim
+from bil.site import library
 
 FloatArray = NDArray[np.float64]
 SETTINGS = Path(__file__).with_name("season.json")
+FIRST_LOGS = 2010  # a rookie has no game since then
 SHOWN = 0.005  # smallest award chance to publish
 
 
-def schedule(capture: Path, day: date) -> dict[str, NDArray[Any]]:
-    """The regular season as ``m13_season.schedule`` gives past ones.
+def schedule(capture: Path, day: date) -> tuple[dict[str, NDArray[Any]], FloatArray]:
+    """The regular season as ``m13_season.schedule`` gives past ones, and each game's rest edge.
 
-    A game of an earlier day without a score was postponed. It is played in the first week.
+    A game of an earlier day without a score was postponed. Nobody knows its new date, so it is
+    played in the first week without a rest edge. Games without teams yet, such as those that wait
+    for the Cup's group stage, go to random teams that miss games, in the second week.
     """
     with duckdb.connect() as db:
         found = db.execute(
             "SELECT game_id, CAST(game_date AS DATE) AS day, home_team_id AS home, "
             "away_team_id AS away, coalesce(home_pts, 0) AS hp, coalesce(away_pts, 0) AS ap, "
-            "'2' AS kind FROM read_parquet(?) WHERE game_id LIKE '002%' ORDER BY day, game_id",
-            [str(capture / "schedule.parquet")],
+            "'2' AS kind FROM read_parquet(?) WHERE game_id LIKE '002%' "
+            "AND home_team_id BETWEEN ? AND ? AND away_team_id BETWEEN ? AND ? "
+            "ORDER BY day, game_id",
+            [str(capture / "schedule.parquet"), *(sim.TEAMS[0], sim.TEAMS[-1]) * 2],
         ).fetchnumpy()
     g: dict[str, NDArray[Any]] = {k: np.ma.filled(v) for k, v in found.items()}
     g["day"] = g["day"].astype("datetime64[D]")
     for side in ("home", "away"):
         g[side] = g[side].astype(np.int64) - sim.FIRST_TEAM
     today = np.datetime64(day)
-    g["day"] = np.where((g["day"] < today) & (g["hp"] == g["ap"]), today, g["day"])
-    games = np.bincount(np.concatenate([g["home"], g["away"]]), minlength=30)
-    if len(games) != 30 or (games != awards.SEASON).any():
-        raise ValueError("the schedule is not 82 games for each of 30 teams")
-    return g
+    late = (g["day"] < today) & (g["hp"] == g["ap"])
+    rest = np.zeros(len(late))
+    rest[~late] = study.tired({k: v[~late] for k, v in g.items()})  # dates are still in order
+    g["day"] = np.where(late, today, g["day"])
+    rng = np.random.default_rng((801, day.toordinal()))
+    more = sim.fill(g["home"], g["away"], awards.SEASON, rng)
+    if len(more):
+        n = len(more)
+        added = {"game_id": np.array(["unknown"] * n), "day": np.full(n, today + np.timedelta64(7, "D")),
+                 "home": more[:, 0], "away": more[:, 1], "hp": np.zeros(n, dtype=np.int64),
+                 "ap": np.zeros(n, dtype=np.int64), "kind": np.array(["2"] * n)}  # fmt: skip
+        g = {k: np.concatenate([v, added[k]]) for k, v in g.items()}
+        rest = np.append(rest, np.zeros(n))
+    return g, rest
+
+
+def finalists(capture: Path, day: date) -> tuple[int, ...]:
+    """The two teams of a Cup final played before ``day``."""
+    with duckdb.connect() as db:
+        found = db.execute(
+            "SELECT home_team_id, away_team_id FROM read_parquet(?) WHERE game_id LIKE '006%' "
+            "AND CAST(game_date AS DATE) < ? AND home_pts > 0", [str(capture / "schedule.parquet"), day],
+        ).fetchall()  # fmt: skip
+    return tuple(int(t) for r in found for t in r)
 
 
 def spread(values: NDArray[np.int64], low: int, high: int) -> list[float]:
@@ -63,13 +88,16 @@ def build(
 ) -> dict[str, Any]:
     """The page's numbers. ``snap`` holds the ratings before today's games."""
     held: Mapping[str, Any] = json.loads(SETTINGS.read_text())
-    if held["columns"] != {"minutes": list(outlook.MINUTES), "share": list(outlook.SHARE)}:
+    if held["columns"] != {
+        "minutes": list(outlook.MINUTES),
+        "share": [*outlook.SHARE, *study.DURABLE],
+    }:
         raise ValueError("season.json was fitted on other columns")
     if snap.cutoff != day.toordinal():
         raise ValueError("the ratings are not today's")
     k = sim.Settings.of(held["settings"])
     beta = {w: {n: np.array(v) for n, v in b.items()} for w, b in held["players"].items()}
-    db = outlook.load(season / "data", extension.YEAR, 2012)
+    db = outlook.load(season / "data", extension.YEAR, FIRST_LOGS)
     f = outlook.facts(db, extension.YEAR, day)
     now = rosters(capture)
     on = np.array([int(p) in now for p in f["player_id"]])  # waived players help nobody
@@ -77,12 +105,16 @@ def build(
     ids = f["player_id"].astype(int).tolist()
     f["team_id"] = np.array([now[p] for p in ids], dtype=np.float64)
     regular = (f["season"] >= outlook.REGULAR) | (f["last8"] >= outlook.REGULAR)
-    minutes, share = study.expected(outlook.inputs(f), regular, beta)
+    x = outlook.inputs(f)
+    born = {p: float(date.fromisoformat(b).toordinal())
+            for p, b in library.people(season / "data")[2].items()}  # fmt: skip
+    wide = np.hstack([x[1], study.durable(db, f, born, extension.YEAR)])
+    minutes, share = study.expected((x[0], wide), regular, beta)
     rating = dict(zip(snap.players.tolist(), (snap.offense + snap.defense).tolist(), strict=True))
-    g = schedule(capture, day)
+    g, rest = schedule(capture, day)
     s, ahead = study.start(f, minutes, share, rating, g, day, True)
-    pace, _ = study.so_far(g, day)
-    edge = k.home + k.tired * study.tired(g)[ahead]
+    pace, _, _ = study.so_far(g, day)
+    edge = k.home + k.tired * rest[ahead]
     extra = k.team * (snap.team_offense + snap.team_defense) + k.record * pace
     s = replace(s, edge=edge, extra=extra)
     o = sim.simulate(s, k, draws, day.toordinal())
@@ -95,7 +127,10 @@ def build(
         ahead_[n][asked] = v * minutes[asked] / 36
     return {
         "day": day.isoformat(), "draws": draws, "games_left": int(ahead.sum()),
-        "teams": _teams(s, k, o), "awards": _awards(s, o, f, snap, held["awards"], db, ahead_),
+        "teams": _teams(s, k, o), "awards": _awards(
+            s, o, f, snap, held["awards"], db, ahead_,
+            study.full_games(db, f, extension.YEAR, day, finalists(capture, day)),
+        ),
     }  # fmt: skip
 
 
@@ -130,25 +165,25 @@ def _teams(s: sim.Season, k: sim.Settings, o: sim.Outcome) -> list[dict[str, Any
 def _awards(
     s: sim.Season, o: sim.Outcome, f: dict[str, FloatArray], snap: Any,
     weights: Mapping[str, Mapping[str, float]], db: Any,
-    ahead: dict[str, FloatArray],
+    ahead: dict[str, FloatArray], counted: FloatArray,
 ) -> dict[str, Any]:  # fmt: skip
     first = {int(p): int(y) for p, y in db.execute(
         "SELECT player_id, min(season) FROM logs GROUP BY 1").fetchall()}  # fmt: skip
-    r = study.race(f, snap, first, extension.YEAR, ahead)
-    left = np.bincount(s.left[:, 1:].ravel(), minlength=30)[s.team]
-    noise = np.random.default_rng((801, snap.cutoff)).normal(size=o.share.shape)
+    r = study.race(f, snap, first, extension.YEAR, counted, ahead)
+    left = o.games.astype(float)
+    noise = np.random.default_rng((801, snap.cutoff)).normal(size=left.shape)
     out: dict[str, Any] = {}
     for a in awards.AWARDS:
         weight = np.array([weights[a][n] for n in awards.INPUTS[a]])
         limit = awards.needed(a, extension.YEAR)
         p = awards.forecast(
-            a, weight, r["now"], r["ahead"], o.share * left, o.wins[:, s.team].astype(float),
+            a, weight, r["now"], r["ahead"], left, o.wins[:, s.team].astype(float),
             limit, noise, study.candidates(a, r),
         )  # fmt: skip
-        enough = (r["now"]["games"] + np.rint(o.share * left) >= limit).mean(0)
+        enough = awards.eligible(r["now"], left, limit).mean(0)
         out[a] = [
             {"player_id": int(f["player_id"][i]), "chance": round(float(p[i]), 4),
-             "games": int(f["games"][i]), "eligible": round(float(enough[i]), 3)}
+             "games": int(counted[i]), "eligible": round(float(enough[i]), 3)}
             for i in np.argsort(-p)[:10] if p[i] >= SHOWN
         ]  # fmt: skip
     return out

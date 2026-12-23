@@ -24,9 +24,9 @@ INPUTS: dict[str, dict[str, float]] = {
     "roy": {"production": 4.0, "games": 15.0},
 }
 AWARDS = tuple(INPUTS)
-#: The league asks for 65 games since 2023-24, and the Cup final counts, though not in the
-#: statistics. Rookies are exempt. Earlier winners played at least 56.
-NEEDED, NEEDED_BEFORE, RULE_FROM = 64, 50, 2023
+#: The league asks for 65 games since 2023-24, in a count that ``m13_season.full_games`` makes.
+#: Rookies are exempt. The other two limits are ours: they only drop players no one would vote for.
+NEEDED, NEEDED_BEFORE, RULE_FROM, NEEDED_ROOKIE = 65, 50, 2023, 33
 SEASON = 82
 PRIOR_MEAN, PRIOR_SD = 0.7, 1.0
 MINUTES = 20.0  # a candidate's minutes a game
@@ -47,7 +47,7 @@ def stops(s: Mapping[str, FloatArray]) -> FloatArray:
 def needed(award: str, season: int, length: int = SEASON) -> float:
     """Games a winner must play."""
     if award == "roy":
-        return 0.4 * length
+        return NEEDED_ROOKIE * length / SEASON
     return (NEEDED if season >= RULE_FROM else NEEDED_BEFORE) * length / SEASON
 
 
@@ -85,13 +85,18 @@ def fit(
     return np.asarray(w)
 
 
+def eligible(now: Mapping[str, FloatArray], games_left: FloatArray, limit: float) -> BoolArray:
+    return np.asarray(now["counted"] + games_left >= limit)
+
+
 def forecast(
     award: str, weight: FloatArray, now: Mapping[str, FloatArray], ahead: Mapping[str, FloatArray],
     games_left: FloatArray, wins: FloatArray, limit: float, noise: FloatArray, allowed: BoolArray,
 ) -> FloatArray:  # fmt: skip
     """Each player's chance. ``games_left`` and ``wins`` are draws x players.
 
-    ``now`` has per-game ``production`` and ``stops`` so far, ``games``, ``net`` and ``defense``.
+    ``now`` has per-game ``production`` and ``stops`` so far, ``net``, ``defense``, ``games`` and
+    ``counted``, the games that count for ``limit``. Every game to come counts.
     ``ahead`` has the first two for the games to come. ``noise`` is draws x players, unit normal.
     """
     games = now["games"] + games_left
@@ -101,5 +106,5 @@ def forecast(
         facts[name] = now[name] * (1 - share) + share * (ahead[name] + size * noise)
     for name, size in (("net", 1.0), ("defense", 0.6)):
         facts[name] = now[name] + size * share * noise
-    p = shares(points(award, facts, weight), allowed & (games >= limit))
+    p = shares(points(award, facts, weight), allowed & eligible(now, games_left, limit))
     return np.asarray(p.mean(0))

@@ -222,7 +222,6 @@ for (const width of [390, 1280])
     await expect(rows.first()).toContainText("50–62");
     await page.getByRole("button", { name: "West" }).click();
     await expect(rows).toHaveCount(1);
-    await rows.first().locator("td").nth(2).click();
     await expect(page.locator("h2").first()).toHaveText(
       "Los Angeles Lakers, 10–18",
     );

@@ -158,7 +158,13 @@ export function Season({ data }) {
             <button
               key={key}
               aria-pressed={view === key}
-              onClick={() => setView(key)}
+              onClick={() => {
+                setView(key);
+                const first = rows.find(
+                  (r) => key === "all" || r.conference === key,
+                );
+                if (key !== "all" && team.conference !== key) pick(first.id);
+              }}
             >
               {name}
             </button>
@@ -228,7 +234,8 @@ export function Season({ data }) {
       </p>
       <p className="note">
         The lottery uses the 2027 rules: 16 teams and 37 balls, with the three
-        worst teams never picking later than 12th.
+        worst teams never picking later than 12th. How the league draws the
+        later places is not public in detail, so that part is our assumption.
       </p>
     </>
   );

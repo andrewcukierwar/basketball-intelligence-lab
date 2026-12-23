@@ -175,10 +175,14 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
             {"players": [{"game_id": "0022600003", "player_id": 101, "pts": 1.3, "ast": 0.2}]}
         )
     )
-    ending = {"conference": "East", "wins": {"mean": 41.5}, "reached": [0.5, 0, 0, 0, 0]}
+    record = {0: (1, 0), 4: (0, 1), **{n: (1, 1) for n in (1, 2, 3)}}
+    ending = {"conference": "East", "win_spread": {"from": 41, "chances": [0.5, 0.5]},
+              "seeds": [0.0667] * 15, "reached": [round(16 / 2**r / 30, 4) for r in range(5)],
+              "picks": [0.0333] * 16}  # fmt: skip
     (run / "playout.json").write_text(json.dumps({
         "day": "2026-10-24", "draws": 10000, "games_left": 1226,
-        "teams": [{"team_id": TEAMS[n], "won": 1, "lost": n, **ending} for n in (0, 1)],
+        "teams": [{"team_id": t, "won": record.get(n, (0, 0))[0], "lost": record.get(n, (0, 0))[1],
+                   "wins": {"mean": 60.0 - n}, **ending} for n, t in enumerate(TEAMS)],
         "awards": {"mvp": [{"player_id": i, "chance": 0.3, "games": 2, "eligible": 0.9}
                            for i in (7, 9)]},
     }))  # fmt: skip
@@ -344,7 +348,10 @@ def test_build(tmp_path: Path) -> None:
     assert (chance["side"], chance["linked"], chance["pra"]["p50"]) == ("home", True, 9)
     assert (made / "props/0022600003.bin").stat().st_size == 10000
     ending = _page(made, "season")
-    assert [(t["id"], t["won"], t["lost"]) for t in ending["teams"]] == [("T0", 1, 0), ("T1", 1, 1)]
+    assert [(t["id"], t["won"], t["lost"]) for t in ending["teams"][:2]] == [
+        ("T0", 1, 0),
+        ("T1", 1, 1),
+    ]
     assert [(p["id"], p["team"]) for p in ending["awards"]["mvp"]] == [(7, "T0")]  # 9 is unrated
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
@@ -498,16 +505,23 @@ def test_player_types_are_shares() -> None:
     assert kinds[0]["share"] + kinds[1]["share"] == pytest.approx(1)
 
 
-def test_refuses_a_season_that_disagrees_with_the_standings(tmp_path: Path) -> None:
+@pytest.mark.parametrize("wrong", ["record", "short", "title", "pick"])
+def test_refuses_a_season_that_does_not_add_up(tmp_path: Path, wrong: str) -> None:
     run = _live(tmp_path)
     held = json.loads((run / "playout.json").read_text())
-    held["teams"][0]["won"] = 9
+    if wrong == "record":
+        held["teams"][0]["won"] = 9
+    if wrong == "short":
+        held["teams"].pop()
+    if wrong == "title":
+        held["teams"][0]["reached"][4] = 0.0
+    if wrong == "pick":
+        held["teams"][5]["picks"][0] = 0.2
     e = source.Edition.open(tmp_path)
     changed = tmp_path / "playout.json"
     changed.write_text(json.dumps(held))
-    names = {TEAMS[n]: {"abbreviation": f"T{n}", "name": f"Team {n}"} for n in (0, 1)}
-    results = {TEAMS[n]: {"wins": 1, "losses": n} for n in (0, 1)}
+    names = {t: {"abbreviation": f"T{n}", "name": f"Team {n}"} for n, t in enumerate(TEAMS)}
     with pytest.MonkeyPatch.context() as m:
         m.setattr(source.Edition, "file", lambda *_: changed)
-        with pytest.raises(source.SourceError, match="disagree"):
-            season_page.page(e, [], names, results)
+        with pytest.raises(source.SourceError):
+            season_page.page(e, [], names, {TEAMS[0]: {"wins": 1, "losses": 0}})
