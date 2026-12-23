@@ -301,6 +301,13 @@ test("a live page that loses its server keeps the old numbers and says so", asyn
   await page.clock.runFor(11_000);
   await expect(page.getByRole("alert")).toContainText("may be old");
   await expect(page.getByRole("status")).toContainText("cannot reach");
+  await page.unroute("**/api/inplay*");
+  await page.route("**/api/inplay*", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: "{" }),
+  );
+  await page.clock.runFor(11_000);
+  await expect(page.getByRole("alert")).toContainText("half an answer");
+  await expect(page.locator("article")).toContainText("Q3 1:36");
 });
 
 test("a page opened before tip-off finds the game, then loses its feed", async ({

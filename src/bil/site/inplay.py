@@ -104,7 +104,7 @@ class Tracker:
             if self.first is not None and e.period <= 4:
                 self.ball = self.first if e.period == 4 else 1 - self.first
         self.left, self.number = e.left, e.number
-        if e.score is not None:
+        if e.score is not None and e.kind != "final":
             self._points(e.score, e.side, e.worth)
         if e.kind == "foul" and e.team_foul and e.side is not None:
             self.fouls[e.side] += 1
@@ -129,10 +129,9 @@ class Tracker:
 
         def near(old: tuple[int, int]) -> bool:
             gain = [b - a for a, b in zip(old, new, strict=True)]
-            if side is None:
-                return min(gain) == 0 and max(gain) <= MOST_POINTS
-            fits = gain[side] == worth if worth else 1 <= gain[side] <= MOST_POINTS
-            return gain[1 - side] == 0 and fits
+            most = max(gain) if side is None else gain[side]
+            fits = most == worth if worth else 1 <= most <= MOST_POINTS
+            return min(gain) == 0 and sum(gain) == most and fits
 
         fits = near(self.score) or (self.doubt is not None and near(self.doubt))
         self.score, self.doubt = (new, None) if fits else (self.score, new)
