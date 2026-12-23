@@ -503,7 +503,7 @@ def likelihood(theta: FloatArray, rows: Sequence[Design]) -> tuple[float, FloatA
         same = d.sides @ d.sides.T
         cover = same * (begin**2 + drift**2 * np.minimum.outer(d.week, d.week))
         cover = cover + theta[3] ** 2 * d.spread + game**2 * np.eye(len(d.y))
-        low = linalg.cholesky(cover, lower=True, check_finite=False)
+        low = np.linalg.cholesky(cover)
         left = d.y - theta[3] * d.level
         z = linalg.solve_triangular(low, np.column_stack([d.x, left]), lower=True)
         a += z[:, :-1].T @ z[:, :-1]
