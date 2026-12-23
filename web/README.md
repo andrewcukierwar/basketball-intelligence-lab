@@ -3,9 +3,16 @@
 From `web/` with uv and Node 22.12+ (tested with Python 3.14 and Node 26):
 
 ```sh
-uv venv
-uv pip install -r requirements.txt
+[ -d .venv ] || uv venv
+uv pip install --python .venv/bin/python -r requirements.txt
 npm ci
+```
+
+If `.venv/bin/python` is missing from an existing environment, move `.venv` aside and repeat setup. Do not replace a working environment.
+
+For subsequent starts, skip setup and run from `web/`:
+
+```sh
 .venv/bin/uvicorn api:app --port 8873
 ```
 
