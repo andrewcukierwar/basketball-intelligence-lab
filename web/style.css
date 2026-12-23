@@ -1,0 +1,326 @@
+:root {
+  --paper: #f8f5ee;
+  --stone: #eae6dd;
+  --ink: #172b45;
+  --blue: #0057a8;
+  --pick: #f58426;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    16px/1.5 "Inter Variable",
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+body {
+  max-width: 1100px;
+  margin: auto;
+  padding: 0 4vw;
+}
+header {
+  text-align: center;
+  display: grid;
+  gap: 4px;
+  padding: 18px 0;
+}
+a,
+button {
+  color: var(--blue);
+  font-weight: bold;
+}
+.logo,
+h1,
+h2 {
+  font:
+    650 1.7rem/1.1 "Source Serif 4 Variable",
+    Georgia,
+    serif;
+  letter-spacing: -0.02em;
+  margin: 10px 0;
+}
+.logo {
+  font-size: 5rem;
+  color: inherit;
+  text-decoration: none;
+  margin: 0;
+}
+small {
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: bold;
+  color: var(--blue);
+}
+nav {
+  border-top: 4px double;
+  border-bottom: 1px solid;
+  display: flex;
+  justify-content: center;
+  gap: 0 3vw;
+  flex-wrap: wrap;
+}
+nav a {
+  padding: 10px 0;
+  text-decoration: none;
+  color: inherit;
+}
+nav a[aria-current],
+a:hover {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+main {
+  margin: 32px 0;
+}
+h1 {
+  font-size: clamp(2.4rem, 5vw, 4rem);
+}
+.linked {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  align-items: center;
+  gap: 4%;
+  border-top: 1px solid;
+  padding: 16px 0;
+}
+.lede {
+  font-size: 1.05rem;
+  max-width: 46em;
+}
+.note {
+  font-size: 0.85rem;
+  color: #46566b;
+  max-width: 58em;
+}
+.notice,
+.disclosure {
+  background: var(--stone);
+  border-left: 4px solid var(--blue);
+  padding: 10px 14px;
+  margin: 16px 0;
+}
+.plot,
+.chart {
+  width: 100%;
+  display: block;
+  fill: currentColor;
+  font-size: 11px;
+}
+figure .chart {
+  max-width: 860px;
+  touch-action: pan-y;
+}
+.grid {
+  stroke: #ddd8cb;
+  stroke-width: 1;
+}
+.reference {
+  stroke: currentColor;
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+.zone {
+  font-style: italic;
+  fill: #46566b;
+}
+.name {
+  font-weight: 700;
+  font-size: 13px;
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 4px;
+}
+.main {
+  --series: var(--blue);
+}
+.dark {
+  --series: var(--ink);
+}
+.quiet {
+  --series: #8a7f69;
+}
+.pick {
+  --series: var(--pick);
+}
+.line {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.band {
+  fill: var(--series);
+  opacity: 0.13;
+}
+.end {
+  font-weight: 600;
+}
+.error {
+  stroke: var(--series);
+  stroke-width: 1.5;
+}
+.mark {
+  fill: var(--series);
+}
+.calibration {
+  max-width: 460px;
+}
+figure {
+  margin: 0;
+}
+figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 0.85rem;
+  padding: 4px 0;
+}
+figcaption span {
+  border-left: 4px solid var(--series);
+  padding-left: 6px;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0 24px;
+}
+.tiles div {
+  border-top: 1px solid;
+  padding: 10px 0;
+}
+.tiles dt {
+  font-size: 0.85rem;
+}
+.tiles dd {
+  margin: 0;
+  font:
+    600 2rem/1.1 "Source Serif 4 Variable",
+    Georgia,
+    serif;
+}
+.plot circle {
+  fill: var(--blue);
+  fill-opacity: 0.75;
+  cursor: pointer;
+  stroke: var(--paper);
+}
+.plot circle:hover,
+.plot circle:focus {
+  stroke: var(--ink);
+  outline: none;
+}
+.plot circle[aria-pressed="true"] {
+  fill: var(--pick);
+  fill-opacity: 1;
+  stroke: var(--ink);
+}
+aside {
+  background: var(--stone);
+  border-top: 5px solid var(--pick);
+  padding: 24px;
+}
+aside div,
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 0;
+  border-top: 1px solid #172b4533;
+}
+aside strong {
+  font-size: 1.4rem;
+}
+aside a {
+  display: inline-block;
+  margin-top: 15px;
+}
+input,
+select {
+  padding: 10px;
+  background: transparent;
+  border: 1px solid;
+  font: inherit;
+  max-width: 100%;
+}
+.controls {
+  border: 0;
+  gap: 12px;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+  text-align: right;
+}
+th,
+td {
+  padding: 9px;
+  border-bottom: 1px solid var(--stone);
+}
+th {
+  background: var(--stone);
+}
+.text {
+  text-align: left;
+}
+button {
+  background: none;
+  border: 0;
+  font-size: inherit;
+  cursor: pointer;
+  padding: 4px;
+}
+.spark {
+  vertical-align: middle;
+  color: var(--blue);
+}
+.spark polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.plain {
+  color: inherit;
+  text-align: left;
+}
+.more {
+  margin: 12px 0;
+}
+tbody tr:has(button) {
+  cursor: pointer;
+}
+tbody tr:hover {
+  background: var(--stone);
+}
+tbody tr.selected {
+  background: #f5842626;
+  box-shadow: inset 4px 0 var(--pick);
+}
+.selected .spark {
+  color: var(--pick);
+}
+footer {
+  border-top: 4px double;
+  padding: 18px 0;
+  font-size: 0.9rem;
+}
+@media (max-width: 700px) {
+  .linked {
+    display: block;
+  }
+  nav {
+    font-size: 0.8rem;
+    gap: 0 2.4vw;
+  }
+  aside {
+    padding: 16px;
+  }
+  .logo {
+    font-size: 4rem;
+  }
+}

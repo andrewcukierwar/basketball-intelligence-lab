@@ -1,0 +1,80 @@
+import { test, expect } from "@playwright/test";
+
+for (const width of [390, 1280])
+  test(`linked edition at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/");
+    await expect(page.getByRole("note")).toContainText("invented");
+    await page.locator('circle[aria-label="Miles Wells"]').click();
+    await expect(page.locator("aside")).toContainText("Miles Wells");
+    await expect(page.locator(".selected")).toContainText("Miles Wells");
+    await expect(page.locator(".selected .spark")).toHaveCSS(
+      "color",
+      "rgb(245, 132, 38)",
+    );
+    await page.locator("tbody").getByText("Kai Reid").click();
+    await expect(page.locator("circle[aria-pressed=true]")).toHaveAttribute(
+      "aria-label",
+      "Kai Reid",
+    );
+    await expect(page.locator("aside")).toContainText("Kai Reid");
+    await page.getByRole("button", { name: "Defense" }).click();
+    await expect(page.locator("tbody tr").first()).toContainText("Jesse Gray");
+    await page.getByRole("searchbox").fill("nyk");
+    await expect(page.locator("tbody tr")).toHaveCount(2);
+    await expect(page.locator(".plot circle")).toHaveCount(2);
+    for (const selector of ["header", "nav", ".plot", ".scroll"]) {
+      const box = await page.locator(selector).boundingBox();
+      expect(box.width).toBeGreaterThan(280);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await page.getByRole("searchbox").fill("Ellis Cole");
+    const labels = await page
+      .locator(".plot text[text-anchor=end]:not(.zone)")
+      .allTextContents();
+    expect(labels.length).toBeGreaterThan(4);
+    expect(new Set(labels).size).toBe(labels.length);
+    await noOverflow(page, width);
+    await page.getByRole("searchbox").fill("nobody");
+    await page.getByRole("button", { name: "Show everyone" }).click();
+    await expect(page.locator("tbody tr")).toHaveCount(12);
+  });
+
+// A player without a preseason rating stays in the table but has no dot.
+test("missing projection", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Minutes played").selectOption("0");
+  await page.getByRole("searchbox").fill("Sam Lane");
+  await expect(page.locator(".plot")).toHaveCount(0);
+  await expect(page.locator("aside")).toContainText("No projection");
+  await page.getByText("View profile").click();
+  await expect(page.locator("h1")).toHaveText("Sam Lane");
+  await expect(page.locator("figcaption")).toContainText("Dec 21");
+});
+
+for (const width of [390, 1280])
+  test(`track record at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/track-record");
+    await expect(page.locator(".disclosure")).toContainText(
+      "None of these forecasts were saved before tip-off",
+    );
+    await expect(page.locator("tbody").first().locator("tr")).toHaveCount(3);
+    await page.getByLabel("Measure").selectOption("log_loss");
+    await expect(page.locator("figcaption")).toContainText("JALEN 0.61");
+    await noOverflow(page, width);
+  });
+
+test("an API failure is shown, not hidden", async ({ page }) => {
+  await page.route("**/api/record", (r) =>
+    r.fulfill({ status: 503, json: { detail: "No site data yet" } }),
+  );
+  await page.goto("/track-record");
+  await expect(page.getByRole("alert")).toHaveText("No site data yet");
+});
+
+async function noOverflow(page, width) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    width,
+  );
+}

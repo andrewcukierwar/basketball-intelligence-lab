@@ -78,6 +78,7 @@ Our first objective is to reproduce the published methodology behind Taylor Snar
 - [M9 DARKO / DPM validation v1 (#299/#300)](docs/research/darko-dpm-validation.md)
 - [M9.6 DARKO / DPM validation v2: corrected folds & daily calibration (#305)](docs/research/darko-dpm-validation-v2.md)
 - [Daily refresh guide and recovery runbook](docs/refresh.md)
+- [BILL, the local website](docs/site.md)
 - [Validation strategy](docs/validation-strategy.md)
 - [Evaluation run manifest](docs/run-manifest.md)
 - [Research decisions](docs/DECISIONS.md)

@@ -1,0 +1,160 @@
+"""The Track Record page (#873): forecasts against final scores, next to simple baselines.
+
+Forecasts come from two places and are never mixed silently. ``sealed`` ones were written before
+tip-off by the live runner. ``rebuilt`` ones were made later from information dated before each
+game (#864). Both are scored the same way and counted apart.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+BINS = ((0.0, 0.2), (0.2, 0.35), (0.35, 0.5), (0.5, 0.65), (0.65, 0.8), (0.8, 1.0))
+EDGE_SEASONS = 3
+
+
+@dataclass(frozen=True)
+class Final:
+    """One finished game. Margins are home minus away."""
+
+    game: str
+    season: int
+    day: date
+    home: str
+    away: str
+    neutral: bool
+    margin: float
+
+
+Made = Mapping[str, tuple[float, float]]  # game -> expected margin, home win probability
+
+
+def home_edge(games: Sequence[Final], season: int) -> dict[str, tuple[float, float]]:
+    """Every home team by the same margin: the average of the three seasons before."""
+    past = [g for g in games if season - EDGE_SEASONS <= g.season < season and not g.neutral]
+    if not past:
+        raise ValueError("no earlier seasons for the home edge")
+    edge = float(np.mean([g.margin for g in past]))
+    share = float(np.mean([g.margin > 0 for g in past]))
+    return {g.game: (0.0, 0.5) if g.neutral else (edge, share) for g in games if g.season == season}
+
+
+def elo(games: Sequence[Final], season: int) -> dict[str, tuple[float, float]]:
+    """FiveThirtyEight's published Elo recipe, untuned: results only, no players or injuries."""
+    rating: dict[str, float] = {}
+    out, last = {}, 0
+    ordered = sorted(games, key=lambda g: (g.day, g.game))
+    at = 0
+    while at < len(ordered):
+        today = [g for g in ordered[at:at + 40] if g.day == ordered[at].day]  # fmt: skip
+        at += len(today)
+        if today[0].season != last:
+            rating = {t: 0.75 * r + 0.25 * 1505 for t, r in rating.items()}
+            last = today[0].season
+        moves = []
+        for g in today:
+            gap = rating.get(g.home, 1500.0) - rating.get(g.away, 1500.0) + 100 * (not g.neutral)
+            chance = 1 / (1 + 10 ** (-gap / 400))
+            if g.season == season:
+                out[g.game] = (gap / 28, chance)
+            won = g.margin > 0
+            size = (abs(g.margin) + 3) ** 0.8 / (7.5 + 0.006 * (gap if won else -gap))
+            moves.append((g, 20 * size * (won - chance)))
+        for g, move in moves:
+            rating[g.home] = rating.get(g.home, 1500.0) + move
+            rating[g.away] = rating.get(g.away, 1500.0) - move
+    return out
+
+
+def _rmse(error: NDArray[np.float64]) -> float:
+    return float(np.sqrt(np.mean(error**2)))
+
+
+def _loss(chance: NDArray[np.float64], won: NDArray[np.bool_]) -> NDArray[np.float64]:
+    return -np.log(np.where(won, chance, 1 - chance))
+
+
+def score(games: Sequence[Final], made: Made) -> dict[str, Any]:
+    margin = np.array([g.margin for g in games])
+    expected, chance = np.array([made[g.game] for g in games]).T
+    won = margin > 0
+    return {
+        "rmse": round(_rmse(expected - margin), 3),
+        "mae": round(float(np.abs(expected - margin).mean()), 3),
+        "log_loss": round(float(_loss(chance, won).mean()), 4),
+        "brier": round(float(((chance - won) ** 2).mean()), 4),
+        "winners": round(float(((chance > 0.5) == won).mean()), 4),
+    }
+
+
+def calibration(games: Sequence[Final], made: Made) -> list[dict[str, Any]]:
+    """Forecast against actual home win rates. ``low`` and ``high`` bound the actual rate at 95%."""
+    chance = np.array([made[g.game][1] for g in games])
+    won = np.array([g.margin > 0 for g in games])
+    out = []
+    for low, high in BINS:
+        inside = (chance >= low) & ((chance < high) | (high == 1.0))
+        n = int(inside.sum())
+        if not n:
+            continue
+        rate, z = float(won[inside].mean()), 1.96  # Wilson's interval
+        middle = (rate + z * z / (2 * n)) / (1 + z * z / n)
+        half = z * np.sqrt(rate * (1 - rate) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+        out.append({
+            "from": low, "to": high, "games": n, "forecast": round(float(chance[inside].mean()), 4),
+            "actual": round(rate, 4), "low": round(float(middle - half), 4),
+            "high": round(float(middle + half), 4),
+        })  # fmt: skip
+    return out
+
+
+def running(games: Sequence[Final], made: Mapping[str, Made]) -> list[dict[str, Any]]:
+    """Each forecaster's RMSE and log loss over all games up to the end of each day."""
+    ordered = sorted(games, key=lambda g: (g.day, g.game))
+    margin = np.array([g.margin for g in ordered])
+    ends = [i for i, g in enumerate(ordered) if i + 1 == len(ordered) or ordered[i + 1].day > g.day]
+    count = np.arange(1, len(ordered) + 1)
+    out: list[dict[str, Any]] = [
+        {"day": ordered[i].day.isoformat(), "games": i + 1, "rmse": {}, "log_loss": {}} for i in ends
+    ]  # fmt: skip
+    for name, forecasts in made.items():
+        expected, chance = np.array([forecasts[g.game] for g in ordered]).T
+        rmse = np.sqrt(np.cumsum((expected - margin) ** 2) / count)
+        loss = np.cumsum(_loss(chance, margin > 0)) / count
+        for row, i in zip(out, ends, strict=True):
+            row["rmse"][name], row["log_loss"][name] = round(rmse[i], 3), round(loss[i], 4)
+    return out
+
+
+def track_record(
+    games: Sequence[Final], season: int, rebuilt: Made, sealed: Made, played: int
+) -> dict[str, Any]:
+    """The whole page. A sealed forecast replaces the rebuilt one of the same game."""
+    done = sorted((g for g in games if g.season == season), key=lambda g: (g.day, g.game))
+    model = {**rebuilt, **sealed}
+    missing = [g.game for g in done if g.game not in model]
+    if missing:
+        raise ValueError(f"finished games without a forecast: {missing[:3]}")
+    arms: dict[str, Made] = {"jalen": model, "elo": elo(games, season), "home": home_edge(games, season)}  # noqa: E501  # fmt: skip
+    live = [g for g in done if g.game in sealed]
+    return {
+        "season": season, "games": len(done), "played": played, "sealed": len(live),
+        "first": done[0].day.isoformat() if done else None,
+        "last": done[-1].day.isoformat() if done else None,
+        "rows": [{"key": k, **score(done, v)} for k, v in arms.items()] if done else [],
+        "sealed_rows": [{"key": k, **score(live, v)} for k, v in arms.items()] if live else [],
+        "calibration": calibration(done, model) if done else [],
+        "running": running(done, arms) if done else [],
+        "log": [
+            {"game_id": g.game, "date": g.day.isoformat(), "home": g.home, "away": g.away,
+             "margin": round(model[g.game][0], 1), "chance": round(model[g.game][1], 3),
+             "actual": int(g.margin), "sealed": g.game in sealed}
+            for g in reversed(done)
+        ],
+    }  # fmt: skip

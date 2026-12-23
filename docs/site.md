@@ -1,0 +1,48 @@
+# The BILL website: data and pages (#873)
+
+BILL shows the nightly model output in a browser. It runs on one machine only. Publishing needs the approval in #49.
+All model values are **Experimental**, and no page uses betting data.
+
+## Run it
+
+1. Make the site's data from the nightly runner's output folder ([runbook](refresh.md#nightly-runner-for-2026-27-865)).
+   This takes about 5 seconds and fits nothing. Run it again after each nightly build or refresh.
+
+   ```sh
+   uv run python -m bil.site.build --live /path/to/live-output
+   ```
+
+2. Start the server and the pages as [web/README.md](../web/README.md) describes, with `BILL_LIVE` set to the same folder.
+
+## Where the data comes from
+
+`bil.site.build` reads the newest export, and the run that made it, through one module: `bil.site.source`. Before it opens a file it
+checks the file's hash against the receipts that the export's manifest lists. A changed or missing file stops the build, and the
+last good site data stays in place. The site never shows invented data unless `BILL_LIVE=synthetic` is set, and then every page says so.
+
+Each build is a new folder, `<live output>/site/<UTC time>/`:
+
+| File | Content |
+| --- | --- |
+| `edition.json` | Its id, day, model, code version, export, freshness and sources |
+| `players.json` | One row per rated player, with 30 days of ratings |
+| `players/<id>.json` | One player's rating on every day of the season |
+| `record.json` | Track Record |
+
+## Players
+
+- **Season impact** is JALEN's rating before the day's games, from the export's `ratings`. It combines this season with earlier ones.
+  It is not #794's hindsight value of what happened.
+- **Preseason projection** is the same rating before opening night. A player whom the model could not rate then has none.
+- **Minutes** and games count the regular season up to the day before.
+
+## Track Record
+
+A forecast is **saved before tip-off** if a live run that used the real clock wrote it before the game started. The last such
+forecast of a game counts. For other games the page uses the forecast the nightly build makes for past games from information dated
+before each game (#864). The page always says how many of each it shows, and scores the saved ones separately.
+
+- Only games before the edition's day are scored. Their margins must match in two sources, or the build stops.
+- **Simple Elo** is FiveThirtyEight's published recipe, not tuned here: 20 points a game with the margin multiplier, 100 for home court,
+  and a quarter of the way back to 1505 between seasons. It uses regular seasons from 2012-13.
+- **Home edge** gives every home team the average margin and win rate of the three seasons before.

@@ -1,0 +1,123 @@
+import "@fontsource-variable/inter";
+import "@fontsource-variable/source-serif-4";
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { Edition, Load, shortDay, useApi } from "./lib.jsx";
+import { Players, Profile } from "./players.jsx";
+import { Record } from "./record.jsx";
+import "./style.css";
+
+const routes = {
+  "/": "Players",
+  "/teams": "Teams",
+  "/forecasts": "Forecasts",
+  "/track-record": "Track Record",
+  "/research": "Research",
+};
+const path = location.pathname;
+const section = path.startsWith("/players/") ? "/" : path;
+
+function Page() {
+  const profile = path.match(/^\/players\/(\d+)$/);
+  if (path === "/" || profile)
+    return (
+      <Load url="/api/players">
+        {(data) =>
+          profile ? (
+            <Profile id={profile[1]} data={data} />
+          ) : (
+            <Players data={data} />
+          )
+        }
+      </Load>
+    );
+  if (path === "/track-record")
+    return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;
+  return (
+    <h1>{routes[path] ? `${routes[path]} · Coming soon` : "Page not found"}</h1>
+  );
+}
+
+function Notice({ edition }) {
+  const today = new Date().toLocaleDateString("en-CA", {
+    timeZone: "America/New_York",
+  });
+  if (edition.synthetic)
+    return (
+      <p className="notice" role="note">
+        Test data. Every name and number on this page is invented.
+      </p>
+    );
+  if (edition.day !== today || edition.clock_given)
+    return (
+      <p className="notice" role="note">
+        {edition.day !== today &&
+          `This is the ${shortDay(edition.day)} edition, not today’s. `}
+        {edition.clock_given &&
+          "This edition was made by hand, not by the nightly schedule."}
+      </p>
+    );
+  return null;
+}
+
+function App() {
+  const { data: edition, error } = useApi("/api/edition");
+  if (error)
+    return (
+      <main role="alert">
+        <h1>No edition to show</h1>
+        <p>{error}</p>
+      </main>
+    );
+  if (!edition) return <p>Loading edition…</p>;
+  const time = new Date(edition.as_of).toLocaleString("en-US", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "America/New_York",
+  });
+  return (
+    <>
+      <header>
+        <a className="logo" href="/">
+          BILL
+        </a>
+        <b>Basketball Intelligence Learning Lab</b>
+        <small>
+          {edition.season.replace("-", "–")} season · Updated daily · JALEN
+        </small>
+      </header>
+      <nav aria-label="Main">
+        {Object.entries(routes).map(([url, label]) => (
+          <a
+            key={url}
+            href={url}
+            aria-current={section === url ? "page" : undefined}
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+      <Notice edition={edition} />
+      <main>
+        <Edition value={edition.id}>
+          <Page />
+        </Edition>
+      </main>
+      <footer>
+        <p>
+          <b>JALEN</b> stands for Joint Adaptive Latent Estimation of Net
+          Impact. Ratings are estimates from an experimental model, for private
+          research.
+        </p>
+        <p>
+          Information used up to {time} ET · Games through{" "}
+          {shortDay(edition.data_through)} · {edition.model}, version{" "}
+          {edition.version}
+        </p>
+        <p>Sources: {edition.sources}</p>
+      </footer>
+    </>
+  );
+}
+
+createRoot(document.querySelector("#root")).render(<App />);
