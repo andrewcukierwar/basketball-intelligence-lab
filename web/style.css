@@ -448,6 +448,12 @@ td {
 th {
   background: var(--stone);
 }
+table:has(.spark) :is(th, td) {
+  padding-inline: 5px;
+}
+table:has(.spark) th button {
+  padding-inline: 0;
+}
 .text {
   text-align: left;
 }

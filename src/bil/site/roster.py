@@ -100,6 +100,18 @@ def worth(p: Mapping[str, Any], held: Mapping[str, Any]) -> list[dict[str, float
     return out
 
 
+def average(held: Mapping[str, Any]) -> float:
+    """How far the league's average minute is above a replacement's, per 100 possessions."""
+    size = [p["minutes"] * p["share"] for p in held["players"]]
+    return float(sum(p["net"][0] * m for p, m in zip(held["players"], size, strict=True))
+                 / sum(size) - held["spare"])  # fmt: skip
+
+
+def so_far(points: float, possessions: float, held: Mapping[str, Any]) -> float:
+    """Wins above the same replacement in games already played, for ``points`` above average."""
+    return float((points + average(held) * possessions / 100) * held["win_per_point"])
+
+
 def price(held: Mapping[str, Any], spend: float, growth: float, years: int) -> list[float]:
     """Millions per win each season, if all teams together pay ``spend`` caps for the wins there are.
 

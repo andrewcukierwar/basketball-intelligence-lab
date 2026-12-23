@@ -61,6 +61,10 @@ for (const width of [390, 1280])
     await expect(defense).toContainText("Role and playing time");
     await expect(defense).not.toContainText("Three-point shooting");
     await expect(page.locator(".hindsight")).toContainText("not a forecast");
+    await expect(page.locator(".hindsight .tiles")).toContainText("WAR so far");
+    const ahead = page.locator(".tiles").first();
+    await expect(ahead).toContainText("Projected WAR");
+    await expect(ahead).not.toContainText("so far");
     await page.getByText("Game by game").click();
     await expect(page.locator("details tbody tr").first()).toContainText(
       "Dec 19 at DEN",
@@ -384,6 +388,21 @@ test("a page opened before tip-off finds the game, then loses its feed", async (
   change = (g) => ({ ...g, now: null, unread: "ValueError" });
   await page.clock.runFor(11_000);
   await expect(page.getByText("cannot be read").first()).toBeVisible();
+});
+
+test("players sort by WAR, which the trade page counts the same way", async ({
+  page,
+  request,
+}) => {
+  const { players } = await (await request.get("/api/roster")).json();
+  const best = players[0];
+  await page.goto("/");
+  await page.getByLabel("Minutes played").selectOption("0");
+  await page.getByRole("button", { name: /^WAR/ }).click();
+  const first = page.locator("tbody tr").first();
+  await expect(first).toContainText(best.name);
+  await expect(first).toContainText(`+${best.worth[0].wins.toFixed(1)}`);
+  await expect(page.locator("tbody tr").last()).toContainText("—");
 });
 
 // A player without a preseason rating stays in the table but has no dot.
