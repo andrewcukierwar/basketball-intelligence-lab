@@ -97,7 +97,8 @@ def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """The chance of each leg and of all legs, if every named player appears.
 
     A leg has ``stat``, ``at`` and ``over`` (at least ``at``, or fewer) and a ``player``. The stat
-    ``total`` is both teams' points and has no player. Given the total, players are unrelated.
+    ``total`` is both teams' points and has no player. Given the total, players and
+    their appearances are taken as unrelated. With one player nothing is assumed.
     """
     if not 1 <= len(legs) <= MOST_LEGS:
         raise Unanswerable(f"give 1 to {MOST_LEGS} legs")
@@ -106,7 +107,11 @@ def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     if len({(leg.get("player"), leg["stat"]) for leg in legs}) < len(legs):
         raise Unanswerable("each stat of a player can be used once")
     everyone = _bits(b"\1" * d.draws)
-    there: dict[int, int] = {}
+    there = {who: d.there(who) for who in {leg["player"] for leg in legs if "player" in leg}}
+    for seen in there.values():
+        _enough(seen.bit_count(), d)
+    # With one player, everything is a share of that player's games, the total too.
+    base = next(iter(there.values())) if len(there) == 1 else everyone
     hits: list[tuple[int | None, int]] = []
     each = []
     for place, leg in enumerate(legs, 1):
@@ -116,13 +121,10 @@ def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         if who is None:
             hit = _at_least(d.total(), k)
         else:
-            if who not in there:
-                there[who] = d.there(who)
-                _enough(there[who].bit_count(), d)
             hit = _at_least(d.values(who, leg["stat"]), 4 * k if leg["stat"] == FANTASY else k)
         hit = hit if leg["over"] else everyone ^ hit
         hits.append((who, hit))
-        chance = _share(hit, there.get(who, everyone) if who is not None else everyone)
+        chance = _share(hit, base if who is None else there[who])
         if not RARE <= chance <= 1 - RARE:
             raise Unanswerable(
                 f"number {place} is almost {'certain' if chance > 0.5 else 'impossible'}, "
@@ -130,15 +132,13 @@ def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             )
         each.append(chance)
     given = next((hit for who, hit in hits if who is None), everyone)
-    every = scored = _share(given, everyone)
+    every = scored = _share(given, base)
     for who, seen in there.items():
         mine = given
         for other, hit in hits:
             mine &= hit if other == who else everyone
-        every *= (
-            _share(mine, seen) / scored
-        )  # with one player, simply the share of that player's games
-    every = min(every, *each)
+        every *= _share(mine, seen) / scored
+    every = min(every, *each)  # no change with one player; with more, the product approximates
     apart = 1.0
     for chance in each:
         apart *= chance

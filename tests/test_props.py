@@ -57,6 +57,10 @@ def test_chances_are_shares_of_draws(draws: SimpleNamespace, held: props.Draws) 
     assert made["unrelated"] == pytest.approx(np.prod(made["each"]))
     one = props.together(held, [mine, total])["all"]
     assert one == pytest.approx((a & t)[there].mean())
+    low = {"player": 2, "stat": "pts", "over": True, "at": 20}
+    both = props.together(held, [low, total])  # the total is counted in the player's games too
+    assert both["each"][1] == pytest.approx(t[there].mean())
+    assert both["all"] == pytest.approx(((home[:, 1, 0] >= 20) & t)[there].mean())
     two = props.together(held, [mine, also, his])["all"]
     assert two == pytest.approx((a & b)[there].mean() * c[other].mean())
     all_ = props.together(held, [mine, his, total])["all"]
