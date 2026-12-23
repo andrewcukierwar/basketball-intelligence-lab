@@ -285,6 +285,33 @@ def roster(players: list[dict[str, Any]]) -> dict[str, object]:
     )  # fmt: skip
 
 
+def impact() -> dict[str, object]:
+    """Made-up yardsticks in the shape of ``bil.site.impact_bench``."""
+
+    def tests(net: float) -> dict[str, object]:
+        values = dict(margin_r2=0.2 - net / 50, winpct_r=0.9 - net / 20, net_rmse=net + 0.2,
+                      net_rmse_centered=net)  # fmt: skip
+        return {k: dict(value=round(v, 4), interval=[round(0.8 * v, 4), round(1.2 * v, 4)], rank=[1, 2])
+                for k, v in values.items()}  # fmt: skip
+
+    def board(games: int, ours: float | None) -> dict[str, object]:
+        return dict(
+            games=games, first_game="2026-10-20", scored_through="2026-12-20",
+            updated_utc="2026-12-21T15:00:00+00:00",
+            rows=[dict(id=n.lower(), name=n, maker="Nobody", url="https://example.com", label="saved",
+                       record=dict(w=20, l=22), offset=0.1, tests=tests(v)) for n, v in (("Alpha", 2.5), ("Beta", 3.5))],
+            reference=[dict(id="baseline_zero", name="Everyone 0 (floor)", description="No ratings.", tests=tests(4.8))],
+            jalen=None if ours is None else dict(coverage=0.99, record=dict(w=25, l=17), offset=1.0, tests=tests(ours)),
+            why="its files are from different updates" if ours is None else None,
+        )  # fmt: skip
+
+    return dict(
+        season="2026-27", model="none", url="https://hoopimpactbench.org/",
+        retrieved_at="2026-12-21T16:00:00+00:00", fetch_failed=None,
+        boards=dict(daily=board(42, 3.0), preseason=board(60, None)),
+    )  # fmt: skip
+
+
 def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
     stats = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta")
     base = (20.0, 7.0, 5.0, 2.0, 1.2, 0.8, 2.5, 7.5, 16.0, 3.0, 4.0)
@@ -494,6 +521,15 @@ def synthetic() -> dict[str, object]:
                      for n, d in enumerate(days[:-1])],
             log=[dict(game_id="0", date=days[-2], home="NYK", away="DEN", margin=3.5, chance=0.61,
                       actual=7, sealed=False, signed=False)],
+            market=dict(
+                season=2026, retrieved_at="2026-12-21T16:00:00+00:00", fetch_failed=None, games=42,
+                without_line=0, last=days[-2], gap=dict(rmse=0.3, low=-0.2, high=0.8),
+                rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)
+                      for k, (r, p) in {**arms, "close": (11.1, 0.6)}.items()],
+                calibration=[{"from": 0.5, "to": 0.8, "games": 22, "forecast": 0.64, "actual": 0.64,
+                              "low": 0.43, "high": 0.8}],
+            ),
         ),
+        "impact": dict(board=impact()),
     }  # fmt: skip
     return pages

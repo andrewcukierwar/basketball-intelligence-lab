@@ -395,6 +395,7 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
   The daily source file has no retrieval times, so its rows count from the time printed on them.
 - The source's list that links league and ESPN game numbers updates later than the results. Finished games it lacks are matched on date and teams (`games_matched_here` in `season/extension.json`).
 - After every run, `tick` has the export signed (`witness`) and rebuilds [the site](site.md), if `<output>/library` is there. The next tick repeats whichever failed. It asks for every signature of the day that is missing, also of exports that newer ones have replaced, and does so before it starts a new run. A command with `--day` or `--now` never asks for one.
+- Before each site build it refreshes the two outside comparisons (`impact_bench` and `track_market`, see the [site guide](site.md#against-the-betting-market-895)). They contact `hoopimpactbench.org` and GitHub. A failure is only noted in `live.log`.
 - On a day without games nothing new is published, and the site keeps the last edition.
 - **`<output>/live.log` tells the story in plain lines**, in New York time: starts, waits, finishes, signatures, site rebuilds and alerts.
 - After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`, and one that repeats adds no more; `health.json` holds the current list.

@@ -421,8 +421,27 @@ def site_due(root: Path, export_folder: Path) -> bool:
         return True
 
 
+#: outside yardsticks of the site; each writes a file that the site build reads
+YARDSTICKS = ("bil.site.impact_bench", "bil.evaluation.track_market")
+
+
+def yardsticks(root: Path) -> None:
+    """Refresh them. The site can do without: a failure is noted, and the page shows older ones."""
+    for name in YARDSTICKS:
+        try:
+            done = subprocess.run(
+                [sys.executable, "-m", name, "--live", str(root)],
+                capture_output=True, text=True, timeout=SITE_LIMIT, check=False,
+            )  # fmt: skip
+            said = done.stdout.strip() if not done.returncode else done.stderr.strip()[-300:]
+        except (OSError, subprocess.SubprocessError) as error:
+            said = str(error)
+        note(root, f"{name}: {said or 'no answer'}")
+
+
 def build_site(root: Path) -> None:
     """In a process of its own. The site's library of past seasons must be there."""
+    yardsticks(root)
     done = subprocess.run(
         [sys.executable, "-m", "bil.site.build", "--live", str(root)],
         capture_output=True, text=True, timeout=SITE_LIMIT, check=False,
