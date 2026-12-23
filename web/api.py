@@ -122,7 +122,7 @@ def _draws(game: str, edition: str | None, players: list[int]) -> props.Draws:
 
 
 LEG = re.compile(
-    rf"(?:(\d{{1,10}}):({'|'.join(props.ASKED)})|total):(over|under):(\d{{1,3}}(?:\.\d)?)"
+    rf"(?:(\d{{1,10}}):({'|'.join(props.ASKED)})|total):(over|under):(\d{{1,3}}(?:\.\d{{1,2}})?)"
 )
 
 

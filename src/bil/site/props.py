@@ -94,7 +94,7 @@ def _at_least(values: Sequence[int], k: float) -> int:
 
 
 def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The chance of each leg and of all legs.
+    """The chance of each leg and of all legs, if every named player appears.
 
     A leg has ``stat``, ``at`` and ``over`` (at least ``at``, or fewer) and a ``player``. The stat
     ``total`` is both teams' points and has no player. Given the total, players are unrelated.
@@ -130,12 +130,15 @@ def together(d: Draws, legs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             )
         each.append(chance)
     given = next((hit for who, hit in hits if who is None), everyone)
-    every = _share(given, everyone)
+    every = scored = _share(given, everyone)
     for who, seen in there.items():
-        mine = seen & given
+        mine = given
         for other, hit in hits:
             mine &= hit if other == who else everyone
-        every *= mine.bit_count() / max((seen & given).bit_count(), 1)
+        every *= (
+            _share(mine, seen) / scored
+        )  # with one player, simply the share of that player's games
+    every = min(every, *each)
     apart = 1.0
     for chance in each:
         apart *= chance
@@ -162,14 +165,16 @@ def _levels(ordered: Sequence[float]) -> dict[str, float]:
 
 
 def _sums(d: Draws, players: Sequence[int]) -> list[float]:
-    """The players' fantasy points added up, in order, each from nights of his own.
+    """The players' fantasy points added up, in order, each from separate nights.
 
     Moving one player's nights against another's breaks the link between them.
     """
     if not 2 <= len(set(players)) == len(players) <= 3:
         raise Unanswerable("choose two or three different players")
     nights = []
-    for who in sorted(players):  # so the order of the question changes nothing
+    for who in sorted(
+        players, key=d.people.__getitem__
+    ):  # so the order of the question changes nothing
         seen = d._stat(who, 0).translate(_table(lambda v: v != OUT))
         _enough(sum(seen), d)
         nights.append(list(compress(d.values(who, FANTASY), seen)))

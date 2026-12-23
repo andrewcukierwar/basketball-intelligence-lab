@@ -240,6 +240,10 @@ def score(rows: NDArray[np.float64], seasons: Mapping[int, int]) -> dict[str, An
             c = card(r[:, 2], r[:, 4] > 0)
             alone = card(r[:, 3], r[:, 4] > 0)["log_loss"] if kind in LINKED else None  # noqa: E501
             found[period] = c | {"unrelated_log_loss": alone, "passes": inside(c, alone)}
+            if kind in props.ASKED:  # not a gate: errors that cancel between the two directions
+                up = r[:, 5] > 0
+                reach = card(np.where(up, r[:, 2], 1 - r[:, 2]), (r[:, 4] > 0) == up)
+                found[period]["at_least"] = {k: reach[k] for k in ("largest_bin_gap", "bins")}
         out[kind] = found
     return out
 

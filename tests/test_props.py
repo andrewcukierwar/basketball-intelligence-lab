@@ -56,11 +56,11 @@ def test_chances_are_shares_of_draws(draws: SimpleNamespace, held: props.Draws) 
     assert made["all"] == pytest.approx((a & b)[there].mean())
     assert made["unrelated"] == pytest.approx(np.prod(made["each"]))
     one = props.together(held, [mine, total])["all"]
-    assert one == pytest.approx(t.mean() * (a & there)[t].sum() / (there & t).sum())
+    assert one == pytest.approx((a & t)[there].mean())
     two = props.together(held, [mine, also, his])["all"]
     assert two == pytest.approx((a & b)[there].mean() * c[other].mean())
     all_ = props.together(held, [mine, his, total])["all"]
-    assert all_ == pytest.approx(one * (c & other)[t].sum() / (other & t).sum())
+    assert all_ == pytest.approx(one * (c & t)[other].mean() / t.mean())
 
 
 def test_fantasy_points_match_the_tested_ones(draws: SimpleNamespace, held: props.Draws) -> None:
