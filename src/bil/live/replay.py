@@ -63,6 +63,12 @@ def events(capture: Path) -> dict[str, list[tuple[inplay.Event, int | None]]]:
     return dict(out)
 
 
+def _chance(r: Mapping[str, Any]) -> float:
+    """Never a flat 0 or 1 before the end."""
+    win = float(r["win"])
+    return round(win if r["over"] else min(max(win, 1e-4), 1 - 1e-4), 4)
+
+
 def points(rows: Iterable[Mapping[str, Any]]) -> list[list[float]]:
     """A game's chart: seconds played, both scores, win chance, final margin and total.
 
@@ -71,7 +77,7 @@ def points(rows: Iterable[Mapping[str, Any]]) -> list[list[float]]:
     out: list[list[float]] = []
     held: tuple[list[float], bool] | None = None
     for r in rows:
-        row = [r["played"], r["home"], r["away"], round(r["win"], 4), round(r["margin"], 1), round(r["total"], 1)]  # noqa: E501  # fmt: skip
+        row = [r["played"], r["home"], r["away"], _chance(r), round(r["margin"], 1), round(r["total"], 1)]  # noqa: E501  # fmt: skip
         if held and held[0][0] != row[0] and (not out or held[1] or held[0][0] - out[-1][0] >= STEP):  # noqa: E501  # fmt: skip
             out.append(held[0])
         held = row, r["close"]
@@ -127,7 +133,10 @@ def build(
         if rows[-1]["home"] == rows[-1]["away"] or rows[-1]["period"] < 4:
             skipped.append(game)  # the events stop before the end
             continue
-        rows[-1] |= inplay.forecast(rows[-1]["state"], margin, total, fit, over=True)
+        rows[-1] |= {
+            "over": True,
+            **inplay.forecast(rows[-1]["state"], margin, total, fit, over=True),
+        }
         chart = points(rows)
         won = chart[-1][1] > chart[-1][2]
         # Once a minute, so a busy minute does not count more. Overtime by every moment.

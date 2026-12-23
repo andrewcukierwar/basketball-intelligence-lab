@@ -474,6 +474,9 @@ button {
 .more {
   margin: 12px 0;
 }
+td .more {
+  margin: 0;
+}
 tbody tr:has(button) {
   cursor: pointer;
 }

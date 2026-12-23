@@ -1844,3 +1844,11 @@ V2 remains the event source of record.
 - **Decision.** Add #793's yearly changes to JALEN's ratings; they beat carrying ratings forward at one to five years. Multiply what a trade moves by 0.66, the slope found in 2,037 mid-season moves, and add its error to the range. Ship no salaries: readers type them or name a file in `BILL_CONTRACTS`. Plan rest by win chance only.
 - **Consequences.** In the last three seasons the worth of a move could not be told from zero, and the page says that the evidence is weak. Salary files from public repositories need their own source decision. A few cap rules are checked; exceptions, salary matching and the health benefit of rest are not.
 - **Links:** [guide](site.md), [results](research/m13-values.md), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)
+
+## ADR-0110 — Forecast games in progress from saved play-by-play files, and connect no feed (#803)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
+- **Context.** #796 chose an in-game model on a table of possessions. #803 needs it on a feed, with delays measured and lagging feeds handled. Agents may not collect from NBA hosts (ADR-0051).
+- **Decision.** One plain-Python file reads events and forecasts, for replays, the live watcher and the web server alike. The watcher reads files in the league's format from a folder and never contacts a site. Each file is read from the start, so corrections need no special case. A forecast that is older than a minute, or whose feed contradicts itself, is labelled so and never shown as live. #796's line-up arm stays out, since #796 did not select it.
+- **Consequences.** The nightly run gains a `replays` step, and the page works without a feed. Connecting one is the maintainer's decision. Live delays and calibration on forecasts saved during games are still unmeasured, and come before any public release.
+- **Links:** [guide](site.md), [results](research/m13-inplay.md), [#803](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/803)

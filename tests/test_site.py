@@ -193,6 +193,10 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
         "day": "2026-10-24", "spare": -1.5, "move": 0.66, "move_sd": 0.22, "win_per_point": 0.03,
         "picks": {}, "games": [], "players": [{"id": 7, "team": 1, **flat}, {"id": 999, "team": 0, **flat}],
     }))  # fmt: skip
+    ends = [[0.0, 0, 0, 0.6, 3.0, 220.0], [2880.0, 105, 100, 1.0, 5.0, 205.0]]
+    (run / "inplay.json").write_text(json.dumps({
+        "games": {"0022600000": {"points": ends, "low": 0.6, "swings": 0.4}}, "check": {}, "skipped": [],
+    }))  # fmt: skip
     (run / "props.pkl").write_bytes(
         pickle.dumps(
             {"0022600003": {"players": [7], "draws": 1000, "data": bytes(2000) + bytes([3]) * 8000}}
@@ -212,7 +216,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     for step, *listed in (("prepare", "ratings.parquet", "parts.parquet", "debuts.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
                        ("attribution", "attribution.parquet"), ("whatif", "whatif.json"),
                        ("outlook", "outlook.json"), ("downstream", "usage.json"),
-                       ("props", "props.pkl"), ("playout", "playout.json", "roster.json")):  # fmt: skip
+                       ("props", "props.pkl"), ("replays", "inplay.json"), ("playout", "playout.json", "roster.json")):  # fmt: skip
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
         )
@@ -342,6 +346,10 @@ def test_build(tmp_path: Path) -> None:
     game = d["happened"]["credit"]["log"][0]
     assert (game["where"], game["opponent"], game["margin"]) == ("home", "T2", 5)
     assert _page(made, "games")["games"][0]["made"] == "before"
+    live = _page(made, "inplay")
+    assert [r["id"] for r in live["replays"]] == ["0022600000"] and live["played"] == 4
+    assert live["games"][0]["id"] == "0022600003"
+    assert _page(made, "replays/0022600000")["points"][-1][1:3] == [105, 100]
     today = _page(made, "games/0022600003")
     assert (today["players"][0]["team"], today["reports"][0]["team"]) == ("home", "away")
     assert today["players"][0]["combined"]["pra"] == {"mean": 30.0, "p50": 29.0}

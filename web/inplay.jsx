@@ -20,6 +20,7 @@ const period = (n) => (n <= 4 ? `Q${n}` : n === 5 ? "OT" : `${n - 4}OT`);
 function moment(played) {
   if (played < 2880) {
     const n = Math.floor(played / 720);
+    if (n > 0 && played === n * 720) return `End of ${period(n)}`;
     return `${period(n + 1)} ${clock(720 - (played - n * 720))}`;
   }
   const extra = played - 2880;
@@ -31,9 +32,9 @@ function moment(played) {
 }
 
 /** The home team's win chance through a game. */
-function Chance({ points, home, away }) {
+function Chance({ points, home, away, over, small }) {
   const [at, setAt] = useState(null);
-  const narrow = window.innerWidth < 700;
+  const narrow = small || window.innerWidth < 700;
   const width = narrow ? 380 : 900,
     height = 260,
     left = 44,
@@ -47,6 +48,7 @@ function Chance({ points, home, away }) {
   // Quarters, then overtimes
   const breaks = [0, 720, 1440, 2160];
   for (let t = 2880; t < end; t += 300) breaks.push(t);
+  const done = over && (at ?? last) === last;
   const [played, us, them, win, margin, total] = points[at ?? last];
   return (
     <figure>
@@ -101,16 +103,21 @@ function Chance({ points, home, away }) {
         )}
       </svg>
       <figcaption>
-        <b>{moment(played)}</b>
+        <b>{done ? "Final" : moment(played)}</b>
         <span>
           {home} <b>{us}</b>, {away} <b>{them}</b>
         </span>
-        <span className="main">
-          {home} to win <b>{odds(win)}</b>
-        </span>
-        <span>
-          Expected final: {home} by {signed(margin)}, {Math.round(total)} points
-        </span>
+        {!done && (
+          <>
+            <span className="main">
+              {home} to win <b>{odds(win)}</b>
+            </span>
+            <span>
+              Expected at the end: {home} {signed(margin)}, {Math.round(total)}{" "}
+              points in all
+            </span>
+          </>
+        )}
       </figcaption>
     </figure>
   );
@@ -145,19 +152,20 @@ function Now({ g }) {
       current = false;
     };
   }, [id, g.id, n.number]);
-  const fresh = n.status === "live";
+  const trusted = ["live", "final"].includes(n.status);
+  const free = ["home", "away"].filter((s) => n.bonus[s]).map((s) => g[s]);
   return (
     <article>
       <h3>
         {g.away} at {g.home}
       </h3>
-      <p className={fresh ? "" : "warn"} role="status">
+      <p className={trusted ? "" : "warn"} role="status">
         {STATUS[n.status](n)}
         {n.checking && " · a new score is being checked"}
       </p>
       <p className="score">
         {g.away} {n.away}, {g.home} {n.home}
-        {!n.over && ` · ${period(n.period)} ${clock(n.left)}`}
+        {!n.over && ` · ${moment(n.played)}`}
       </p>
       {!n.over && (
         <>
@@ -170,15 +178,24 @@ function Now({ g }) {
             {Math.round(n.total)} ({Math.round(n.total_low)} to{" "}
             {Math.round(n.total_high)}).
           </p>
-          <p className="note">
-            {n.ball ? `${g[n.ball]} ball. ` : ""}
-            {["home", "away"]
-              .filter((s) => n.bonus[s])
-              .map((s) => `${g[s]} shoots free throws on the next foul. `)}
-          </p>
+          {n.left > 0 && (
+            <p className="note">
+              {n.ball && `${g[n.ball]} ball. `}
+              {free.length > 0 &&
+                `On the next foul, ${free.join(" and ")} would shoot free throws.`}
+            </p>
+          )}
         </>
       )}
-      {points && <Chance points={points} home={g.home} away={g.away} />}
+      {points && (
+        <Chance
+          points={points}
+          home={g.home}
+          away={g.away}
+          over={n.over}
+          small
+        />
+      )}
     </article>
   );
 }
@@ -229,6 +246,18 @@ function Before({ games }) {
         },
         ...part("first_quarter", "1st quarter"),
         ...part("first_half", "1st half"),
+        {
+          key: "clutch",
+          title: "Close finish",
+          help: "At most 5 points apart at some time in the last five minutes or in overtime",
+          show: (g) => percent(g.clutch.chance),
+        },
+        {
+          key: "winner",
+          title: "Home wins it",
+          help: "The home team’s chance to win if the finish is close",
+          show: (g) => percent(g.clutch.win),
+        },
       ]}
       rows={games}
     />
@@ -254,9 +283,9 @@ function Replays({ data }) {
   const teams = [...new Set(data.replays.flatMap((r) => [r.home, r.away]))];
   return (
     <>
-      <div className="controls">
+      <div className="bar controls">
         <label>
-          Show first
+          Show first{" "}
           <select value={order} onChange={(e) => setOrder(e.target.value)}>
             {Object.entries(ORDERS).map(([k, [name]]) => (
               <option key={k} value={k}>
@@ -266,7 +295,7 @@ function Replays({ data }) {
           </select>
         </label>
         <label>
-          Team
+          Team{" "}
           <select value={team} onChange={(e) => setTeam(e.target.value)}>
             <option value="">All</option>
             {teams.sort().map((t) => (
@@ -281,7 +310,7 @@ function Replays({ data }) {
       </h3>
       <Load key={shown.id} url={"/api/inplay/" + shown.id}>
         {(d) => (
-          <Chance points={d.points} home={shown.home} away={shown.away} />
+          <Chance points={d.points} home={shown.home} away={shown.away} over />
         )}
       </Load>
       <Table
@@ -388,7 +417,9 @@ export function InPlay() {
       <Before games={data.games} />
       <p className="note">
         Margins are for the home team. The ranges held about 80% of real results
-        in past seasons and this one.{" "}
+        in past seasons and this one. A finish is close if the teams are within
+        5 points in the last five minutes. That chance hardly differs between
+        games, and this season one number for all games would have done as well.{" "}
         {!now.length &&
           "No live feed is connected, so nothing here moves during a game."}
       </p>

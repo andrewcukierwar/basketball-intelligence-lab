@@ -147,7 +147,7 @@ def bonus(s: Mapping[str, float]) -> tuple[bool, bool]:
     """Whether the home and the away team shoot free throws at the other's next foul."""
     limit = BONUS if s["period"] <= 4 else BONUS_OVERTIME
     home, away = (
-        s[f"{other}_fouls"] >= limit or s[f"{other}_late_fouls"] >= BONUS_LATE
+        bool(s[f"{other}_fouls"] >= limit or s[f"{other}_late_fouls"] >= BONUS_LATE)
         for other in ("away", "home")
     )
     return home, away
