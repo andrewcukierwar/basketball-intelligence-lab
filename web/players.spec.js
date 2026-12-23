@@ -53,6 +53,13 @@ for (const width of [390, 1280])
       "What actually happened",
     ])
       await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+    const [offense, defense] = ["offense", "defense"].map((side) =>
+      page.getByLabel(`Parts of the ${side} rating`),
+    );
+    await expect(offense).toContainText("Three-point shooting");
+    await expect(offense).not.toContainText("Role and playing time");
+    await expect(defense).toContainText("Role and playing time");
+    await expect(defense).not.toContainText("Three-point shooting");
     await expect(page.locator(".hindsight")).toContainText("not a forecast");
     await page.getByText("Game by game").click();
     await expect(page.locator("details tbody tr").first()).toContainText(

@@ -48,6 +48,29 @@ def test_elo_treats_a_day_as_one_moment() -> None:
     assert made["1"][0] == pytest.approx(100 / 28)
 
 
+def test_defense_joins_role_parts_and_its_bars_add_up() -> None:
+    star = {"minutes": 1.23, "scoring": -1.31, "threes": -0.22, "playmaking": 0.15,
+            "rebounding": -0.16, "on_court": 0.09}  # fmt: skip
+    made = profiles.defense_parts(star, -0.22)
+    assert set(made) == {"role", "rebounding", "on_court"}
+    assert made["role"] == pytest.approx(-0.15, abs=0.1)
+    rng = np.random.default_rng(888)
+    for _ in range(500):
+        names = (*profiles.ROLE, "rebounding", "defensive_plays", "other", "on_court")
+        raw = dict(zip(names, rng.normal(0, 1.5, len(names)).tolist(), strict=True))
+        shown = round(sum(raw.values()), 2)
+        made = profiles.defense_parts(raw, shown)
+        assert round(10 * sum(made.values())) == profiles.tenth(shown)
+        assert all(abs(made[k] - raw[k]) < 0.1 for k in made if k != "role")
+        assert abs(made["role"] - sum(raw[k] for k in profiles.ROLE)) < 0.1
+    # As the browser's toFixed(1) shows them: exact halves go up, away from zero
+    for shown, tenths in ((0.25, 3), (-0.25, -3), (0.15, 1), (-0.04, 0), (5.18, 52)):
+        made = profiles.defense_parts({"other": shown / 2, "on_court": shown / 2}, shown)
+        assert round(10 * sum(made.values())) == profiles.tenth(shown) == tenths
+    with pytest.raises(source.SourceError):
+        profiles.defense_parts(star, 0.5)
+
+
 def test_record_prefers_sealed_forecasts_and_counts_them() -> None:
     games = [*PAST, final(1, OPENING, 6.0), final(2, TODAY, -4.0)]
     made = record.track_record(games, 2026, {"1": (6.0, 0.7), "2": (0.0, 0.5)}, {"2": (-4.0, 0.3)}, 3)  # fmt: skip  # noqa: E501

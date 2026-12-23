@@ -173,7 +173,7 @@ def explain_players(
     parts: dict[int, dict[str, dict[str, float]]] = {}
     for r in rows("SELECT * FROM read_parquet(?)", e.file("prepare", "parts.parquet")):
         side = parts.setdefault(int(r["player_id"]), {}).setdefault(r["side"], {})
-        side[r["part"]] = round(r["points"], 2)
+        side[r["part"]] = r["points"]
     rates = profiles.skills(logs, today, regular)
     tall = {i: lib.inches(p["height"]) for i, p in people.items()}
     at, z = profiles.current_style(logs, today, s.start, library, tall)
@@ -197,7 +197,11 @@ def explain_players(
         spot = at.get(p["id"])
         p["type"] = kinds[spot][0]["name"] if spot is not None else None
         mine |= {
-            "parts": parts[p["id"]], "skills": rates.get(p["id"], []), "regular_minutes": regular,
+            "parts": {
+                "offense": {k: round(v, 2) for k, v in parts[p["id"]]["offense"].items()},
+                "defense": profiles.defense_parts(parts[p["id"]]["defense"], p["defense"]),
+            },
+            "skills": rates.get(p["id"], []), "regular_minutes": regular,
             "types": kinds[spot] if spot is not None else [],
             "similar": [] if spot is None else
             profiles.comparisons(p["id"], z[spot], mine["age"], library),

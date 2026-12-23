@@ -2,6 +2,7 @@ import React from "react";
 import { shortDay, signed, percent, Table } from "./lib.jsx";
 
 const PARTS = {
+  role: "Role and playing time",
   scoring: "Scoring",
   threes: "Three-point shooting",
   playmaking: "Passing and turnovers",
@@ -56,12 +57,14 @@ function Parts({ parts, p }) {
         ))}
       </div>
       <p className="note">
-        The parts add up to the rating. All but the last come from the box
-        score, and the split into skills is approximate: “Not split by skill” is
-        what it misses. The last is what the box score does not explain: how the
-        team does with this player on court, after counting the other nine. Box
-        score numbers move together, so read each part as a share of the
-        estimate and not as proof of what one skill is worth.
+        The parts add up to the rating, give or take rounding. All but the last
+        come from the box score, and the split into skills is approximate: “Not
+        split by skill” is what it misses. The last is what the box score does
+        not explain: how the team does with this player on court, after counting
+        the other nine. Box score numbers move together, so read each part as a
+        share of the estimate and not as proof of what one skill is worth. On
+        defense, minutes and offensive stats often cancel out, so they are shown
+        together as “Role and playing time”.
       </p>
     </section>
   );
