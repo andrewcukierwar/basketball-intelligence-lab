@@ -271,9 +271,11 @@ export function Players({ data }) {
           <p className="note">
             <b>Impact is a rate and WAR is a count.</b> WAR turns the rating,
             the expected minutes and the expected share of games into wins above
-            a replacement player over a full 82 games. It is a forecast and not
-            what a player has won so far; that is on the profile. A dash means
-            that no playing time is expected.
+            a replacement player over a full 82 games. That is a player rated
+            −1.5, about what a team finds for minutes that nobody on its roster
+            fills, and a point a game is worth about 2.5 wins. WAR is a forecast
+            and not what a player has won so far; that is on the profile. A dash
+            means that no playing time is expected.
           </p>
         </>
       )}
