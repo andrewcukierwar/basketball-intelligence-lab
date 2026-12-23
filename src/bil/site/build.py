@@ -26,7 +26,7 @@ from bil.site import library as lib
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.1"
+SCHEMA = "1.2"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -95,6 +95,13 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
         "defense, offense + defense AS net FROM read_parquet(?)",
         e.file("prepare", "debuts.parquet"),
     )}  # fmt: skip
+    # The model can miss a player's first games when their play-by-play is missing. The rating from
+    # before the first game it did see already knows about those, so it is no projection.
+    started = {int(r["player_id"]): r["day"] for r in rows(
+        "SELECT player_id, min(CAST(game_date AS DATE)) AS day FROM read_parquet(?) "
+        "WHERE game_id NOT LIKE '001%' AND min > 0 GROUP BY 1", capture / "player_logs.parquet",
+    )}  # fmt: skip
+    debuts = {i: r for i, r in debuts.items() if started.get(i, r["day"]) >= r["day"]}
     recent = [d for d in days if d > e.day - timedelta(days=SPARK_DAYS)]
     listed, people = [], {}
     for r in e.table("ratings"):
@@ -205,6 +212,10 @@ def team_pages(
     before = {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
         "SELECT player_id, before_games_on AS day, net FROM read_parquet(?) "
         "WHERE before_games_on >= ?", e.file("prepare", "ratings.parquet"), s.opening,
+    )}  # fmt: skip
+    before |= {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
+        "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, "
+        "offense + defense AS net FROM read_parquet(?)", e.file("prepare", "debuts.parquet"),
     )}  # fmt: skip
     now = {p["id"]: p["net"] for p in listed}
     used, average = teams.rotations(logs, before, now)

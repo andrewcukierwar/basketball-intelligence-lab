@@ -42,7 +42,8 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 - **Season impact** is JALEN's rating before the day's games, from the export's `ratings`. It combines this season with earlier ones.
   It is not #794's hindsight value of what happened.
 - **Preseason projection** is the same rating before opening night. A player whom the model did not follow
-  then, such as a rookie, has the rating from before the first game instead, and the page gives that date.
+  then, such as a rookie, has the rating from before the first game instead, and the page gives that date. If the play-by-play of
+  the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
 - **Minutes** and games count the regular season up to the day before.
 
 ## Player profiles (#797)
@@ -52,7 +53,7 @@ The profile has two kinds of numbers and keeps them apart. The rating and its pa
 
 - **Parts of the rating** (Original). JALEN's box-score prior comes from trees, which have no exact split into skills. `bil.live.explain`
   therefore fits a ridge regression of each day's prior on its box-score inputs, grouped into skills. What the regression misses is the
-  line "Everything else in the box score". It explained 97% of the variance of the offense prior and 94% of the defense prior on
+  line "Not split by skill". It explained 97% of the variance of the offense prior and 94% of the defense prior on
   December 22. **Results with this player on court** is exact: the rating minus the prior. All parts add up to the rating.
 - **Skills** are this season's raw rates with a percentile among regular players.
 - **Type and similar seasons** (Original). Ten types come from k-means on eleven style numbers of player-seasons since 2015-16. Similar
@@ -65,8 +66,9 @@ The profile has two kinds of numbers and keeps them apart. The rating and its pa
 ## Teams (#797)
 
 - **Strength** adds up current ratings by minutes in the last 10 games, compared with the average team.
-- **Order cost** is how many points per 100 possessions a team gave up by not giving its longest shifts to its highest-rated players. It uses
-  the ratings from before each game. Fouls, rest and matchups are ignored, so zero is a bound and not a goal.
+- **Order cost** is how much higher a team's ratings, by minutes, would add up if the same minutes went to its players in order of
+  rating, in points per 100 possessions. It uses the ratings from before each game. It is arithmetic on ratings, not points lost: fouls, rest
+  and matchups are ignored.
 - **Lineups** compare results with the sum of the five ratings. They need 60 possessions on each side.
 
 ## Forecasts and the what-if tool (#798)

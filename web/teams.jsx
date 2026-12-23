@@ -54,11 +54,11 @@ export function Teams({ data }) {
       />
       <p className="note">
         Strength and order cost are points per 100 possessions. Rotation is how
-        many players got 10+ minutes per game. Order cost is what the team gave
-        up by not giving its longest shifts to its highest-rated players, using
-        ratings from before each game. Fouls, rest, injuries and matchups are
-        good reasons to give some up, so 0 is not the goal. Both cover the last
-        10 games.
+        many players got 10+ minutes per game. Order cost compares the minutes a
+        team gave with the same minutes handed out in order of rating (from
+        before each game): how much higher the ratings on court would add up. It
+        is not points a team lost, and fouls, rest and matchups are good reasons
+        for some of it, so 0 is not the goal. Both cover the last 10 games.
       </p>
     </>
   );

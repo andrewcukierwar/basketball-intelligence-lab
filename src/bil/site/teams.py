@@ -56,14 +56,15 @@ def lineup_rows(
     return sorted(out, key=lambda r: -r["possessions"])[:8]
 
 
-def order_cost(minutes: Sequence[float], ratings: Sequence[float]) -> float:
-    """Points per 100 a team gave up by not giving its longest shifts to its best players.
+def order_cost(minutes: Sequence[float], ratings: Sequence[float], length: float) -> float:
+    """How much higher a team's ratings, by minutes, would add up with its minutes re-dealt.
 
-    It hands out the same minutes in order of rating. Matchups, fouls and rest are ignored, so
-    zero is a bound and not a target.
+    It gives the same minutes to the same players in order of rating, in points per 100 over a
+    game of ``length`` minutes. It is arithmetic on ratings, not points a team lost: matchups,
+    fouls and rest are ignored.
     """
     m, r = np.asarray(minutes, dtype=float), np.asarray(ratings, dtype=float)
-    return float((np.sort(m) @ np.sort(r) - m @ r) / 48)
+    return float((np.sort(m) @ np.sort(r) - m @ r) / length)
 
 
 def rotations(
@@ -87,7 +88,8 @@ def rotations(
                 if (k := (int(r["player_id"]), str(r["day"]))) in before
             ]  # fmt: skip
             sizes.append(sum(r["minutes"] >= REGULAR for r in played[g]))
-            costs.append(order_cost([m for m, _ in seen], [v for _, v in seen]) if seen else 0.0)
+            length = sum(r["minutes"] for r in played[g]) / 5  # longer than 48 with overtime
+            costs.append(order_cost([m for m, _ in seen], [v for _, v in seen], length))
         last = order[-RECENT:]
         people: dict[int, dict[str, Any]] = {}
         for g in order:

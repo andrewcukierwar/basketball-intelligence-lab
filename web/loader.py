@@ -12,7 +12,7 @@ from pathlib import Path
 
 from invented import synthetic
 
-SCHEMA = "1"
+SCHEMA = "1.2"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
@@ -39,7 +39,7 @@ def page(name: str, edition: str | None = None) -> object:
         schema = json.loads((folder / "edition.json").read_text())["schema"]
     except (OSError, ValueError, KeyError) as error:
         raise NoData("No site data yet: run python -m bil.site.build") from error
-    if schema.split(".")[0] != SCHEMA:
+    if schema != SCHEMA:
         raise NoData(f"Site data has schema {schema}: rebuild it")
     path = folder / f"{name}.json"
     if not path.is_file():

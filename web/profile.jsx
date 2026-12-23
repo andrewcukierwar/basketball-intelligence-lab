@@ -10,7 +10,7 @@ const PARTS = {
   team_results: "Box plus-minus and team results",
   minutes: "Minutes played",
   experience: "Age and experience",
-  other: "Everything else in the box score",
+  other: "Not split by skill",
   on_court: "Results with this player on court",
 };
 const season = (s) => `${s}–${String((s + 1) % 100).padStart(2, "0")}`;
@@ -57,10 +57,11 @@ function Parts({ parts, p }) {
       </div>
       <p className="note">
         The parts add up to the rating. All but the last come from the box
-        score. The last is what the box score does not explain: how the team
-        does with this player on court, after counting the other nine. Box score
-        numbers move together, so read each part as a share of the estimate and
-        not as proof of what one skill is worth.
+        score, and the split into skills is approximate: “Not split by skill” is
+        what it misses. The last is what the box score does not explain: how the
+        team does with this player on court, after counting the other nine. Box
+        score numbers move together, so read each part as a share of the
+        estimate and not as proof of what one skill is worth.
       </p>
     </section>
   );
@@ -121,7 +122,8 @@ function Type({ d }) {
       <p className="note">
         Compared by style (what a player does and how often), height and age,
         not by how good the player is. 100 would be identical. Types and their
-        names are ours, from every season since 2015–16.
+        names are ours, from every season since 2015–16. Early in a season this
+        player’s style also counts half of last season.
       </p>
     </section>
   );
@@ -248,10 +250,13 @@ function Happened({ h }) {
             rows={credit.parts.map((r) => ({ name: r.name, value: r.points }))}
           />
           <p className="note">
-            Every point is shared out among the players on the court. Shot
-            quality is the look; shot making is hitting more or fewer than an
-            average player would from there. Wins add up how much each play
-            moved the chance to win.
+            Each game’s margin is shared out over its plays. About a point a
+            game goes to no one, such as team rebounds, and games without
+            complete play-by-play are left out. Defenders share the credit for a
+            stop, and a passer shares an assisted shot. Shot quality is the
+            look; shot making is hitting more or fewer than an average player
+            would from there. Wins add up how much each play moved the chance to
+            win.
           </p>
           <details>
             <summary>Game by game</summary>
