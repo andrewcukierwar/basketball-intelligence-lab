@@ -166,11 +166,11 @@ def test_the_days_own_box_scores_do_not_matter(tmp_path: Path, now: dict[str, Wo
 
 def test_a_rating_that_saw_its_own_day_is_refused(tmp_path: Path, now: dict[str, World], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
     now["world"] = World(2)
-    snapshots, kept, _ = joint.rate(
+    snapshots, kept, *_ = joint.rate(
         now["world"].inputs(now["world"].shared(20.0)), {}, PATHS[0], PATHS[2], None
     )
     day = max(snapshots)
     vars(snapshots[day])["evidence_day"] = day
-    monkeypatch.setattr(joint, "rate", lambda *_: (snapshots, kept, None))
+    monkeypatch.setattr(joint, "rate", lambda *_: (snapshots, kept, None, None))
     with pytest.raises(ValueError, match="its own day"):
         joint.prepare(now["world"].shared(20.0), *PATHS, tmp_path / "r.parquet")

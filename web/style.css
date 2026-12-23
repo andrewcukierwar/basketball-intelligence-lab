@@ -180,6 +180,84 @@ figcaption span {
   border-left: 4px solid var(--series);
   padding-left: 6px;
 }
+.halves {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 40px;
+}
+.halves > div {
+  min-width: 0;
+}
+h3 {
+  margin: 14px 0 6px;
+}
+.bars {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-width: 640px;
+  font-size: 0.9rem;
+}
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 3.2em;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.bars strong,
+.bars em {
+  text-align: right;
+}
+.bars i {
+  position: relative;
+  height: 12px;
+  border-left: 1px solid transparent;
+}
+.bars:not(.ranks) i {
+  background: linear-gradient(currentColor, currentColor) center / 1px 100%
+    no-repeat;
+}
+.bars i b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--blue);
+}
+.bars .plus {
+  left: 50%;
+}
+.bars .minus {
+  left: auto;
+  right: 50%;
+  background: #8a7f69;
+}
+.ranks li {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 3.2em 2.2em;
+}
+.ranks i {
+  background: var(--stone);
+}
+.ranks em {
+  font-style: normal;
+  color: #46566b;
+}
+section + section {
+  margin-top: 28px;
+}
+.hindsight {
+  background: var(--stone);
+  border-top: 5px solid var(--ink);
+  padding: 8px 24px 24px;
+}
+.hindsight th,
+.hindsight td {
+  border-color: #cfc9ba;
+}
+summary {
+  cursor: pointer;
+  font-weight: bold;
+  color: var(--blue);
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
@@ -319,6 +397,9 @@ footer {
   }
   aside {
     padding: 16px;
+  }
+  .hindsight {
+    padding: 4px 14px 16px;
   }
   .logo {
     font-size: 4rem;

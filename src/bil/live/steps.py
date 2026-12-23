@@ -406,7 +406,10 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "v10": (stage("v10"), live.WRITES["v10"]),
     "minutes": (stage("minutes"), live.WRITES["minutes"]),
     "totals": (stage("totals"), live.WRITES["totals"]),
-    "prepare": (prepare, ("prepared.pkl", "ratings.parquet", "filter.pkl")),
+    "prepare": (
+        prepare,
+        ("prepared.pkl", "ratings.parquet", "parts.parquet", "debuts.parquet", "filter.pkl"),
+    ),
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl",)),

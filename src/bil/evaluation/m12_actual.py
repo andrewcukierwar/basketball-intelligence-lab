@@ -90,6 +90,8 @@ TECHNICAL_WORDS = {"Technical", "Defense 3 Second", "Delay Technical", "Flopping
 def throw_words(text: str) -> Throw:
     """Such as "Free Throw Flagrant 1 of 2"."""
     words = text.removeprefix("Free Throw").split()
+    if not words:  # 12 throws of 2026-27 have no words; as a lone one it earns what it scored
+        return 1, 1, NORMAL
     sort = TECHNICAL if "Technical" in words else KEPT if words[0] in ("Flagrant", "Clear") else NORMAL  # noqa: E501  # fmt: skip
     return (int(words[-3]), int(words[-1]), sort) if "of" in words else (1, 1, sort)
 

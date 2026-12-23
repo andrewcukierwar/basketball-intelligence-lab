@@ -4,6 +4,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Players, Profile } from "./players.jsx";
+import { Team, Teams } from "./teams.jsx";
 import { Record } from "./record.jsx";
 import "./style.css";
 
@@ -15,7 +16,11 @@ const routes = {
   "/research": "Research",
 };
 const path = location.pathname;
-const section = path.startsWith("/players/") ? "/" : path;
+const section = path.startsWith("/players/")
+  ? "/"
+  : path.startsWith("/teams/")
+    ? "/teams"
+    : path;
 
 function Page() {
   const profile = path.match(/^\/players\/(\d+)$/);
@@ -28,6 +33,15 @@ function Page() {
           ) : (
             <Players data={data} />
           )
+        }
+      </Load>
+    );
+  const team = path.match(/^\/teams\/([A-Z0-9]+)$/);
+  if (path === "/teams" || team)
+    return (
+      <Load url="/api/teams">
+        {(data) =>
+          team ? <Team data={data} id={team[1]} /> : <Teams data={data} />
         }
       </Load>
     );

@@ -30,6 +30,11 @@ def player(player_id: int, edition: str | None = None) -> object:
         raise HTTPException(404, "No rating for this player") from error
 
 
+@app.get("/api/teams")
+def teams(edition: str | None = None) -> object:
+    return page("teams", edition)
+
+
 @app.get("/api/record")
 def record(edition: str | None = None) -> object:
     return page("record", edition)
