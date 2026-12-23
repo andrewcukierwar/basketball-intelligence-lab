@@ -28,9 +28,11 @@ for (const width of [390, 1280])
       expect(box.width).toBeGreaterThan(280);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
+    await page.getByRole("searchbox").fill("Ellis Cole");
     const labels = await page
-      .locator(".plot text[text-anchor=end]")
+      .locator(".plot text[text-anchor=end]:not(.zone)")
       .allTextContents();
+    expect(labels.length).toBeGreaterThan(4);
     expect(new Set(labels).size).toBe(labels.length);
     await noOverflow(page, width);
     await page.getByRole("searchbox").fill("nobody");
