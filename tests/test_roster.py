@@ -47,9 +47,14 @@ def test_a_trade_moves_value_between_teams(held: dict[str, Any]) -> None:
     lost = sum(chance(e) - chance(e - d) for e, d in left)
     assert one["now"]["wins"] == pytest.approx(-lost, abs=0.006)
     assert one["now"]["low"] < one["now"]["wins"] < one["now"]["high"]
+
     # Player 1's doubt moves both teams, so it counts twice when they meet.
-    alone = roster.trade(held, {1: "CCC"})["teams"]
-    assert {t["team"] for t in alone} == {"AAA", "CCC"}
+    def width(rival: int) -> float:
+        game = {"date": "2026-12-25", "home": 0, "away": rival, "edge": 0.0, "spread": 13.0}
+        now = roster.trade({**held, "games": [game] * 40}, {1: "BBB"})["teams"][0]["now"]
+        return float(now["high"] - now["low"])
+
+    assert width(1) == pytest.approx(2 * width(2), rel=0.05)
     [came] = roster.trade(held, {}, [("CCC", 5.0, 30.0)])["teams"]
     assert came["points"] == pytest.approx(0.5 * 6 * 30 / 48 * 0.8, abs=0.01)
     [gone] = roster.trade(held, {3: ""})["teams"]
@@ -95,6 +100,29 @@ def test_rest_takes_the_games_that_cost_least(held: dict[str, Any]) -> None:
     assert pair["games"][0]["first"] and pair["games"][1]["second"]
     assert roster.rest(held, 1, 82)["rested"] == 4
     assert roster.rest(held, 1, 0, "dense")["rested"] == 1  # four games in six days
+    # Two runs of four games share a night, which is cheaper than one night in each.
+    held["games"] = [{"date": f"2026-12-0{d}", "home": 0, "away": 1, "edge": e, "spread": 13.0}
+                     for d, e in ((1, 20.0), (2, 19.0), (4, 0.0), (6, 0.0), (7, 0.0))]  # fmt: skip
+    made = roster.rest(held, 1, 1, "dense")
+    assert [g["rest"] for g in made["games"]] == [False, True, False, False, False]
+
+
+def test_the_cheapest_plan_is_the_cheapest() -> None:
+    rng = np.random.default_rng(802)
+    for _ in range(40):
+        costs = rng.normal(1, 1, 8)
+        spans = [(a, a + 2) for a in range(6) if rng.random() < 0.6]
+        count = int(rng.integers(0, 6))
+        plans = [
+            [i for i in range(8) if bits >> i & 1]
+            for bits in range(256)
+            if all(any(bits >> i & 1 for i in range(a, b + 1)) for a, b in spans)
+        ]
+        size = min(len(p) for p in plans if len(p) >= count)
+        best = min(sum(costs[p]) for p in plans if len(p) == size)
+        found = roster._cheapest(list(costs), spans, count)
+        assert found in plans and len(found) == size
+        assert sum(costs[found]) == pytest.approx(best)
 
 
 def test_a_readers_salary_file(held: dict[str, Any], tmp_path: Path) -> None:
@@ -109,6 +137,13 @@ def test_a_readers_salary_file(held: dict[str, Any], tmp_path: Path) -> None:
     rich = {1: [215.0], 2: [3.0], 3: [4.0]}
     assert roster.payrolls(held, rich, {2: "AAA"})[0]["rule"] == "more salary back"
     assert roster.payrolls(held, rich, {2: "CCC", 3: "BBB"})[0]["rule"] is None
+    # Two $25M players cannot both fit in one $30M salary unless the salaries sent are added up.
+    held["players"] += [player(n, 0 if n < 8 else 1, 0.0) for n in range(4, 10)]
+    swap = {4: "BBB", 5: "BBB", 6: "BBB", 8: "AAA", 9: "AAA"}
+    apron = {4: [30.0], 5: [10.0], 6: [10.0], 7: [180.0], 8: [25.0], 9: [25.0]}
+    assert roster.payrolls(held, apron, swap)[0]["rule"] == "salaries combined"
+    apron |= {8: [30.0], 9: [10.0]}
+    assert roster.payrolls(held, apron, swap)[0]["rule"] is None
     file.write_text("player_id,2027-28\n1,5\n")
     with pytest.raises(ValueError):  # it must say what this season pays
         roster.contracts(file, 2026)

@@ -128,6 +128,17 @@ def line(payroll: float) -> str | None:
     return over[-1] if over else None
 
 
+def _fits(got: Sequence[float], sent: Sequence[float]) -> bool:
+    """Whether the salaries that came each fit within one that left, without adding up any that left."""
+    if not got:
+        return True
+    big, *others = sorted(got, reverse=True)
+    return any(
+        big <= room + 1e-9 and _fits(others, [*sent[:i], room - big, *sent[i + 1 :]])
+        for i, room in enumerate(sent) if room not in sent[:i]
+    )  # fmt: skip
+
+
 def payrolls(
     held: Mapping[str, Any], pay: Mapping[int, Sequence[float]], moves: Mapping[int, str]
 ) -> list[dict[str, Any]]:
@@ -148,7 +159,7 @@ def payrolls(
         rule = None
         if over in ("first_apron", "second_apron") and sum(got) > sum(sent):
             rule = "more salary back"
-        elif over == "second_apron" and len(sent) > 1 and got and max(got) > max(sent):
+        elif over == "second_apron" and not _fits(got, sent):
             rule = "salaries combined"
         out.append({"team": held["teams"][t], "before": round(sums[0], 1),
                     "after": round(sums[1], 1), "over": over, "rule": rule})  # fmt: skip
@@ -294,12 +305,31 @@ def _rest_of_season(
     return gain
 
 
+def _cheapest(costs: Sequence[float], spans: Sequence[tuple[int, int]], count: int) -> list[int]:
+    """The cheapest ``count`` games with at least one in every span, or as few more as that takes."""
+    n = len(costs)
+    # After game ``j`` is chosen, the next choice must come by ``limit[j + 1]``; ``n`` is the end.
+    limit = [min((b for a, b in spans if a > j), default=n) for j in range(-1, n)]
+    paths: dict[int, tuple[float, list[int]]] = {-1: (0.0, [])}
+    for size in range(n + 1):
+        done = [path for j, path in paths.items() if limit[j + 1] == n]
+        if size >= count and done:
+            return min(done)[1]
+        longer: dict[int, tuple[float, list[int]]] = {}
+        for i in range(n):
+            before = [path for j, path in paths.items() if j < i <= limit[j + 1]]
+            if before:
+                spent, chosen = min(before)
+                longer[i] = (spent + costs[i], [*chosen, i])
+        paths = longer
+    return list(range(n))
+
+
 def rest(held: Mapping[str, Any], who: int, days: int, first: str = "") -> dict[str, Any]:
     """The games in which a player's absence costs the fewest wins.
 
-    ``first`` may be ``pairs`` or ``dense``. Those plans begin with the cheaper night of every
-    back-to-back, or the cheapest game of every four in six days, even if that is more than ``days``.
-    The cost is the drop in the
+    ``first`` may be ``pairs`` or ``dense``. Those plans include a night of every back-to-back, or a
+    game of every four in six days, even if that takes more than ``days``. The cost is the drop in the
     chance to win, with replacements in the player's minutes. Any gain in health is **not** counted.
     """
     p = next((p for p in held["players"] if p["id"] == who), None)
@@ -326,21 +356,10 @@ def rest(held: Mapping[str, Any], who: int, days: int, first: str = "") -> dict[
             "cost": chance(edge, g["spread"]) - chance(edge - lost, g["spread"]),
             "second": -1 in near, "first": 1 in near, "dense": run >= 4,
         })  # fmt: skip
-    chosen: list[int] = []
-    if first == "pairs":
-        for a, b in zip(rows, rows[1:], strict=False):
-            if a["first"] and b["second"] and a["game"] not in chosen:
-                chosen.append(min(a, b, key=lambda r: r["cost"])["game"])
-    elif first == "dense":
-        for four in zip(rows, rows[1:], rows[2:], rows[3:], strict=False):
-            within = (dates[four[3]["game"]] - dates[four[0]["game"]]).days <= 5
-            if within and not any(r["game"] in chosen for r in four):
-                chosen.append(min(four, key=lambda r: r["cost"])["game"])
-    for r in sorted(rows, key=lambda r: (r["cost"], r["date"])):
-        if len(chosen) >= days:
-            break
-        if r["game"] not in chosen:
-            chosen.append(r["game"])
+    size, within = {"": (0, 0), "pairs": (2, 1), "dense": (4, 5)}[first]
+    spans = [(i, i + size - 1) for i in range(len(rows) - size + 1)
+             if size and (dates[i + size - 1] - dates[i]).days <= within]  # fmt: skip
+    chosen = _cheapest([r["cost"] for r in rows], spans, days)
     total = sum(r["cost"] for r in rows if r["game"] in chosen)
     usual = sum(r["cost"] for r in rows) / len(rows) * len(chosen) if rows else 0.0
     # The dearest choice of as many games shows what the choice is worth.
