@@ -82,6 +82,10 @@ class Game:
         g.began = datetime.fromisoformat(said[0]["made"])
         return g
 
+    def digest(self, events: Sequence[inplay.Event]) -> str:
+        held = repr((list(events), self.margin, self.total))
+        return hashlib.sha256(held.encode()).hexdigest()[:16]
+
     def read(self, path: Path, clock: Callable[[], datetime], log: Path) -> bool:
         """Take the file if it is new and good. Returns whether the forecast changed.
 
@@ -129,15 +133,12 @@ class Game:
         last = rows[-1]
         if last["checking"]:
             raise inplay.Broken("a new score does not follow from the one before it")
-        digest = hashlib.sha256(repr((events, self.margin, self.total)).encode()).hexdigest()[:16]
+        digest = self.digest(events)
         if self.row:
-            # A correction carries a new time. Without one, only added lines show which file is newer.
+            # A correction carries a new time. Without one, a file may only add lines at the end.
             seen = datetime.fromisoformat(self.row["version"])
-            if version < seen or (
-                version == seen
-                and digest != self.row["revision"]
-                and len(events) <= self.row["events"]
-            ):
+            grown = self.digest(events[: self.row["events"]]) == self.row["revision"]
+            if version < seen or (version == seen and not grown):
                 raise ValueError("the feed sent an older file")
             if last["played"] < self.row["played"] - BACK or (self.row["over"] and not last["over"]):  # noqa: E501  # fmt: skip
                 raise ValueError("the game went back")
@@ -228,7 +229,7 @@ def records(path: Path) -> list[dict[str, Any]]:
             out.append(json.loads(text))
         except ValueError:
             continue
-    return [r for r in out if isinstance(r, dict) and "revision" in r]
+    return [r for r in out if isinstance(r, dict) and "revision" in r and "home" in r["before"]]
 
 
 def _append(path: Path, line: str) -> None:

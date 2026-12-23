@@ -367,12 +367,17 @@ export function InPlay() {
         signal: AbortSignal.timeout(EVERY),
       })
         .then(async (r) => {
-          const body = await r.json().catch(() => ({}));
-          if (!r.ok) throw Error(body.detail ?? "The BILL API did not answer.");
-          if (!current) return;
-          set({ data: body });
+          if (!r.ok) {
+            const why = await r.json().catch(() => ({}));
+            throw Error(why.detail ?? "The BILL API did not answer.");
+          }
+          const body = await r.json().catch(() => {
+            throw Error("The BILL API sent half an answer.");
+          });
           // A game can start at any time, and a final score can still be corrected.
           const going = body.games.some((g) => g.now && !g.now.over);
+          if (!current) return;
+          set({ data: body });
           timer = setTimeout(ask, going ? EVERY : WAITING);
         })
         .catch((e) => {

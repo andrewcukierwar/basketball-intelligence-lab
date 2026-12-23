@@ -140,8 +140,8 @@ def test_only_the_scoring_team_gains() -> None:
 
 
 def test_a_basket_adds_what_it_is_worth() -> None:
-    def last(kind: str, points: int) -> Tracker:
-        made = action(5, "PT11M42.00S", kind, subType="1 of 1", teamId=US, shotResult="Made", scoreHome=str(points))  # noqa: E501  # fmt: skip
+    def last(kind: str, points: int, team: int | None = US) -> Tracker:
+        made = action(5, "PT11M42.00S", kind, subType="1 of 1", teamId=team, shotResult="Made", scoreHome=str(points))  # noqa: E501  # fmt: skip
         return after(*feed.events([*game()[:2], made], US, THEM))
 
     for kind, points in (("2pt", 2), ("3pt", 3), ("freethrow", 1)):
@@ -149,6 +149,10 @@ def test_a_basket_adds_what_it_is_worth() -> None:
         for wrong in {1, 2, 3, 4} - {points}:
             t = last(kind, wrong)
             assert (t.score, t.doubt) == ((0, 0), (wrong, 0))
+        for team in (None, 0, 99):  # nobody knows who scored, but the value still counts
+            assert last(kind, points, team).score == (points, 0)
+            for wrong in {0, 1, 2, 3} - {points}:
+                assert last(kind, wrong, team).doubt == (wrong, 0)
 
 
 def test_the_bonus_begins_with_the_right_foul() -> None:
@@ -378,6 +382,13 @@ def test_a_correction_with_the_same_number_counts(rig: Rig) -> None:
     assert rig.send(late, 140)["home"] == 2
     back = rig.send(game(), 150)
     assert back["home"] == 2 and inplay.status(back, rig.now, rig.now) == "held"
+    more = sorted([*game(), action(8, "PT11M35.00S", "timeout")], key=lambda a: a["orderNumber"])
+    held, said = rig.send(more, 155), len(watch.records(rig.log()))  # and with a line put in
+    assert held["home"] == 2 and held["problem"] and held["points"][-1][1] == 2
+    # A line at the end needs no newer time.
+    late.append(action(14, "PT11M20.00S", "timeout") | {"timeActual": late[-1]["timeActual"]})
+    row = rig.send(late, 158)
+    assert row["problem"] is None and len(watch.records(rig.log())) == said + 1
     rig.start()
     assert rig.send(game(), 160)["problem"] and rig.send(late, 170)["problem"] is None
     # Also after the end.
