@@ -30,25 +30,36 @@ ARMS = (*run.CANDIDATES, "pure", "plain")
 def movement(model: FloatArray, opened: FloatArray, closed: FloatArray, weeks: NDArray[np.int64]) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     """Does the line move from open to close toward the model's forecast?
 
-    ``slope`` is the points of movement per point of disagreement with the open. ``toward`` is the
-    share of moved games that moved the model's way.
+    ``signed`` is #783's measure: mean movement toward the model, in points, over every game where
+    the two disagree, moved or not. ``slope`` is the points of movement per point of disagreement.
+    ``toward`` is the share of moved games that moved the model's way.
     """
     gap, move = model - opened, closed - opened
-    _, at = np.unique(weeks, return_inverse=True)
-    xy, xx = np.bincount(at, gap * move), np.bincount(at, gap**2)
-    moved = (move != 0) & (gap != 0)
-    right = np.sign(gap) == np.sign(move)
-    n = np.bincount(at, moved.astype(np.float64))
-    k = np.bincount(at, (moved & right).astype(np.float64))
-    pick = np.random.default_rng(535).integers(0, xy.size, (10_000, xy.size))
-    slopes = xy[pick].sum(1) / xx[pick].sum(1)
-    shares = k[pick].sum(1) / n[pick].sum(1)
+    some, moved = gap != 0, (move != 0) & (gap != 0)
     return {
-        "slope": float(xy.sum()) / float(xx.sum()),
-        "slope_ci95": np.quantile(slopes, [0.025, 0.975]).tolist(),
-        "moved_games": int(n.sum()),
-        "toward": float(k.sum()) / float(n.sum()),
-        "toward_ci95": np.quantile(shares, [0.025, 0.975]).tolist(),
+        "signed": ratio(np.sign(gap) * move, some, weeks),
+        "slope": ratio(gap * move, gap**2, weeks),
+        "toward": ratio(moved & (np.sign(gap) == np.sign(move)), moved, weeks),
+    }
+
+
+def ratio(top: Any, bottom: Any, weeks: NDArray[np.int64]) -> dict[str, Any]:
+    """sum(top) / sum(bottom) with a week-clustered interval.
+
+    A draw whose weeks hold no eligible game has no ratio and is left out of the interval.
+    """
+    _, at = np.unique(weeks, return_inverse=True)
+    a = np.bincount(at, np.asarray(top, dtype=np.float64))
+    b = np.bincount(at, np.asarray(bottom, dtype=np.float64))
+    if not b.sum() > 0:
+        return {"value": None, "ci95": None, "total": 0.0}
+    pick = np.random.default_rng(535).integers(0, a.size, (10_000, a.size))
+    x, y = a[pick].sum(1), b[pick].sum(1)
+    draws = x[y > 0] / y[y > 0]
+    return {
+        "value": float(a.sum()) / float(b.sum()),
+        "ci95": np.quantile(draws, [0.025, 0.975]).tolist(),
+        "total": float(b.sum()),
     }
 
 
@@ -78,8 +89,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.add_argument(f"--{flag}", type=Path, required=True)
     a = parser.parse_args(argv)
     scored = json.loads((a.forecasts / "results.json").read_text())
-    if any(sha256_file(a.forecasts / f) != h for f, h in scored["forecast_sha256"].items()):
-        raise ValueError("the forecasts changed after they were scored")
+    if run.check_seal(a.forecasts)["files"] != scored["files"]:
+        raise ValueError("the scored forecasts are not the sealed ones")
     made, _ = run.load_forecasts(a.forecasts)
     pool = live.load(a.forecasts / "shared.pkl").pool
     held = stored.lines(a.lines)

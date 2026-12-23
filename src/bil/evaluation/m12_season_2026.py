@@ -11,6 +11,7 @@ import argparse
 import json
 from collections.abc import Mapping, Sequence
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ from bil.models.rapm.multiseason import SEASON_PINS, SeasonPin, assemble, load_s
 YEAR = live.YEAR
 PROTOCOL = "docs/research/m12-season-2026-protocol.md"
 MANIFEST = "docs/research/m12-season-2026-freeze.json"
+SEAL = "docs/research/m12-season-2026-sealed.json"
 CANDIDATES = ("joint_context", "joint", "v10")  # in order of preference before this season
 OTHERS = ("pure", "v10_two_families", "plain")
 CONTRASTS = (
@@ -42,19 +44,11 @@ CONTRASTS = (
     *((k, "plain") for k in (*CANDIDATES, "pure")),
 )  # fmt: skip
 HISTORY = tuple(range(2018, YEAR))
-FILES = ("v10.json", "joint.json", "pure.json", "totals.json")
+FORECASTS = ("v10.json", "joint.json", "pure.json")
 MIN_MINUTES = 500.0
 
 
 # --- freeze -------------------------------------------------------------------
-
-
-def input_hashes(a: argparse.Namespace) -> dict[str, str]:
-    found = {f"sealed_{k}": sha256_file(getattr(a, f"sealed_{k}")) for k in live.SEALED if k != "darko"}  # noqa: E501  # fmt: skip
-    found["sealed_darko"] = sha256_file(a.sealed_darko / "results.json")
-    found["extension"] = sha256_file(a.season / "extension.json")
-    found["ratings_684"] = sha256_file(a.season / "684/ratings.csv")
-    return dict(sorted(found.items()))
 
 
 def freeze(a: argparse.Namespace) -> dict[str, Any]:
@@ -65,7 +59,7 @@ def freeze(a: argparse.Namespace) -> dict[str, Any]:
         "issue": 864,
         "source_tree": weekly.source_tree(),
         "protocol_sha256": sha256_file(weekly.ROOT / PROTOCOL),
-        "inputs": input_hashes(a),
+        "inputs": live.input_hashes(a),
         "season": {
             "start_year": YEAR,
             "through": json.loads((a.season / "extension.json").read_text())["through"],
@@ -102,12 +96,48 @@ def check_freeze(a: argparse.Namespace) -> dict[str, Any]:
     same = {
         "source_tree": weekly.source_tree(),
         "protocol_sha256": sha256_file(weekly.ROOT / PROTOCOL),
-        "inputs": input_hashes(a),
+        "inputs": live.input_hashes(a),
     }
     changed = [k for k, v in same.items() if manifest[k] != v]
     if changed:
         raise ValueError(f"changed since the freeze: {changed}")
     return manifest
+
+
+def seal(output: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Hashes of every file the frozen build made, from its stages' receipts. Shows no forecast."""
+    files: dict[str, str] = {}
+    checks = {}
+    for stage in live.STAGES:
+        receipt = json.loads((output / f"{stage}-receipt.json").read_text())
+        for key in ("source_tree", "inputs"):
+            if receipt[key] != manifest[key]:
+                raise ValueError(f"{stage} was built from a different {key}")
+        if any(files.get(f) != h for f, h in receipt["read"].items()):
+            raise ValueError(f"{stage} read a file from another build")
+        files |= receipt["files"]
+        checks[stage] = receipt["checks"]
+    check_files(output, files)
+    return {"manifest_sha256": manifest_hash(), "files": files, "checks": checks}
+
+
+def check_files(output: Path, files: Mapping[str, str]) -> None:
+    changed = [f for f, h in files.items() if sha256_file(output / f) != h]
+    if changed:
+        raise ValueError(f"changed since the build: {changed}")
+
+
+def manifest_hash() -> str:
+    return sha256(weekly.committed(MANIFEST)).hexdigest()
+
+
+def check_seal(output: Path) -> dict[str, Any]:
+    """The committed seal, once the manifest and every built file still match it."""
+    sealed: dict[str, Any] = json.loads(weekly.committed(SEAL))
+    if sealed["manifest_sha256"] != manifest_hash():
+        raise ValueError("the seal belongs to another freeze")
+    check_files(output, sealed["files"])
+    return sealed
 
 
 # --- games --------------------------------------------------------------------
@@ -163,6 +193,22 @@ def choose(now: Mapping[str, Any]) -> dict[str, Any]:
     return {"beaten_by": beaten, "selected": next(k for k in CANDIDATES if not beaten[k])}
 
 
+def overfitting(now: Mapping[str, Any], early: Mapping[str, Any]) -> dict[str, Any]:
+    """Each candidate's RMSE gain over ``plain``, now and in earlier seasons to the same day."""
+    out = {}
+    for name in CANDIDATES:
+        pair = f"{name}_minus_plain"
+        past = {s: -c["paired"][pair]["delta_rmse"] for s, c in early.items()}
+        gain = -now["paired"][pair]["delta_rmse"]
+        out[name] = {
+            "gain": gain,
+            "earlier_gains": past,
+            "below_every_earlier_season": gain < min(past.values()),
+            "clearly_worse_than_plain": now["paired"][pair]["ci95"][0] > 0,
+        }
+    return out
+
+
 def subgroups(shared: fr.Shared, games: Sequence[Any]) -> dict[str, list[Any]]:
     return {
         **{f"{m:%Y-%m}": [g for g in games if (g.day.year, g.day.month) == (m.year, m.month)]
@@ -173,8 +219,21 @@ def subgroups(shared: fr.Shared, games: Sequence[Any]) -> dict[str, list[Any]]:
     }  # fmt: skip
 
 
+def totals_cohort(shared: fr.Shared, made: Mapping[str, Mapping[str, float]]) -> list[Any]:
+    """Games both totals heads forecast: all but the first 400 or so of 2018-19, their warm-up."""
+    games = [g for g in shared.pool if g.season >= HISTORY[0]]
+    kept = [g for g in games if g.game_id_str in made["full"]]
+    ids = {g.game_id_str for g in kept}
+    if any(set(v) != ids or not np.isfinite(list(v.values())).all() for v in made.values()):
+        raise ValueError("the totals heads forecast different games")
+    if any(g.season > HISTORY[0] for g in games if g.game_id_str not in ids):
+        raise ValueError("a totals forecast is missing after the first season")
+    return kept
+
+
 def total_scores(shared: fr.Shared, made: Mapping[str, Mapping[str, float]], data: Path, last: date) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     """#791's totals head against #843's, by season and pooled."""
+    games = totals_cohort(shared, made)
     with duckdb.connect() as db:
         files = [str(data / p) for p in _team_logs()]
         rows = db.execute(
@@ -182,7 +241,6 @@ def total_scores(shared: fr.Shared, made: Mapping[str, Mapping[str, float]], dat
             [files],
         ).fetchall()
     points = {str(g): float(p) for g, p in rows}
-    games = [g for g in shared.pool if g.game_id_str in made["full"] and g.season >= HISTORY[0]]
 
     def block(some: Sequence[Any]) -> dict[str, Any]:
         y = np.array([points[g.game_id_str] for g in some])
@@ -210,13 +268,13 @@ def _team_logs() -> list[str]:
 
 def load_forecasts(folder: Path) -> tuple[dict[str, dict[int, Forecast]], dict[str, Any]]:
     made: dict[str, dict[int, Forecast]] = {}
-    for name in FILES[:3]:
+    for name in FORECASTS:
         stored = json.loads((folder / name).read_text())
         made |= {k: {int(i): Forecast(*v) for i, v in f.items()} for k, f in stored.items()}
     return made, json.loads((folder / "totals.json").read_text())
 
 
-def score(a: argparse.Namespace, manifest: Mapping[str, Any]) -> dict[str, Any]:
+def score(a: argparse.Namespace, manifest: Mapping[str, Any], sealed: Mapping[str, Any]) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     shared: fr.Shared = live.load(a.output / "shared.pkl")
     made, totals = load_forecasts(a.output)
     names = (*CANDIDATES, *OTHERS)
@@ -237,12 +295,11 @@ def score(a: argparse.Namespace, manifest: Mapping[str, Any]) -> dict[str, Any]:
         "tier": "retrospective_exposed",
         "prospective_claim": False,
         "source_tree": manifest["source_tree"],
-        "manifest_sha256": sha256_file(weekly.ROOT / MANIFEST),
-        "forecast_sha256": {f: sha256_file(a.output / f) for f in FILES},
-        "checks": {s: json.loads((a.output / f"{s}-check.json").read_text()) for s in live.STAGES},
+        **sealed,
         "through": last.isoformat(),
         "season": cards[str(YEAR)],
         "decision": choose(cards[str(YEAR)]),
+        "overfitting": overfitting(cards[str(YEAR)], early),
         "subgroups": {k: card(v, made) for k, v in subgroups(shared, now).items() if len(v) >= 50},
         "same_dates": early,
         "history": past,
@@ -310,7 +367,7 @@ def december(panel: player.Panel, adapter: Any, last: date) -> dict[str, dict[st
     return out
 
 
-def players(a: argparse.Namespace, manifest: Mapping[str, Any]) -> dict[str, Any]:
+def players(a: argparse.Namespace, manifest: Mapping[str, Any], sealed: Mapping[str, Any]) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     seasons = (*player.SEASONS, YEAR)
     vars(player).update(SEASONS=seasons, SCORED=seasons[1:], load_rows=load_rows)
     panel = player.build_panel(a.data)
@@ -330,16 +387,22 @@ def players(a: argparse.Namespace, manifest: Mapping[str, Any]) -> dict[str, Any
     last = panel.last_day[YEAR]
     return {
         "issue": 864,
-        "manifest_sha256": sha256_file(weekly.ROOT / MANIFEST),
+        "source_tree": manifest["source_tree"],
+        "manifest_sha256": sealed["manifest_sha256"],
         "through": last.isoformat(),
         **player.score(panel, adapters, contrasts),
         "same_date_against_last_season": {k: december(panel, v, last) for k, v in adapters.items()},
     }
 
 
+def commit_later(relative: str, record: Mapping[str, Any]) -> None:
+    text = json.dumps(record, indent=1, sort_keys=True)
+    (weekly.ROOT / relative).write_text(text + "\n")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("freeze", "score", "players"))
+    parser.add_argument("command", choices=("freeze", "seal", "score", "players"))
     parser.add_argument("--season", type=Path, required=True)
     for name in live.SEALED:
         parser.add_argument(f"--sealed-{name.replace('_', '-')}", type=Path, required=True)
@@ -348,16 +411,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     a = parser.parse_args(argv)
     a.data = a.season / "data"
     if a.command == "freeze":
-        text = json.dumps(freeze(a), indent=1, sort_keys=True)
-        (weekly.ROOT / MANIFEST).write_text(text + "\n")
+        commit_later(MANIFEST, freeze(a))
+        return 0
+    manifest = check_freeze(a)
+    if a.command == "seal":
+        commit_later(SEAL, seal(a.output, manifest))
         return 0
     path = a.output / ("results.json" if a.command == "score" else "players.json")
     if path.exists():
         raise FileExistsError(path)
-    manifest = check_freeze(a)
+    sealed = check_seal(a.output)
     pins = manifest["inputs"]
     live.enter(a.season, pins["extension"], pins["ratings_684"])
-    write(path, {"score": score, "players": players}[a.command](a, manifest))
+    write(path, {"score": score, "players": players}[a.command](a, manifest, sealed))
     print(path.name, sha256_file(path))
     return 0
 

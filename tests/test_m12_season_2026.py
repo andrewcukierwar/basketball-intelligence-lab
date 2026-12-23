@@ -95,11 +95,67 @@ def test_scoring_refuses_anything_changed_since_the_freeze(monkeypatch: Any) -> 
     files = {run.MANIFEST: json.dumps(manifest).encode(), run.PROTOCOL: protocol}
     monkeypatch.setattr(run.weekly, "committed", files.__getitem__)
     monkeypatch.setattr(run.weekly, "source_tree", lambda: "a")
-    monkeypatch.setattr(run, "input_hashes", lambda _: {"x": "1"})
+    monkeypatch.setattr(live, "input_hashes", lambda _: {"x": "1"})
     assert run.check_freeze(SimpleNamespace()) == manifest  # type: ignore[arg-type]
     monkeypatch.setattr(run.weekly, "source_tree", lambda: "b")
     with pytest.raises(ValueError, match="source_tree"):
         run.check_freeze(SimpleNamespace())  # type: ignore[arg-type]
+
+
+def test_seal_needs_one_consistent_build(tmp_path: Path, monkeypatch: Any) -> None:
+    manifest = {"source_tree": "a", "inputs": {"x": "1"}}
+    monkeypatch.setattr(run, "manifest_hash", lambda: "m")
+    made: dict[str, str] = {}
+    for stage in live.STAGES:
+        for name in live.WRITES[stage]:
+            (tmp_path / name).write_text(name)
+            made[name] = run.sha256_file(tmp_path / name)
+        receipt = {
+            **manifest,
+            "read": {f: made[f] for f in live.READS[stage]},
+            "files": {f: made[f] for f in live.WRITES[stage]},
+            "checks": {},
+        }
+        (tmp_path / f"{stage}-receipt.json").write_text(json.dumps(receipt))
+    sealed = run.seal(tmp_path, manifest)
+    assert sealed["files"] == made
+    with pytest.raises(ValueError, match="different source_tree"):
+        run.seal(tmp_path, {**manifest, "source_tree": "b"})
+    monkeypatch.setattr(run.weekly, "committed", lambda _: json.dumps(sealed).encode())
+    assert run.check_seal(tmp_path) == sealed
+    (tmp_path / "joint.json").write_text("changed")
+    with pytest.raises(ValueError, match="joint.json"):
+        run.check_seal(tmp_path)
+    receipt = json.loads((tmp_path / "v10-receipt.json").read_text())
+    receipt["read"]["shared.pkl"] = "other"
+    (tmp_path / "v10-receipt.json").write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="another build"):
+        run.seal(tmp_path, manifest)
+
+
+def test_totals_must_cover_every_game_after_the_warm_up() -> None:
+    pool = [SimpleNamespace(game_id_str=i, season=s) for i, s in
+            (("a", 2017), ("b", 2018), ("c", 2018), ("d", 2026))]  # fmt: skip
+    shared: Any = SimpleNamespace(pool=pool)
+    both = {"c": 220.0, "d": 221.0}
+    assert run.totals_cohort(shared, {"full": both, "scorers": both}) == pool[2:]
+    with pytest.raises(ValueError, match="different games"):
+        run.totals_cohort(shared, {"full": both, "scorers": {"c": 220.0}})
+    with pytest.raises(ValueError, match="missing after"):
+        run.totals_cohort(shared, {"full": {"c": 1.0}, "scorers": {"c": 1.0}})
+
+
+def test_overfitting_flags_compare_rmse_gains_over_plain() -> None:
+    def one(delta: float, low: float) -> dict[str, Any]:
+        cell = {"delta_rmse": delta, "ci95": [low, 1.0]}
+        return {"paired": {f"{k}_minus_plain": cell for k in run.CANDIDATES}}
+
+    early = {"2018": one(-0.3, -1), "2019": one(-0.1, -1)}
+    fine = run.overfitting(one(-0.2, -1), early)["joint"]
+    assert not fine["below_every_earlier_season"] and not fine["clearly_worse_than_plain"]
+    bad = run.overfitting(one(0.2, 0.1), early)["joint"]
+    assert bad["below_every_earlier_season"] and bad["clearly_worse_than_plain"]
+    assert bad["gain"] == -0.2 and bad["earlier_gains"]["2018"] == 0.3
 
 
 def test_movement_measures_lines_moving_toward_the_model() -> None:
@@ -107,5 +163,9 @@ def test_movement_measures_lines_moving_toward_the_model() -> None:
     model = np.array([2.0, -2.0, 4.0, -4.0, 2.0, 0.0])
     closed = np.array([1.0, -1.0, 2.0, -2.0, 0.0, 1.0])
     got = market.movement(model, opened, closed, np.array([1, 1, 2, 2, 3, 3]))
-    assert got["moved_games"] == 4 and got["toward"] == 1.0
-    assert got["slope"] == pytest.approx(20 / 44)
+    assert got["signed"]["value"] == pytest.approx(6 / 5)  # the unmoved game counts
+    assert got["slope"]["value"] == pytest.approx(20 / 44)
+    assert got["toward"]["value"] == 1.0 and got["toward"]["total"] == 4
+    json.dumps(got, allow_nan=False)
+    same = market.movement(opened, opened, closed, np.arange(6))
+    assert same["signed"] == {"value": None, "ci95": None, "total": 0.0}

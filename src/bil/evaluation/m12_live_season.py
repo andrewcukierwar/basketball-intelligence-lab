@@ -166,10 +166,11 @@ def run_shared(a: argparse.Namespace) -> dict[str, Any]:
     save(a.output / "shared.pkl", shared)
     save(a.output / "kept.pkl", {k: kept[k] for k in ("reports", "index")})
     before = fr.load_shared(a.sealed_shared, a.data, a.ratings, a.panel)
-    short = weekly.truncate(shared, YEAR - 1)
+    if fr.shared_digest(weekly.truncate(shared, YEAR - 1)) != fr.shared_digest(before):
+        raise ValueError("the pregame build changed an earlier season")
     return {
         "games": dict(sorted(Counter(g.season for g in shared.avail).items())),
-        "earlier_seasons_unchanged": fr.shared_digest(short) == fr.shared_digest(before),
+        "earlier_seasons_unchanged": True,
     }
 
 
@@ -309,26 +310,57 @@ def run_totals(a: argparse.Namespace) -> dict[str, Any]:
 
 RUN = {"shared": run_shared, "v10": run_v10, "joint": run_joint, "pure": run_pure,
        "minutes": run_minutes, "totals": run_totals}  # fmt: skip
+#: what each stage reads from earlier stages, and what it writes
+READS: dict[str, tuple[str, ...]] = {
+    "shared": (), "v10": ("shared.pkl",), "joint": ("shared.pkl",), "pure": ("shared.pkl",),
+    "minutes": ("shared.pkl", "kept.pkl"),
+    "totals": ("shared.pkl", "suite.pkl", "learned.pkl", "rows.npz"),
+}  # fmt: skip
+WRITES: dict[str, tuple[str, ...]] = {
+    "shared": ("shared.pkl", "kept.pkl"), "v10": ("v10.json", "suite.pkl"),
+    "joint": ("joint.json", "ratings.parquet"), "pure": ("pure.json",),
+    "minutes": ("learned.pkl", "rows.npz"), "totals": ("totals.json",),
+}  # fmt: skip
 SEALED = ("shared", "core", "v10", "joint", "minutes", "rows", "darko", "totals", "totals_v2")
+
+
+def input_hashes(a: argparse.Namespace) -> dict[str, str]:
+    """Every earlier run and season file a build starts from."""
+    found = {f"sealed_{k}": getattr(a, f"sealed_{k}") for k in SEALED}
+    found["sealed_darko"] = a.sealed_darko / "results.json"
+    found |= {"extension": a.season / "extension.json", "ratings_684": a.season / "684/ratings.csv"}
+    return {k: sha256_file(p) for k, p in sorted(found.items())}
+
+
+def run_stage(a: argparse.Namespace) -> dict[str, Any]:
+    """Run one stage and write a receipt of its code, inputs and files."""
+    tree, inputs = weekly.source_tree(), input_hashes(a)
+    enter(a.season, inputs["extension"], inputs["ratings_684"])
+    a.data, a.panel = a.season / "data", a.season / extension.PANEL_CACHE
+    a.ratings = a.season / "684/ratings.csv"
+    a.output.mkdir(parents=True, exist_ok=True)
+    read = {f: sha256_file(a.output / f) for f in READS[a.stage]}
+    receipt = {
+        "stage": a.stage,
+        "source_tree": tree,
+        "inputs": inputs,
+        "read": read,
+        "checks": RUN[a.stage](a),
+        "files": {f: sha256_file(a.output / f) for f in WRITES[a.stage]},
+    }
+    write(a.output / f"{a.stage}-receipt.json", receipt)
+    return receipt
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=STAGES)
     parser.add_argument("--season", type=Path, required=True, help="a #861 extension folder")
-    parser.add_argument("--extension-sha256", required=True)
-    parser.add_argument("--ratings-sha256", required=True)
     for name in SEALED:
         parser.add_argument(f"--sealed-{name.replace('_', '-')}", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     a = parser.parse_args(argv)
-    enter(a.season, a.extension_sha256, a.ratings_sha256)
-    a.data, a.panel = a.season / "data", a.season / extension.PANEL_CACHE
-    a.ratings = a.season / "684/ratings.csv"
-    a.output.mkdir(parents=True, exist_ok=True)
-    report = RUN[a.stage](a)
-    write(a.output / f"{a.stage}-check.json", report)
-    print(a.stage, json.dumps(report))
+    print(a.stage, json.dumps(run_stage(a)["checks"]))
     return 0
 
 
