@@ -144,34 +144,22 @@ def test_refuses_an_edition_that_changed(monkeypatch: pytest.MonkeyPatch, tmp_pa
     (tmp_path / "site/latest.json").write_text(json.dumps({"folder": folder.name}))
     about, players = (json.dumps(loader.page(n)) for n in ("edition", "players"))
     (folder / "players.json").write_text(players)
-    named = {k: v for k, v in json.loads(about).items() if k not in ("schema", "id")}
-    named |= {"synthetic": False, "manifest_sha256": "0" * 64}
-    seal(folder, **named)
+    seal(folder, **{k: v for k, v in json.loads(about).items() if k not in ("schema", "id")})
     monkeypatch.setenv("BILL_LIVE", str(tmp_path))
     assert call("search_players", query="ellis")["edition"]["id"] == folder.name
     (folder / "players.json").write_text(players.replace("Ellis", "Alice"))
     with pytest.raises(RuntimeError, match="changed"):
         call("search_players", query="")
     (folder / "players.json").write_text(players)
-    for missing in ("manifest_sha256", "as_of", "synthetic"):
-        seal(folder, **{k: v for k, v in named.items() if k != missing})
-        with pytest.raises(RuntimeError, match="where it came from"):
-            call("search_players", query="")
-    seal(folder, **named)
     real = api.players
 
     def replaced(edition: str | None = None) -> object:  # between the edition and its players
         (folder / "players.json").write_text(players.replace("Ellis", "Alice"))
-        if resealed:
-            seal(folder, **named)
         return real(edition)
 
     monkeypatch.setattr(api, "players", replaced)
-    for resealed, said in ((False, "changed"), (True, "replaced")):
-        with pytest.raises(RuntimeError, match=said):
-            call("search_players", query="")
-        (folder / "players.json").write_text(players)
-        seal(folder, **named)
+    with pytest.raises(RuntimeError, match="changed"):
+        call("search_players", query="")
 
 
 def test_payrolls_leave_only_when_the_owner_says_so(

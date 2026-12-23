@@ -17,7 +17,7 @@ from test_scenario import invented
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export, outlook
-from bil.site import build, fantasy, games, library, profiles, record, roster, source, teams
+from bil.site import build, fantasy, games, library, profiles, record, roster, source, styles, teams
 from bil.site import season as season_page
 
 TODAY = date(2026, 10, 24)
@@ -138,7 +138,7 @@ def _library(folder: Path) -> None:
     sums = ", ".join(f"1000.0::DOUBLE AS {k}" for k in library.SUMS)
     _parquet(folder / "seasons.parquet",
              f"SELECT 2025 - CAST(n AS INTEGER) AS season, 50 + n AS player_id, 'Past ' || n AS name, "  # noqa: E501
-             f"25.0::DOUBLE AS age, 1.0::DOUBLE AS net, {zeros}, {sums} FROM range(6) t(n)")  # fmt: skip
+             f"25.0::DOUBLE AS age, 1.0::DOUBLE AS net, 1 AS team_id, 78.0::DOUBLE + n AS height, {zeros}, {sums} FROM range(6) t(n)")  # fmt: skip
     _parquet(folder / "play_types.parquet",
              "SELECT 7 AS player_id, 300 AS off_poss_listed, 200 AS off_isolation_poss, "
              "210 AS off_isolation_pts, 0.67 AS off_isolation_share")  # fmt: skip
@@ -417,6 +417,13 @@ def test_build(tmp_path: Path) -> None:
         ("T1", 1, 1),
     ]
     assert [(p["id"], p["team"]) for p in ending["awards"]["mvp"]] == [(7, "T0")]  # 9 is unrated
+    chart = _page(made, "styles")
+    held = chart["rows"]
+    assert (held["id"][-1], held["season"][-1], held["team"][-1]) == (7, 2026, "T0")
+    assert len(held["id"]) == 7 and all(len(v) == 7 for k, v in held.items() if k != "z")
+    assert [len(c) for c in held["z"]] == [7] * len(library.STYLE) == [7] * len(chart["style"])
+    assert held["team"][0] is None and held["net"] == [1.0] * 6 + [vet["net"]]  # no team 1
+    assert chart["types"][held["type"][-1]]["name"] == vet["type"]
     trades = _page(made, "roster")
     assert (trades["teams"][:2], len(trades["teams"])) == (["T0", "T1"], 30)
     assert [(p["id"], p["name"]) for p in trades["players"]] == [(7, "Vet")]  # 999 is unknown
@@ -636,3 +643,32 @@ def test_refuses_a_season_that_does_not_add_up(tmp_path: Path, wrong: str) -> No
         m.setattr(source.Edition, "file", lambda *_: changed)
         with pytest.raises(source.SourceError):
             season_page.page(e, [], names, {TEAMS[0]: {"wins": 1, "losses": 0}})
+
+
+def test_style_map_is_the_same_every_time_and_taller_goes_right() -> None:
+    draw = np.random.default_rng(1)
+    z = draw.normal(size=(300, len(library.STYLE)))
+    height, usage = library.STYLE.index("height"), library.STYLE.index("usage")
+    z[:, usage] *= 2.5
+    z[:, height] *= 4
+    middle, two, share = styles.axes(z)
+    assert two[0, height] > 0.9 and two[1, usage] > 0.9
+    flipped = styles.axes(z[::-1])  # another order gives the same map
+    np.testing.assert_allclose(flipped[1], two, atol=1e-9)
+    np.testing.assert_allclose(two @ two.T, np.eye(2), atol=1e-9)
+    assert 0 < share[1] < share[0] < 1
+    np.testing.assert_allclose(middle, z.mean(0))
+    listed = {name for held in styles.FAMILIES.values() for name in held}
+    assert listed == {t["name"] for t in json.loads(library.TYPES.read_text())["types"]}
+    assert [n[0] for n in styles.NUMBERS] == list(library.STYLE)
+
+
+def test_an_old_library_is_refused(tmp_path: Path) -> None:
+    folder = tmp_path / "library"
+    _library(folder)
+    _parquet(folder / "seasons.parquet", "SELECT 2025 AS season")
+    held = json.loads((folder / "manifest.json").read_text())
+    held["files"]["seasons.parquet"] = sha256_file(folder / "seasons.parquet")
+    (folder / "manifest.json").write_text(json.dumps(held))
+    with pytest.raises(source.SourceError, match="make it again"):
+        profiles.Library.open(tmp_path, 2026)

@@ -123,6 +123,7 @@ function Type({ d }) {
         rows={d.similar}
       />
       <p className="note">
+        <a href={`/research/styles?player=${d.id}`}>See the map of styles →</a>{" "}
         Compared by style (what a player does and how often), height and age,
         not by how good the player is. 100 would be identical. Types and their
         names are ours, from every season since 2015–16. Early in a season this

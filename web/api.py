@@ -183,7 +183,7 @@ def replay(game: str, edition: str | None = None) -> object:
 
 @app.get("/api/props/{game}")
 def prop_list(game: str, edition: str | None = None) -> object:
-    """Players of one of today's games with ranges of their stats, from ``draws`` simulated games."""
+    """Players of one of today's games with ranges of their stats from 5,000 simulated games."""
     return {k: v for k, v in _props(game, edition).items() if k != "order"}
 
 
@@ -218,10 +218,7 @@ def chance(
     leg: Annotated[list[str], Query(min_length=1, max_length=props.MOST_LEGS)],
     edition: str | None = None,
 ) -> object:
-    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``.
-
-    ``draws`` counts the simulated games in which the least likely of these players plays.
-    """
+    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``."""
     try:
         legs: list[dict[str, Any]] = []
         for one in leg:
@@ -356,6 +353,16 @@ def impact(edition: str | None = None) -> object:
         return page("impact", edition)
     except KeyError:  # an edition from before this page
         return {"board": None}
+
+
+@app.get("/api/styles")
+def styles(edition: str | None = None) -> object:
+    """The style map: eleven style numbers of every player-season since 2001-02, by column.
+
+    ``rows.z`` has one list per entry of ``style``, in hundredths of a standard deviation from
+    that season's average. ``net`` is the rating at the season's end, from 2016-17 on.
+    """
+    return page("styles", edition)
 
 
 @app.get("/api/explore")

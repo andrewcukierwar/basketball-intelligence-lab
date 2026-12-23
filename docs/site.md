@@ -41,6 +41,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `inplay.json`, `replays/<game>.json` | Today's first quarters and halves, and this season's games forecast after every play |
 | `record.json` | Track Record, with the totals against closing lines |
 | `explore.json`, `explore/<table>.json` | The flat tables of the explore page and what each column means |
+| `styles.json` | The style map: eleven style numbers of every player-season since 2001-02 |
 | `impact.json` | JALEN next to other public ratings on Hoop Impact Bench's test |
 
 ## Players
@@ -51,6 +52,17 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
   then, such as a rookie, has the rating from before the first game instead, and the page gives that date. If the play-by-play of
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
 - **Minutes** and games count the regular season up to the day before.
+
+## Player styles (#892)
+
+`/research/styles` puts every player-season of 500 minutes or more since 2001-02 on one map, and finds who plays alike. **Original** method, **Experimental** result.
+
+- **The map** shows the first two principal components of the eleven style numbers that player types use, computed from the library of past seasons. The same library always gives the same map. Right is bigger, up has the ball
+  more. It keeps about 60% of the differences between players.
+- **Similarity** is the one of the profile's "most similar seasons": squared distances in the season's standard deviations, plus age, where four years count as one. Dials on "any" do not count. Style numbers say how often a player does something, never how well.
+- **How players like this aged** takes the ten closest rated seasons that have a later one, and shows JALEN's rating at the end of each of the next five seasons. Those ratings start in 2016-17. The page counts who still played 500 minutes,
+  because the average change of those who did probably looks better than the truth. It is history, not a forecast, and nothing uses it.
+- The library holds each season's last team since #892. A library from before then is refused; make it again with the command above.
 
 ## Wins above replacement (#889)
 

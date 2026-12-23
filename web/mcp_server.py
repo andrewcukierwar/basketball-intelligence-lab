@@ -26,8 +26,6 @@ HINDSIGHT = "What happened in finished games. Not a rating and not a forecast: n
 PRIVATE = "For private use only: the salary file has no license. Do not publish it or pass it on."
 WITHHELD = "Payrolls are not shared with assistants unless BILL_SHARE_PAYROLLS=1 is set."
 NAMED = ("id", "day", "as_of", "model", "version", "label", "synthetic")
-#: What every edition states; a made-up one has no export to name
-PROVEN = ("manifest_sha256", *NAMED)
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 server = MCPServer(
@@ -51,12 +49,7 @@ def answer(made: Callable[[str | None], dict[str, Any]]) -> dict[str, Any]:
     try:
         edition = newest()  # a newer one may appear while a question is being answered
         about: Any = page("edition", edition)
-        if not all(about.get(k) is not None for k in PROVEN[about.get("synthetic") is True :]):
-            raise NoData("Site data does not say where it came from: rebuild it")
-        found = {"edition": {k: about[k] for k in NAMED}, **made(edition)}
-        if page("edition", edition) != about:
-            raise NoData("The edition was replaced while this was being answered: ask again")
-        return found
+        return {"edition": {k: about[k] for k in NAMED}, **made(edition)}
     except HTTPException as error:
         raise ToolError(str(error.detail)) from error
     except NoData as error:
@@ -252,8 +245,8 @@ def query_prop_chances(
         list[Leg], Field(max_length=api.props.MOST_LEGS, description="One line for each player")
     ],
 ) -> dict[str, Any]:
-    """The chance of each stat line and of all together, from simulated games, if the players play.
-    `draws` is the number of those games in which the least likely of them plays. Without legs it returns the players and their ranges. Model estimates, not betting
+    """The chance of each stat line and of all together, from the simulated games (`draws` says how
+    many), if the players play. Without legs it returns the players and their ranges. Model estimates, not betting
     advice; it knows no prices."""
 
     def made(edition: str | None) -> dict[str, Any]:

@@ -71,6 +71,8 @@ class Library:
         if manifest["last_season"] != season - 1:
             raise SourceError("the player library does not end with last season")
         seasons, kinds = (_columns(folder / f"{n}.parquet") for n in ("seasons", "play_types"))
+        if "team_id" not in seasons:
+            raise SourceError("the player library has no teams: make it again (#892)")
         return cls(seasons, kinds, season - 1)
 
 
