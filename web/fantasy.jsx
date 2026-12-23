@@ -104,10 +104,10 @@ export function Fantasy({ data }) {
       <h2>Today’s openings</h2>
       <Alerts alerts={data.alerts} />
       <p className="note">
-        Extra minutes compared with the same game if the rotation players who
-        are out were playing. Extra stats are at each player’s usual rate.
-        Someone who has been out for weeks still counts while the last 10 games
-        include them.
+        Minutes in brackets are per team game over the last 10. Extra minutes
+        compare with the same game if the rotation players who are out were
+        playing. Extra stats are at each player’s usual rate, so they leave out
+        any change in role; the day’s own lines on the forecast page include it.
       </p>
       <h2>Player values</h2>
       <div className="bar controls">
@@ -161,6 +161,7 @@ export function Fantasy({ data }) {
               {name}
               {format === "nine" ? (
                 <select
+                  aria-label={name}
                   value={weights[k] ?? 1}
                   onChange={(e) =>
                     setWeights({ ...weights, [k]: Number(e.target.value) })
@@ -173,6 +174,7 @@ export function Fantasy({ data }) {
                 </select>
               ) : (
                 <input
+                  aria-label={name}
                   type="number"
                   step="0.1"
                   value={points[k]}
@@ -207,7 +209,7 @@ export function Fantasy({ data }) {
               show: (r) => r.games.toFixed(span === "season" ? 0 : 1),
             },
             { key: "minutes", title: "Min", show: (r) => r.minutes.toFixed(1) },
-            ...CATEGORIES.map(([key, title]) => ({
+            ...CATEGORIES.map(([key, , title]) => ({
               key,
               title,
               show: cell(key),

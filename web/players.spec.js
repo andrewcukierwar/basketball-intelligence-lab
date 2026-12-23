@@ -112,6 +112,71 @@ for (const width of [390, 1280])
     await noOverflow(page, width);
   });
 
+for (const width of [390, 1280])
+  test(`fantasy at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/research");
+    await page.getByRole("link", { name: "Fantasy" }).click();
+    await expect(page.locator("article")).toContainText("Sam Lane (28 min)");
+    const first = page.locator("tbody tr").first();
+    const before = await first.innerText();
+    for (const name of ["Points", "Steals", "FG%"])
+      await page.getByLabel(name, { exact: true }).selectOption("0");
+    await expect(first).not.toHaveText(before);
+    await page.getByLabel("Stats for").selectOption("today");
+    const some = await page.locator("tbody tr").count();
+    await page.getByLabel("Stats for").selectOption("season");
+    expect(await page.locator("tbody tr").count()).toBeGreaterThan(some);
+    await page.getByLabel("League").selectOption("points");
+    for (const name of [
+      "Rebounds",
+      "Assists",
+      "Threes",
+      "Steals",
+      "Blocks",
+      "Turnovers",
+    ])
+      await page.getByLabel(name, { exact: true }).fill("0");
+    // Only points count, so the value column equals the points column.
+    const cells = await first.locator("td, th").allInnerTexts();
+    expect(Number(cells[3])).toBeCloseTo(Number(cells[6]), -1);
+    await noOverflow(page, width);
+  });
+
+test("fantasy values follow their definition", async () => {
+  const { line, nineCategory, pointsLeague } = await import("./fantasy.js");
+  const rates = (pts, fgm, ftm) => ({
+    ...{ pts, reb: 5, ast: 5, fg3m: 1, stl: 1, blk: 1, tov: 2 },
+    ...{ fgm, fga: 10, ftm, fta: 4 },
+  });
+  const p = (id, r) => ({
+    id,
+    minutes: 36,
+    share: 0.5,
+    left: 40,
+    week: 4,
+    rates: r,
+  });
+  const people = [
+    p(1, rates(20, 6, 3)),
+    p(2, rates(10, 4, 3)),
+    p(3, rates(30, 5, 3)),
+  ];
+  const rows = people.map((q) => ({ id: q.id, ...line(q, "season") }));
+  expect(rows[0].games).toBe(20);
+  expect(rows[0].pts).toBe(400);
+  expect(line(people[0], "week").pts).toBe(40);
+  expect(line({ ...people[0], left: 0 }, "season")).toBeNull();
+  const nine = nineCategory(rows, 3);
+  const z = Object.fromEntries(nine.map((r) => [r.id, r.z]));
+  expect(z[3].pts).toBeCloseTo(Math.sqrt(1.5), 9);
+  expect(z[1].fg).toBeCloseTo(Math.sqrt(1.5), 9); // one make above average, by volume
+  expect(z[2].ft).toBeCloseTo(0, 9);
+  expect([1, 3]).toContain(nine[0].id); // equal: one leads each
+  expect(nineCategory(rows, 3, { pts: 0 })[0].id).toBe(1);
+  expect(pointsLeague(rows, { pts: 1, tov: -1 })[0].value).toBe(560);
+});
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");

@@ -26,7 +26,7 @@ from bil.site import library as lib
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.2"
+SCHEMA = "1.3"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (

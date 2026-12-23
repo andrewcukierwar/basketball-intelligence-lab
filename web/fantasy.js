@@ -1,14 +1,14 @@
 /** Fantasy values. Percentages count as makes above the group's average, so volume matters. */
 export const CATEGORIES = [
-  ["pts", "Points"],
-  ["reb", "Rebounds"],
-  ["ast", "Assists"],
-  ["fg3m", "Threes"],
-  ["stl", "Steals"],
-  ["blk", "Blocks"],
-  ["tov", "Turnovers"],
-  ["fg", "FG%"],
-  ["ft", "FT%"],
+  ["pts", "Points", "PTS"],
+  ["reb", "Rebounds", "REB"],
+  ["ast", "Assists", "AST"],
+  ["fg3m", "Threes", "3PM"],
+  ["stl", "Steals", "STL"],
+  ["blk", "Blocks", "BLK"],
+  ["tov", "Turnovers", "TOV"],
+  ["fg", "FG%", "FG%"],
+  ["ft", "FT%", "FT%"],
 ];
 export const POINTS = {
   pts: 1,
