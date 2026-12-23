@@ -36,6 +36,7 @@ from bil.models.m12_anchored_sim import Constants
 
 ROOT = Path(__file__).resolve().parents[3]
 NO_GAMES, NOT_READY = 3, 4  # exit codes
+PROP_DRAWS = 5000  # per game, for chances of player stats together
 MOVEMENT_AGE = timedelta(hours=36)  # the page is captured twice a day
 MODELS = ("joint_context", "joint", "v10")
 
@@ -431,8 +432,29 @@ def downstream(c: Config, a: argparse.Namespace) -> dict[str, Any]:
         "minutes": {k: minutes[k][at] for k in ("trees", "played")},
         "lines": found,
         "draws": {g.game_id: heads.simulate(g, constants) for g in games},
+        "inputs": games,
     })  # fmt: skip
     return {"games": len(places), "players": int(at.size)}
+
+
+def props(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """Every draw of a longer simulation, for chances of player stats together (#800)."""
+    enter(a)
+    day = live.load(a.folder / "day.pkl")
+    constants = Constants.load(json.loads(c.sim_constants.read_text())["constants"]["anchored"])
+    rows, found = day["rows"], {}
+    for g in day["inputs"]:
+        d = heads.simulate(g, constants, PROP_DRAWS)
+        order = [rows["player_id"][(rows["game_id"] == g.game_id) & (rows["home"] == home)]
+                 for home in (True, False)]  # fmt: skip
+        if [len(p) for p in order] != [x.shape[1] for x in d.active]:
+            raise ValueError("the simulator has other players than the stat lines")
+        found[f"{g.game_id:010d}"] = {
+            "players": [int(p) for p in np.concatenate(order)], "draws": PROP_DRAWS,
+            "data": heads.packed(d, g.game_id),
+        }  # fmt: skip
+    live.save(a.folder / "props.pkl", found)
+    return {"games": len(found), "draws": PROP_DRAWS}
 
 
 def publish(c: Config, a: argparse.Namespace) -> dict[str, Any]:
@@ -456,6 +478,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl", "usage.json")),
     "whatif": (what_if, ("whatif.json",)),
+    "props": (props, ("props.pkl",)),
     "outlook": (rest_of_season, ("outlook.json",)),
     "export": (publish, ()),
 }

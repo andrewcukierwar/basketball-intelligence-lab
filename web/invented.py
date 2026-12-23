@@ -1,9 +1,17 @@
 """Invented players, teams and games in the shape of the real files, for tests and design work."""
 
+import sys
 from datetime import date, timedelta
+from functools import cache
 from math import sin
+from pathlib import Path
+from random import Random
 from typing import Any
 
+sys.path.append(str(Path(__file__).parents[1] / "src"))
+from bil.site import props  # noqa: E402
+
+FIRST = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
 PEOPLE = (
     ("Ellis Cole", "NYK", "G", 4.3, 1.1, 2.1),
     ("Miles Wells", "BOS", "F", 3.2, 1.7, 5.5),
@@ -89,7 +97,6 @@ def teams(players: list[dict[str, Any]], days: list[str]) -> dict[str, object]:
 
 def slate() -> dict[str, object]:
     """Two games. Player 100 + n plays for the home team, 200 + n for the away team."""
-    first = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
     pages: dict[str, object] = {}
     listed = []
     for n, (home, away) in enumerate((("NYK", "BOS"), ("DEN", "OKC"))):
@@ -97,7 +104,7 @@ def slate() -> dict[str, object]:
         squads: dict[str, Any] = {}
         for side, start, name in (("home", 100, "North"), ("away", 200, "South")):
             squad = []
-            for k, who in enumerate(first):
+            for k, who in enumerate(FIRST):
                 weight = 34.0 - 3 * k
                 hurt = k == 8
                 squad.append(
@@ -201,6 +208,8 @@ def slate() -> dict[str, object]:
         }
         stat = dict(mean=12.3, p10=5, p25=8, p50=12, p75=16, p90=21)
         listed.append(row)
+        page, pages[f"props/{i}.bin"] = drawn(home, away)
+        pages[f"props/{i}"] = page | dict(id=i)
         pages[f"games/{i}"] = row | dict(
             ranges={
                 k: {q: round(row[k] + v, 1) for q, v in spread.items()}
@@ -249,6 +258,31 @@ def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
     return dict(
         players=rows, alerts=[dict(game_id="0022600500", team="NYK", out=gone, gains=gains)]
     )
+
+
+@cache
+def drawn(home: str, away: str) -> tuple[dict[str, object], bytes]:
+    """Made-up draws of one game. The first two home players score together."""
+    rng, n = Random(800), 1500
+    points = [[rng.randint(95, 130) for _ in range(n)] for _ in range(2)]
+    columns, people = list(points), []
+    lift = [rng.gauss(0, 5) for _ in range(n)]
+    order = [start + k for start in (100, 200) for k in range(9)]
+    for i in order:
+        k = i % 100
+        box = [
+            [max(0, round(rng.gauss(mean * (1 - k / 12), mean / 3) + (lift[j] if i < 102 and not s else 0)))
+             for j in range(n)]
+            for s, mean in enumerate((25, 9, 6, 3, 1, 1, 3, 2))
+        ]  # fmt: skip
+        columns += [[255 if i == 101 and j % 5 == 0 else v for j, v in enumerate(c)] for c in box]
+    data = b"".join(bytes(c) for c in columns)
+    d = props.Draws(data, order, n)
+    for i in order:
+        side, k = ("home", "North") if i < 200 else ("away", "South"), i % 100
+        people.append(dict(id=i, name=f"{FIRST[k]} {side[1]}", side=side[0], linked=False,
+                           minutes=34.0 - 2 * k, **props.summary(d, i)))  # fmt: skip
+    return dict(id="", home=home, away=away, draws=n, order=order, players=people), data
 
 
 def synthetic() -> dict[str, object]:

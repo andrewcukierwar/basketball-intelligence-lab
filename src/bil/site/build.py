@@ -21,12 +21,12 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import fantasy, profiles, record, teams
+from bil.site import fantasy, profiles, props, record, teams
 from bil.site import library as lib
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.3"
+SCHEMA = "1.4"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -280,6 +280,33 @@ def track_record(e: Edition, s: Season, capture: Path) -> Made:
     )  # fmt: skip
 
 
+def chances(e: Edition, listed: list[Made]) -> tuple[dict[str, Made], dict[str, bytes]]:
+    """Each game's players with their ranges, and the draws that answer questions about them."""
+    from bil.evaluation.m12_live_season import load
+
+    games = {g["game_id"]: g for g in e.table("games")}
+    minutes = {(p["game_id"], p["player_id"]): p for p in e.table("players")}
+    known = {p["id"] for p in listed}
+    pages, files = {}, {}
+    for i, held in load(e.file("props", "props.pkl")).items():
+        d = props.Draws(held["data"], held["players"], held["draws"])
+        people = []
+        for p in held["players"]:
+            row = minutes[i, p]
+            if row["minutes"] >= props.PLAYS:
+                people.append({
+                    "id": p, "name": row["player"], "linked": p in known,
+                    "side": "home" if row["team_id"] == games[i]["home_team_id"] else "away",
+                    "minutes": round(row["minutes"], 1), **props.summary(d, p),
+                })  # fmt: skip
+        pages[i] = {"id": i, "home": games[i]["home"], "away": games[i]["away"], "draws": d.draws,
+                    "order": held["players"], "players": people}  # fmt: skip
+        files[i] = held["data"]
+    if pages.keys() != games.keys():
+        raise SourceError("the draws are for other games than the export")
+    return pages, files
+
+
 def build(root: Path, now: datetime) -> Path:
     """One new site folder. It appears whole or not at all."""
     e = Edition.open(root)
@@ -304,6 +331,7 @@ def build(root: Path, now: datetime) -> Path:
     explain_players(e, s, capture, listed, people, results, minutes)
     slate, today = forecasts(e)
     stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
+    odds, draws = chances(e, listed)
     pages: dict[str, Any] = {
         "edition": meta,
         "players": {
@@ -315,16 +343,19 @@ def build(root: Path, now: datetime) -> Path:
         "teams": team_pages(e, s, listed, results, minutes),
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
+        **{f"props/{i}": p for i, p in odds.items()},
         **{f"games/{i}": g for i, g in today.items()},
         **{f"players/{i}": p for i, p in people.items()},
     }
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)
-    for folder in ("players", "games"):
+    for folder in ("players", "games", "props"):
         (staging / folder).mkdir(parents=True)
     for name, page in pages.items():
         text = json.dumps(page, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
         (staging / f"{name}.json").write_text(text + "\n", encoding="utf-8")
+    for name, data in draws.items():
+        (staging / f"props/{name}.bin").write_bytes(data)
     os.replace(staging, target)
     pointer = root / "site/latest.json"
     temporary = pointer.with_suffix(".new")

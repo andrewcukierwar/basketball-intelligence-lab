@@ -36,6 +36,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `teams.json` | Every team's results, strength, rotation, lineups |
 | `games.json`, `games/<id>.json` | Today's forecasts, ranges, reports, player lines, and the numbers behind the what-if tool |
 | `fantasy.json` | Rates, minutes and availability of every regular player, and today's openings |
+| `props/<game>.json`, `.bin` | Players' ranges, and every simulated draw as one byte a number |
 | `record.json` | Track Record |
 
 ## Players
@@ -108,6 +109,16 @@ change; teams that have not reported are treated as having nobody listed.
   #792's confirmed effect of absent teammates on points and assists: the `downstream` step runs the line model again as if nobody were out.
 
 Left out: players under 12 minutes a game, players who have not played this season, and players on no single current roster.
+
+## Player chances (#800)
+
+`/research/props` gives the chance of stats in one game, alone or up to five together, and the range of two or three players' fantasy points together.
+
+- The nightly `props` step simulates each game 5,000 times with #795's simulator and saves every draw, with corrected blocks and fouls. `bil.site.props` counts; the web
+  server imports that file.
+- One player's stats are counted together, and so are a player and the game's total. Different players are multiplied.
+- Every kind of question offered passed the calibration limits: [m13-props.md](research/m13-props.md). Refused: a team win, rebounds + assists, and any leg under 3% or over 97%.
+- Fantasy points use DraftKings' published scoring. No betting line, price or payout appears on the page.
 
 ## Track Record
 

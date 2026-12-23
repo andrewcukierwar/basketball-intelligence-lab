@@ -517,3 +517,33 @@ footer {
     font-size: 4rem;
   }
 }
+.leg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 8px;
+}
+.leg select,
+.leg input {
+  padding: 7px;
+  max-width: 15em;
+}
+.leg input {
+  width: 5em;
+}
+.big {
+  font-size: 2.2rem;
+}
+button.plain {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+[role="group"] button[aria-pressed="true"] {
+  color: inherit;
+  border-bottom: 2px solid;
+}

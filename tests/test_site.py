@@ -174,6 +174,11 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
             {"players": [{"game_id": "0022600003", "player_id": 101, "pts": 1.3, "ast": 0.2}]}
         )
     )
+    (run / "props.pkl").write_bytes(
+        pickle.dumps(
+            {"0022600003": {"players": [7], "draws": 1000, "data": bytes(2000) + bytes([3]) * 8000}}
+        )
+    )
     _panel(run / "season")
     _library(root / "library")
     pool = [SimpleNamespace(game_id=22500001 + n, season=2025, day=date(2025, 11, 1 + n),
@@ -187,7 +192,8 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     (run / "joint.json").write_text(json.dumps({"joint_context": made}))
     for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
                        ("attribution", "attribution.parquet"), ("whatif", "whatif.json"),
-                       ("outlook", "outlook.json"), ("downstream", "usage.json")):  # fmt: skip
+                       ("outlook", "outlook.json"), ("downstream", "usage.json"),
+                       ("props", "props.pkl")):  # fmt: skip
         listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
@@ -326,6 +332,9 @@ def test_build(tmp_path: Path) -> None:
     one = next(t for t in squads["teams"] if t["abbreviation"] == "T1")
     assert (one["wins"], one["losses"], one["margin"]) == (1, 1, 0.0)
     assert one["lineups"] == []  # two possessions are far under the floor
+    [chance] = _page(made, "props/0022600003")["players"]
+    assert (chance["side"], chance["linked"], chance["pra"]["p50"]) == ("home", True, 9)
+    assert (made / "props/0022600003.bin").stat().st_size == 10000
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0
