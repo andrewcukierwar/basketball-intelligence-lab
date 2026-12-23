@@ -23,7 +23,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,7 @@ from bil.site.source import Edition
 EVERY = 5.0  # seconds between looks
 BACK = 60.0  # seconds of play a correction may take back
 ABANDON = timedelta(hours=12)  # after the first forecast of a game that never ends
+RECENT = timedelta(days=2)  # logs of older days are not looked at
 #: What a bad file can raise. It must not stop the other games.
 PROBLEMS = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError)
 CHART = "points"
@@ -66,8 +67,26 @@ class Game:
     def shown(self) -> dict[str, Any] | None:
         return self.row and {CHART: [], **self.row, "problem": self.trouble}
 
-    def read(self, path: Path, clock: Callable[[], datetime]) -> bool:
-        """Take the file if it is new and good. Returns whether the forecast changed."""
+    def line(self, row: Mapping[str, Any]) -> str:
+        """For the log, with all that a new watcher needs to go on."""
+        before = {"margin": self.margin, "total": self.total, "home": self.home, "away": self.away}
+        held = {k: v for k, v in row.items() if k != CHART}
+        return json.dumps({"game": self.id, "before": before, **held}, allow_nan=False)
+
+    @classmethod
+    def resumed(cls, id_: str, day: str, said: Sequence[Mapping[str, Any]]) -> Game:
+        """A game from its log, after the watcher was started again."""
+        b = said[0]["before"]
+        g = cls(id_, day, b["home"], b["away"], b["margin"], b["total"])
+        g.row = {k: v for k, v in said[-1].items() if k not in ("game", "before")}
+        g.began = datetime.fromisoformat(said[0]["made"])
+        return g
+
+    def read(self, path: Path, clock: Callable[[], datetime], log: Path) -> bool:
+        """Take the file if it is new and good. Returns whether the forecast changed.
+
+        A forecast counts only once it is in the log, so what was shown can be scored.
+        """
         try:
             stamp = path.stat().st_mtime_ns
             if stamp == self.stamp:
@@ -75,20 +94,24 @@ class Game:
             text = path.read_bytes().decode()
             self.stamp = stamp
             made = self._made(json.loads(text)["game"], datetime.fromtimestamp(stamp / 1e9, UTC))
+            self.trouble = None
+            if made is None:
+                return False
+            if self.row and self.row["revision"] == made["revision"]:
+                self.row = {**made, "made": self.row["made"]}
+                return False
+            row = {**made, "made": _text(clock())}
         except FileNotFoundError:
             return False
         except PROBLEMS as error:
             self.trouble = f"{type(error).__name__}: {error}"[:200]
             return False
-        self.trouble = None
-        if made is None:
+        try:
+            _append(log, self.line(row))
+        except OSError as error:
+            self.trouble, self.stamp = f"the log: {error}"[:200], 0  # tried again at the next look
             return False
-        old = self.row
-        self.row = {**made, "made": _text(clock())}
-        self.began = self.began or clock()
-        if old and old["revision"] == made["revision"]:
-            self.row["made"] = old["made"]
-            return False
+        self.row, self.began = row, self.began or clock()
         return True
 
     def _made(self, sent: Mapping[str, Any], received: datetime) -> dict[str, Any] | None:
@@ -97,6 +120,8 @@ class Game:
         actions = sent["actions"]
         newest = feed.happened(actions)
         if not actions or newest is None:
+            if self.row:
+                raise ValueError("the feed lost its plays")
             return None
         version = feed.version(actions)
         events = feed.events(actions, self.home, self.away)
@@ -104,17 +129,20 @@ class Game:
         last = rows[-1]
         if last["checking"]:
             raise inplay.Broken("a new score does not follow from the one before it")
+        digest = hashlib.sha256(repr((events, self.margin, self.total)).encode()).hexdigest()[:16]
         if self.row:
-            if version < datetime.fromisoformat(self.row["version"]) or (
-                version == datetime.fromisoformat(self.row["version"])
-                and len(events) < self.row["events"]
+            # A correction carries a new time. Without one, only added lines show which file is newer.
+            seen = datetime.fromisoformat(self.row["version"])
+            if version < seen or (
+                version == seen
+                and digest != self.row["revision"]
+                and len(events) <= self.row["events"]
             ):
                 raise ValueError("the feed sent an older file")
             if last["played"] < self.row["played"] - BACK or (self.row["over"] and not last["over"]):  # noqa: E501  # fmt: skip
                 raise ValueError("the game went back")
-        digest = hashlib.sha256(repr((events, self.margin, self.total)).encode()).hexdigest()
         return {
-            **last, "events": len(events), "revision": digest[:16], "version": version.isoformat(),
+            **last, "events": len(events), "revision": digest, "version": version.isoformat(),
             "received": _text(received), "happened": newest.isoformat(), CHART: replay.points(rows),
         }  # fmt: skip
 
@@ -144,7 +172,8 @@ class Watch:
         e = Edition.open(self.live)
         self.day = e.day.isoformat()
         (self.folder / self.day).mkdir(parents=True, exist_ok=True)
-        going = {i: g for i, g in self.games.items() if g.row and not g.row["over"]}
+        held = self.games if self.pointer else self.unfinished()
+        going = {i: g for i, g in held.items() if g.row and not g.row["over"]}
         today = {}
         for r in e.table("games"):
             i = r["game_id"]
@@ -154,25 +183,26 @@ class Watch:
                 continue
             g = Game(i, self.day, r["home_team_id"], r["away_team_id"], r["margin"], r["total"])
             said = records(self.log(g))
-            if said:  # the watcher was started again during the game
-                g.margin, g.total = (said[0]["before"][k] for k in ("margin", "total"))
-                g.row = {k: v for k, v in said[-1].items() if k not in ("game", "before")}
-                g.began = datetime.fromisoformat(said[0]["made"])
-            today[i] = g
+            today[i] = Game.resumed(i, self.day, said) if said else g
         self.games, self.pointer = going | today, text
+
+    def unfinished(self) -> dict[str, Game]:
+        """Games of earlier days that a stopped watcher was following."""
+        out = {}
+        for path in self.folder.glob("*/*.jsonl"):
+            day = path.parent.name
+            if day < self.day and day >= (date.fromisoformat(self.day) - RECENT).isoformat():
+                said = records(path)
+                if said and self.clock() - datetime.fromisoformat(said[0]["made"]) <= ABANDON:
+                    out[path.stem] = Game.resumed(path.stem, day, said)
+        return out
 
     def look(self) -> int:
         """One look at every file. Returns how many forecasts changed."""
         self.slate()
         news = 0
         for g in list(self.games.values()):
-            if g.read(self.feed / f"{g.id}.json", self.clock) and g.row:
-                news += 1
-                line = {"game": g.id, "before": {"margin": g.margin, "total": g.total}, **g.row}
-                _append(
-                    self.log(g),
-                    json.dumps({k: v for k, v in line.items() if k != CHART}, allow_nan=False),
-                )
+            news += g.read(self.feed / f"{g.id}.json", self.clock, self.log(g))
             if g.day != self.day and g.row and (
                 g.row["over"] or (g.began and self.clock() - g.began > ABANDON)
             ):  # fmt: skip
@@ -218,7 +248,7 @@ def score(folder: Path, finals: Mapping[str, tuple[int, int]] | None = None) -> 
 
     ``finals`` are both teams' points from another source. A game that is not in it, or that ended
     otherwise in the log, is left out and counted. ``feed_seconds`` runs from the play to the saved
-    file, and ``our_seconds`` from there to the forecast. A reader's page asks every 10 seconds.
+    file, and ``our_seconds`` from there to the forecast, both for the first file with that content. A reader's page asks every 10 seconds.
     """
     rows: list[tuple[str, float, bool]] = []
     late: list[float] = []

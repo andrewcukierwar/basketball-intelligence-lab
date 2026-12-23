@@ -56,7 +56,7 @@ def events(capture: Path) -> dict[str, list[tuple[inplay.Event, int | None]]]:
                 real = inplay.HOME if off in ten[:5] else inplay.AWAY
             score = (home, away) if kind in SCORING and None not in (home, away) else None
             out[game].append((
-                inplay.Event(int(number), int(period), float(left), kind, side, score, bool(foul), bool(keeps)),
+                inplay.Event(int(number), int(period), float(left), kind, side, score, bool(foul), bool(keeps), 1 if kind == "free_throw" else None),
                 real,
             ))  # noqa: E501  # fmt: skip
     return dict(out)

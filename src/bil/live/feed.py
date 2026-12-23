@@ -10,14 +10,14 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from bil.site.inplay import AWAY, HOME, Event
 
 CLOCK = re.compile(r"PT(\d+)M(\d+(?:\.\d+)?)S")
 SLACK = 10.0  # seconds
-SHOTS = ("2pt", "3pt", "heave")
+WORTH = {"2pt": 2, "3pt": 3, "heave": 3, "freethrow": 1}
 #: Free throws after which the shooting team often keeps the ball, so the last shot does not say
 KEEPS = ("technical", "flagrant", "clear-path", "away-from-play", "transition take")
 KINDS = {"rebound": "rebound", "turnover": "turnover", "foul": "foul", "jumpball": "jump_ball"}
@@ -35,12 +35,12 @@ def event(a: Mapping[str, Any], home: int, away: int) -> Event:
     side = _side(a.get("teamId"), home, away)
     made = a.get("shotResult") == "Made"
     kind, keeps, foul = KINDS.get(action, "other"), False, False
-    if action in SHOTS:
-        kind = "made_shot" if made else "missed_shot"
-    elif action == "freethrow":
+    if action == "freethrow":
         kind = "free_throw"
         shot, _, of = sub.partition(" of ")
         keeps = not made or shot != of or about in KEEPS
+    elif action in WORTH:
+        kind = "made_shot" if made else "missed_shot"
     elif action == "foul":
         foul = sub == "personal" and about != "double"
     elif action == "jumpball":
@@ -53,7 +53,7 @@ def event(a: Mapping[str, Any], home: int, away: int) -> Event:
     return Event(
         number=int(a["actionNumber"]), period=int(a["period"]), left=60 * int(clock[1]) + float(clock[2]),
         kind=kind, side=side, score=(int(a["scoreHome"]), int(a["scoreAway"])) if scored else None,
-        team_foul=foul, keeps_ball=keeps,
+        team_foul=foul, keeps_ball=keeps, worth=WORTH.get(action),
     )  # fmt: skip
 
 
@@ -72,13 +72,18 @@ def events(actions: Sequence[Mapping[str, Any]], home: int, away: int) -> list[E
     return out
 
 
+def _time(text: Any) -> datetime:
+    at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    if at.tzinfo is None:
+        raise ValueError(f"{text} has no time zone")
+    return at.astimezone(UTC)
+
+
 def version(actions: Sequence[Mapping[str, Any]]) -> datetime:
     """When the file was last changed: its newest action or correction."""
-    times = [str(a[k]) for a in actions for k in ("timeActual", "edited") if a.get(k)]
-    return max(datetime.fromisoformat(t.replace("Z", "+00:00")) for t in times)
+    return max(_time(a[k]) for a in actions for k in ("timeActual", "edited") if a.get(k))
 
 
 def happened(actions: Sequence[Mapping[str, Any]]) -> datetime | None:
     """When the newest action took place, by the scorer's clock."""
-    times = [str(a["timeActual"]) for a in actions if a.get("timeActual")]
-    return max(datetime.fromisoformat(t.replace("Z", "+00:00")) for t in times) if times else None
+    return max((_time(a["timeActual"]) for a in actions if a.get("timeActual")), default=None)
