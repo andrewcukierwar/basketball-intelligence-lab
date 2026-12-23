@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
-from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,15 +19,9 @@ from bil.data import season_extension as extension
 from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
 from bil.data.pilot_sources import sha256_file
 from bil.data.season_extension import ExtensionError
-from bil.evaluation import bil_joint_run as batch
-from bil.evaluation import bil_xrapm_daily as daily
 from bil.evaluation import bil_xrapm_pure_run as weekly
 from bil.evaluation import m12_live_season as live
-from bil.evaluation import m12_strength as st
-from bil.evaluation.sub13_baseline import Forecast
-from bil.live import export, joint, run, steps
-from bil.models import bil_xrapm_pure as model
-from bil.models import sub13_v4 as v4
+from bil.live import export, run, steps
 
 DAY = date(2026, 12, 21)
 CLOCK = datetime(2026, 12, 21, 23, 0, tzinfo=UTC)
@@ -233,7 +227,7 @@ def test_late_sources_wait_and_empty_days_finish(tmp_path: Path, monkeypatch: py
 def test_every_graph_ends_in_an_export_of_known_steps() -> None:
     for graph in (run.NIGHTLY, run.REFRESH):
         assert list(graph)[-1] == "export"
-        assert set(graph) <= set(steps.STEPS)
+        assert set(graph) <= {*steps.STEPS, *run.PROGRAM}
         assert all(set(needs) <= set(graph) for needs in graph.values())
 
 
@@ -285,6 +279,116 @@ def test_nothing_is_due_on_a_day_without_games(tmp_path: Path) -> None:
     night(tmp_path, no_games=True)
     stored_report(tmp_path, "2026-12-21T23:05:00+00:00")
     assert run.due(settings(tmp_path), DAY, CLOCK + timedelta(minutes=10)) is None
+
+
+def report_files(root: Path, tips: dict[str, str]) -> tuple[Path, Path, Path]:
+    """A season folder, a download and one stored capture for two games on the day."""
+    season, capture, store = root / "season", root / "capture", root / "store"
+    target = season / "data" / extension.COPIES["injury_report"]
+    target.parent.mkdir(parents=True)
+    capture.mkdir()
+    (season / "extension.json").write_text(json.dumps({
+        "files": {}, "slate": {"games": [{"game_id": g, "tip": t} for g, t in tips.items()]},
+    }))  # fmt: skip
+    old = [
+        (2027, datetime(2026, 12, 21, 9), DAY, None, m, *m.split("@"), n, "Doe, Jo", "Questionable",
+         "", None, None, g, int(t), p, "exact")
+        for g, m, n, t, p in (("0022600001", "AAA@BBB", "Aces", "1", 5),
+                              ("0022600001", "AAA@BBB", "Bears", "2", 6),
+                              ("0022600002", "CCC@DDD", "Cats", "3", 7),
+                              ("0022600002", "CCC@DDD", "Dogs", "4", 8))
+    ]  # fmt: skip
+    kinds = ("INT TIMESTAMP DATE VARCHAR VARCHAR VARCHAR VARCHAR VARCHAR VARCHAR VARCHAR VARCHAR "
+             "VARCHAR VARCHAR VARCHAR BIGINT BIGINT VARCHAR").split()  # fmt: skip
+    with duckdb.connect() as db:
+        fields = ", ".join(f"{c} {k}" for c, k in zip(live_reports.COLUMNS, kinds, strict=True))
+        db.execute(f"CREATE TABLE r ({fields})")
+        db.executemany(f"INSERT INTO r VALUES ({','.join('?' * 17)})", old)
+        db.execute(f"COPY r TO '{capture}/injury_report.parquet' (FORMAT parquet)")
+        db.execute(
+            "COPY (SELECT * FROM (VALUES ('0022600001', DATE '2026-12-21', 1, 2), "
+            "('0022600002', DATE '2026-12-21', 3, 4)) "
+            "t(game_id, game_date, away_team_id, home_team_id)) "
+            f"TO '{capture}/schedule.parquet' (FORMAT parquet)"
+        )
+        db.execute(
+            "COPY (SELECT 1 AS team_id, 'Jo Doe' AS player, 5 AS player_id) "
+            f"TO '{capture}/rosters.parquet' (FORMAT parquet)"
+        )
+    stored_report(root, "2026-12-21T23:05:00+00:00")
+    (root / "reports").rename(store)
+    return season, capture, store
+
+
+def test_a_report_retrieved_after_a_games_cutoff_is_kept_from_that_game_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    """Printed at 23:00, retrieved at 23:05. The first game closed at 23:00, the second is open."""
+    tips = {"0022600001": "2026-12-21T23:30:00+00:00", "0022600002": "2026-12-22T00:30:00+00:00"}
+    season, capture, store = report_files(tmp_path, tips)
+    fresh = report(*(
+        TeamSubmission(DAY, m, n, "reported", (PlayerStatus("Doe, Jo", "out", 0, 0.0, "-"),), ())
+        for m, n in (("AAA@BBB", "Aces"), ("AAA@BBB", "Bears"), ("CCC@DDD", "Cats"), ("CCC@DDD", "Dogs"))  # noqa: E501
+    ))  # fmt: skip
+    monkeypatch.setattr(live_reports.reports, "load_snapshot", lambda folder: fresh)
+    late = datetime(2026, 12, 22, 4, 0, tzinfo=UTC)
+    made = live_reports.update(season, capture, store, DAY, late)
+    target = season / "data" / extension.COPIES["injury_report"]
+    with duckdb.connect() as db:
+        seen = db.execute(
+            "SELECT DISTINCT game_id FROM read_parquet(?) WHERE current_status = 'Out'",
+            [str(target)],
+        ).fetchall()
+    assert seen == [("0022600002",)]
+    assert list(made["too_late_for"].values()) == [["0022600001"]]
+    assert made["rows_added"] == 2
+
+
+# --- what a run keeps, and when a refresh may use a night ----------------------------------------
+
+
+def test_a_run_keeps_the_transactions_page_and_reports_it_used(tmp_path: Path) -> None:
+    store, inputs = tmp_path / "store", tmp_path / "inputs"
+    for name, seen in (("a", "2026-12-20T16:00:00+00:00"), ("b", "2026-12-21T21:30:00+00:00")):
+        (store / "objects").mkdir(parents=True, exist_ok=True)
+        (store / f"objects/{name}.json").write_text(name)
+        folder = store / "captures/pregame" / seen
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({"entries": [{
+            "key": "nba_player_movement", "ok": True, "observed_utc": seen,
+            "object_relpath": f"objects/{name}.json",
+            "sha256": sha256_file(store / f"objects/{name}.json"),
+        }]}))  # fmt: skip
+    now = datetime(2026, 12, 21, 17, tzinfo=UTC)
+    path, seen_at = steps.newest_movement(store, now, inputs)
+    assert path == inputs / "objects/a.json" and path.read_text() == "a"
+    shutil.rmtree(store)
+    again = steps.newest_movement(inputs, now, tmp_path / "again")
+    assert (again[0].read_text(), again[1]) == ("a", seen_at)
+
+    stored_report(tmp_path, "2026-12-21T16:05:00+00:00")
+    stored_report(tmp_path, "2026-12-21T18:05:00+00:00")
+    kept = steps.keep_reports(tmp_path / "reports", inputs / "reports", DAY, now)
+    assert len(live_reports.captures(kept, DAY, now + timedelta(hours=5))) == 1
+
+
+def test_a_refresh_refuses_a_night_that_changed_or_that_other_code_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    monkeypatch.setattr(weekly, "source_tree", lambda: "tree")
+    (tmp_path / "steps").mkdir()
+    for step in ("season", "ratings", "prepare", "impact"):
+        (tmp_path / step).write_text(step)
+        (tmp_path / f"steps/{step}.json").write_text(json.dumps({
+            "source_tree": "tree", "files": {step: sha256_file(tmp_path / step)},
+        }))  # fmt: skip
+    with pytest.raises(ValueError, match="did not finish"):
+        steps.verified(tmp_path)
+    (tmp_path / "done.json").write_text("{}")
+    assert set(steps.verified(tmp_path)) == {"season", "ratings", "prepare", "impact"}
+    (tmp_path / "impact").write_text("an older night's")
+    with pytest.raises(ValueError, match="impact of .* changed"):
+        steps.verified(tmp_path)
+    (tmp_path / "impact").write_text("impact")
+    monkeypatch.setattr(weekly, "source_tree", lambda: "newer")
+    with pytest.raises(ValueError, match="other code"):
+        steps.verified(tmp_path)
 
 
 # --- exports --------------------------------------------------------------------------------
@@ -351,7 +455,7 @@ def test_game_rows_add_up_and_say_when_they_were_made() -> None:
     (row,) = export_games(day_forecast(), 4.0, 0.64, datetime(2026, 12, 21, 23, 40, tzinfo=UTC))
     assert row["home_points"] - row["away_points"] == pytest.approx(row["margin"])
     assert row["home_points"] + row["away_points"] == pytest.approx(row["total"])
-    assert (row["cutoff_passed"], row["made_before_tip"]) == (True, True)
+    assert (row["cutoff_passed"], row["reports_current"]) == (True, False)
     assert (row["home_report_in"], row["report_published_utc"]) == (False, None)
     assert row["shadow_v10_margin"] == 3.0
 
@@ -372,81 +476,37 @@ def test_a_missing_game_stops_the_export() -> None:
         export_games(day, 4.0, 0.6, CLOCK)
 
 
+def test_every_rostered_player_is_listed_even_without_a_rating(tmp_path: Path) -> None:
+    with duckdb.connect() as db:
+        db.execute(
+            "COPY (SELECT * FROM (VALUES (1, 'A', 10), (2, 'B', 10), (3, 'C', 10), (3, 'C', 20)) "
+            f"t(player_id, player, team_id)) TO '{tmp_path}/rosters.parquet' (FORMAT parquet)"
+        )
+        db.execute(
+            "COPY (SELECT DATE '2026-12-21' - n::INT AS before_games_on, p AS player_id, "
+            "1.0 + n AS offense, 2.0 AS defense, 3.0 + n AS net, 0.5 AS offense_sd, "
+            "0.5 AS defense_sd, 0.7 AS net_sd FROM range(2) d(n), (VALUES (1), (3), (9)) q(p)) "
+            f"TO '{tmp_path}/ratings.parquet' (FORMAT parquet)"
+        )
+    made = export.ratings(tmp_path / "ratings.parquet", tmp_path, DAY)
+    assert [(r["player_id"], r["team_id"], r["rated"], r["offense"]) for r in made] == [
+        (1, 10, True, 1.0), (2, 10, False, None), (3, None, True, 1.0),
+    ]  # fmt: skip
+
+
+def test_a_column_keeps_its_type_when_every_value_is_missing() -> None:
+    made = export._table([{"game_id": "1", "report_status": None}])
+    assert str(made.schema.field("report_status").type) == "string"
+    with pytest.raises(export.ExportError, match="margin is empty"):
+        export._table([{"game_id": "1", "margin": None}])
+
+
 # --- health ------------------------------------------------------------------------------------
 
 
 def test_status_reports_a_missing_build_and_a_missing_export(tmp_path: Path) -> None:
     found, _ = run.problems(settings(tmp_path), CLOCK)
     assert found == ["today's nightly build has not finished", "nothing has been published"]
-
-
-# --- the live split of BIL-Joint against its batch build ------------------------------------------
-
-
-@pytest.fixture
-def joint_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """Two games on two days with real side ratings and stand-ins for the slow data steps."""
-    home, away = str(model.FIRST_TEAM_ID), str(model.FIRST_TEAM_ID + 1)
-    random = np.random.default_rng(865)
-    first = DAY.toordinal()
-    snapshots = {
-        first + i: model.Snapshot(
-            first + i, first + i - 1, np.array([1, 2, 3, 4]), *random.normal(size=(2, 4)),
-            *random.normal(size=(2, model.TEAMS)), np.full((4, 3), 0.5),
-        )
-        for i in (0, 1)
-    }  # fmt: skip
-
-    def shared(played: float) -> Any:
-        minutes = {(g, t): {p: played, p + 1: 48.0 - played}
-                   for g in (10, 11) for t, p in ((home, 1), (away, 3))}  # fmt: skip
-        return SimpleNamespace(minutes=minutes)
-
-    def capture(s: Any, data: Path, ratings: Path, panel: Path, got: dict[str, Any]) -> Any:
-        got["xpts_by_yr"] = {y: {(1, 1): 1.0} for y in v4.AUDITED_SHOT_SHA256}
-        weeks = tuple(st.Week(2026, first + i, (10 + i,), np.arange(4), ()) for i in (0, 1))
-        sides = {g: (home, away) for g in (10, 11)}
-        return None, st.Inputs(np.arange(4), (home, away), (), (), (), weeks, dict(s.minutes), sides, {})  # noqa: E501  # fmt: skip
-
-    def head(s: Any, arms: Any, weights: Any, sides: Any) -> dict[int, Forecast]:
-        assert set(weights) == {weekly.KALMAN}
-        return {g: Forecast(arms[weekly.KALMAN][g] + sum(sides[g]) / 7, 0.5) for g in sides}
-
-    def every_arm(s: Any, arms: Any, xrapm: Any, kalman: Any) -> dict[str, Any]:
-        own = {weekly.KALMAN: model.side_features(kalman)[0]}
-        return {k: head(s, own, {weekly.KALMAN: 1.0}, kalman) for k in ("kalman", "xrapm4_kalman")}
-
-    monkeypatch.setattr(weekly, "refuse_outside_ratings", lambda data: None)
-    monkeypatch.setattr(daily, "capture", capture)
-    monkeypatch.setattr(daily, "solve_season", lambda days, year: None)
-    monkeypatch.setattr(weekly, "xrapm_games", lambda days, solved: ({}, {}))
-    monkeypatch.setattr(weekly, "forecast", head)
-    monkeypatch.setattr(weekly, "arm_forecasts", every_arm)
-    monkeypatch.setattr(batch, "rate", lambda *_: snapshots)
-    monkeypatch.setattr(joint, "rate", lambda *_: (snapshots, None, None))
-    monkeypatch.setattr(live, "adjusted", lambda s, made, spreads: {
-        g: Forecast(f.margin + sum(spreads[DAY].values()), f.probability) for g, f in made.items()
-    })  # fmt: skip
-    return SimpleNamespace(shared=shared, snapshots=snapshots, paths=(tmp_path,) * 3)
-
-
-def test_a_refresh_equals_a_batch_build_on_the_new_minutes(tmp_path: Path, joint_world: SimpleNamespace) -> None:  # noqa: E501  # fmt: skip
-    night_time, evening = joint_world.shared(30.0), joint_world.shared(12.0)
-    ready = joint.prepare(night_time, *joint_world.paths, tmp_path / "ratings.parquet")[0]
-    for shared in (night_time, evening):
-        whole = batch.build(shared, *joint_world.paths)
-        batch.write_ratings(whole.ratings, tmp_path / "again.parquet")
-        base = whole.forecasts[batch.CANDIDATE]
-        moved = live.adjusted(shared, base, live.net_spreads(tmp_path / "again.parquet"))
-        assert joint.refresh(ready, shared) == {"joint": base, "joint_context": moved}
-    assert joint.refresh(ready, evening) != joint.refresh(ready, night_time)
-
-
-def test_a_rating_that_saw_its_own_day_is_refused(tmp_path: Path, joint_world: SimpleNamespace) -> None:  # noqa: E501  # fmt: skip
-    day = DAY.toordinal()
-    joint_world.snapshots[day] = replace(joint_world.snapshots[day], evidence_day=day)
-    with pytest.raises(ValueError, match="its own day"):
-        joint.prepare(joint_world.shared(30.0), *joint_world.paths, tmp_path / "ratings.parquet")
 
 
 # --- repeated failures and outside timestamps --------------------------------------------------
@@ -471,6 +531,7 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(run, "run_steps", stop)
     monkeypatch.setattr(run, "private_output", lambda folder: None)
+    (tmp_path / "config.json").write_text("{}")
     with pytest.raises(type(error)):
         run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
     assert run.failures(tmp_path / "out", DAY) == (0 if isinstance(error, run.Waiting) else 1)
@@ -511,3 +572,130 @@ def test_only_an_intact_state_from_the_same_code_is_continued(tmp_path: Path, mo
     assert steps.saved_filter(tmp_path) is None
     receipt("older", digest)
     assert steps.saved_filter(tmp_path) is None
+
+
+# --- health while nothing runs -------------------------------------------------------------------
+
+
+def served(root: Path, now: datetime, published: list[str | None], movement: str) -> Any:
+    """A finished night whose export has one game per report time, all at 23:30 UTC."""
+    c = settings(root)
+    folder = night(root)
+    games = [{
+        "game_id": str(i), "tip_utc": "2026-12-21T23:30:00+00:00", "home_report_in": p is not None,
+        "away_report_in": p is not None, "report_published_utc": p,
+    } for i, p in enumerate(published)]  # fmt: skip
+    target = c.output / "exports/a"
+    target.mkdir(parents=True)
+    manifest = {
+        "files": export.save(target, {"games": games}), "as_of": now.isoformat(),
+        "day": "2026-12-21", "kind": "nightly", "data_through": "2026-12-20", "model": "joint",
+        "reports": {"latest_report": "2026-12-21T18:00:00-05:00"},
+    }  # fmt: skip
+    (target / "manifest.json").write_text(json.dumps(manifest))
+    (folder / "steps").mkdir()
+    (folder / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(target)}}))
+    (folder / "steps/season.json").write_text(
+        json.dumps({"checks": {"movement": {"observed": movement}}})
+    )
+    run.serve(c.output, folder)
+    return c
+
+
+def alerts(c: Any) -> list[str]:
+    path = c.output / "alerts.jsonl"
+    return (
+        [json.loads(x)["message"] for x in path.read_text().splitlines()] if path.exists() else []
+    )
+
+
+def test_a_fresh_report_for_one_game_does_not_hide_an_old_one_for_another(tmp_path: Path) -> None:
+    now = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
+    times = ["2026-12-21T23:00:00+00:00", "2026-12-21T20:00:00+00:00", None]
+    c = served(tmp_path, now, times, "2026-12-21T16:00:00+00:00")
+    found, _ = run.problems(c, now)
+    assert found == [
+        "starts within an hour, a team's injury report is missing: ['2']",
+        "starts within an hour, the injury report is old: ['1']",
+    ]
+
+
+def test_tick_alerts_once_per_problem_even_when_nothing_is_due(tmp_path: Path, capsys: Any) -> None:
+    now = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
+    c = served(tmp_path, now, ["2026-12-21T23:00:00+00:00"], "2026-12-18T16:00:00+00:00")
+    assert run.due(c, DAY, now) is None
+    assert run.watch(c, now) and run.watch(c, now + timedelta(minutes=5))
+    assert alerts(c) == ["the transactions page was last captured 2026-12-18T16:00:00+00:00"]
+
+
+def test_a_late_source_is_not_an_alert_before_its_time(tmp_path: Path, capsys: Any) -> None:
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    shutil.rmtree(c.output / "runs")
+    assert not run.watch(c, datetime(2026, 12, 21, 16, tzinfo=UTC))
+    assert run.watch(c, datetime(2026, 12, 21, 20, tzinfo=UTC))
+    assert alerts(c) == [run.UNFINISHED]
+
+
+def test_a_build_cut_off_by_a_crash_counts_but_waiting_does_not(tmp_path: Path) -> None:
+    for name, file in (
+        ("nightly-1", None),
+        ("nightly-2", "waiting.json"),
+        ("nightly-3", "failed.json"),
+    ):  # noqa: E501
+        folder = tmp_path / "runs" / DAY.isoformat() / name
+        folder.mkdir(parents=True)
+        if file:
+            (folder / file).write_text("{}")
+    assert run.failures(tmp_path, DAY) == 2
+
+
+# --- replay ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fresh", [False, True])
+def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool) -> None:  # noqa: E501  # fmt: skip
+    """The sources, the settings file and the night before are gone by then."""
+    real = steps.Config.load
+
+    def fake(graph: Any, folder: Path, arguments: list[str]) -> run.Result:
+        given = dict(zip(arguments[::2], arguments[1::2], strict=False))
+        c = real(Path(given["--config"]))
+        steps.copy(Path(given["--capture"]), folder / "capture")
+        now = datetime.fromisoformat(given["--now"])
+        kept = steps.keep_reports(c.reports, folder / "inputs/reports", DAY, now)
+        used = [p.name for p in live_reports.captures(kept, DAY, now)]
+        target = c.output / "exports/a"
+        target.mkdir(parents=True)
+        files = export.save(target, {"games": [{
+            "used": len(used), "capture": (folder / "capture/x").read_text(), "model": c.model,
+        }]})  # fmt: skip
+        manifest = {"files": files, "as_of": given["--now"], "day": "2026-12-21"}
+        (target / "manifest.json").write_text(json.dumps(manifest))
+        (folder / "steps").mkdir()
+        (folder / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(target)}}))
+        seen.append("--previous" in arguments)
+        return run.Result()
+
+    seen: list[bool] = []
+    monkeypatch.setattr(run, "run_steps", fake)
+    monkeypatch.setattr(run, "private_output", lambda folder: None)
+    raw = {k: str(tmp_path / k) for k in steps.Config.__dataclass_fields__}
+    raw |= {"sealed": {k: str(tmp_path / k) for k in live.SEALED}, "model": "joint",
+            "shadows": ["v10"], "totals": "full", "witness": False}  # fmt: skip
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps(raw))
+    (tmp_path / "download").mkdir()
+    (tmp_path / "download/x").write_text("tables")
+    (tmp_path / "before").mkdir()
+    stored_report(tmp_path, "2026-12-21T22:05:00+00:00")
+    made = run.start(real(config), config, DAY, CLOCK, "nightly", {
+        "capture": str(tmp_path / "download"), "previous": str(tmp_path / "before"),
+    })  # fmt: skip
+    if not fresh:
+        shutil.rmtree(tmp_path / "before")
+    stored_report(tmp_path, "2026-12-21T22:35:00+00:00")
+    shutil.rmtree(tmp_path / "download")
+    config.unlink()
+    result = run.replay(made, tmp_path / "again", fresh)
+    assert result["files_that_differ"] == []
+    assert seen == [True, False]

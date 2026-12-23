@@ -24,7 +24,6 @@ from bil.data import live_reports, live_slate, sdv_live, season_audit
 from bil.data import season_extension as extension
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation import bil_xrapm_pure_run as weekly
-from bil.evaluation import m12_actual as actual
 from bil.evaluation import m12_line_minutes as lm
 from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_live_season as live
@@ -36,6 +35,7 @@ from bil.models.m12_anchored_sim import Constants
 
 ROOT = Path(__file__).resolve().parents[3]
 NO_GAMES, NOT_READY = 3, 4  # exit codes
+MOVEMENT_AGE = timedelta(hours=36)  # the page is captured twice a day
 MODELS = ("joint_context", "joint", "v10")
 
 
@@ -81,8 +81,14 @@ class Config:
 # --- season data ----------------------------------------------------------------
 
 
-def newest_movement(store: Path, now: datetime) -> tuple[Path, datetime]:
-    """The last good capture of the transactions page made by ``now``."""
+def copy(source: Path, target: Path) -> None:
+    """A clone on APFS, so it takes almost no space. Links stay links."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["/bin/cp", "-Rc", str(source), str(target)], check=True)
+
+
+def newest_movement(store: Path, now: datetime, inputs: Path) -> tuple[Path, datetime]:
+    """The last good capture of the transactions page made by ``now``, copied to ``inputs``."""
     for folder in sorted((store / "captures/pregame").iterdir(), reverse=True):
         manifest = folder / "manifest.json"
         if not manifest.is_file():
@@ -92,8 +98,18 @@ def newest_movement(store: Path, now: datetime) -> tuple[Path, datetime]:
                 seen = datetime.fromisoformat(entry["observed_utc"])
                 path = store / entry["object_relpath"]
                 if seen <= now and sha256_file(path) == entry["sha256"]:
-                    return path, seen
+                    copy(manifest, inputs / manifest.relative_to(store))
+                    copy(path, inputs / entry["object_relpath"])
+                    return inputs / entry["object_relpath"], seen
     raise ValueError("no usable capture of the transactions page")
+
+
+def keep_reports(store: Path, inputs: Path, day: date, now: datetime) -> Path:
+    """Copies of every injury report this run may use, laid out as in the store."""
+    inputs.mkdir(parents=True)
+    for folder in live_reports.captures(store, day, now):
+        copy(folder, inputs / folder.relative_to(store))
+    return inputs
 
 
 def missing_games(capture: Path, through: date) -> dict[str, list[str]]:
@@ -147,10 +163,11 @@ class NotReady(ValueError):
 
 def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     """Yesterday's data, checked, then today's games and the newest injury reports."""
-    day, folder = a.day, a.folder / "season"
-    capture = a.capture or a.folder / "capture"
+    day, folder, capture = a.day, a.folder / "season", a.folder / "capture"
     if a.capture is None:
         sdv_live.capture(capture)
+    else:
+        copy(a.capture, capture)
     through = day - timedelta(days=1)
     if not live_slate.scheduled(capture, day):
         raise live_slate.NoGames(f"no regular-season games on {day}")
@@ -161,7 +178,9 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     commit = subprocess.run(
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
     ).stdout.strip()
-    movement = newest_movement(c.movements, a.now)
+    movement = newest_movement(c.movements, a.now, a.folder / "inputs/movements")
+    if a.now - movement[1] > MOVEMENT_AGE and not a.accept_stale_movements:
+        raise ValueError(f"the transactions page was last captured {movement[1].isoformat()}")
     extension.build(c.main, folder, capture, movement, c.panel, through, commit, ROOT)
     audit = season_audit.run(folder, [])
     problems = [
@@ -173,7 +192,8 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     if changed and any(v["lost"] for v in changed.values()) and not a.accept_lost_rows:
         raise ValueError(f"the source dropped rows the last build had: {changed}")
     slate = live_slate.add(folder, c.main, capture, day, ROOT)
-    reports = live_reports.update(folder, capture, c.reports, day, a.now)
+    kept = keep_reports(c.reports, a.folder / "inputs/reports", day, a.now)
+    reports = live_reports.update(folder, capture, kept, day, a.now)
     return {
         "through": through.isoformat(), "games": len(slate["games"]), "missing": missing,
         "movement": {"path": str(movement[0]), "observed": movement[1].isoformat()},
@@ -190,13 +210,30 @@ def ratings(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return m12_live_ratings.build(folder / "data", panel, c.ratings, config, folder / "684")
 
 
+def verified(night: Path) -> dict[str, str]:
+    """Hashes of a finished night's receipts, after checking its files and that this code made them."""
+    if not (night / "done.json").exists():
+        raise ValueError(f"{night.name} did not finish")
+    tree, found = weekly.source_tree(), {}
+    for step in ("season", "ratings", "prepare", "impact"):
+        path = night / f"steps/{step}.json"
+        record = json.loads(path.read_text())
+        if record["source_tree"] != tree:
+            raise ValueError(f"other code made {night.name}: run nightly again")
+        for name, digest in record["files"].items():
+            if sha256_file(night / name) != digest:
+                raise ValueError(f"{name} of {night.name} changed after it was made")
+        found[step] = sha256_file(path)
+    return found
+
+
 def reports(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     """A copy of the night's season folder with the newest injury reports."""
-    folder = a.folder / "season"
-    # -c clones on APFS, so the copy takes almost no space; links stay links.
-    subprocess.run(["/bin/cp", "-Rc", str(a.nightly / "season"), str(folder)], check=True)
-    capture = a.capture or a.nightly / "capture"
-    return live_reports.update(folder, capture, c.reports, a.day, a.now)
+    folder, receipts = a.folder / "season", verified(a.nightly)
+    copy(a.nightly / "season", folder)
+    kept = keep_reports(c.reports, a.folder / "inputs/reports", a.day, a.now)
+    made = live_reports.update(folder, a.nightly / "capture", kept, a.day, a.now)
+    return {**made, "nightly_steps": receipts}
 
 
 # --- forecasts ---------------------------------------------------------------------
@@ -324,17 +361,6 @@ def downstream(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"games": len(places), "players": int(at.size)}
 
 
-def impact(c: Config, a: argparse.Namespace) -> dict[str, Any]:
-    """#794's season part: what players' minutes were worth so far. Hindsight, not a forecast."""
-    folder = enter(a)
-    weeks = pure.load_suite(a.folder / "suite.pkl").weeks
-    slim = [w[:5] for w in weeks if w[0] < a.day]
-    made = actual.season_impact(folder / extension.PANEL_CACHE, slim, extension.YEAR)
-    rows = [actual.postgame(r) for r in made["players"]]
-    write(a.folder / "impact.json", {"players": rows, "checks": made["checks"], "prior_day": made["prior_day"]})  # noqa: E501  # fmt: skip
-    return dict(made["checks"])
-
-
 def publish(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return export.publish(c, a.folder, a.nightly or a.folder, a.day, a.now, weekly.source_tree())
 
@@ -352,14 +378,15 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl",)),
-    "impact": (impact, ("impact.json",)),
     "export": (publish, ()),
 }
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None, known: Mapping[str, tuple[Any, tuple[str, ...]]] = STEPS
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("step", choices=STEPS)
+    parser.add_argument("step", choices=known)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--day", type=date.fromisoformat, required=True)
@@ -369,18 +396,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--capture", type=Path, help="use this capture; download nothing")
     parser.add_argument("--allow-missing", nargs="*", default=[], metavar="GAME")
     parser.add_argument("--accept-lost-rows", action="store_true")
+    parser.add_argument("--accept-stale-movements", action="store_true")
     a = parser.parse_args(argv)
     if a.now.tzinfo is None:
         parser.error("--now needs a time zone")
-    run, files = STEPS[a.step]
+    run, files = known[a.step]
     try:
         checks = run(Config.load(a.config), a)
     except live_slate.NoGames as reason:
         print(reason)
         return NO_GAMES
     except NotReady as reason:
-        if a.capture is None:  # the next try downloads its own
-            shutil.rmtree(a.folder / "capture")
+        shutil.rmtree(a.folder / "capture")  # the next try downloads its own
         print(reason)
         return NOT_READY
     receipts = a.folder / "steps"

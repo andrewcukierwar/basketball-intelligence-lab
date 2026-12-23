@@ -2,7 +2,9 @@
 
 The SportsDataverse file updates about once a day. The #55 job stores the official report every
 hour. This module turns those stored reports into rows of the same file, using only captures
-retrieved by ``now``. Player numbers come from the names already matched this season, then from
+retrieved by ``now``, and for each game only those retrieved 30 minutes before its tip-off. The
+source file has no retrieval times, so its rows count from the time printed on them, as in the
+tests of past seasons. Player numbers come from the names already matched this season, then from
 the season's rosters. A name without one match stays in the table without a number, as the source
 file does, and is listed in the result.
 """
@@ -27,6 +29,7 @@ from bil.data import season_extension as extension
 
 ET = ZoneInfo("America/New_York")
 NOT_SUBMITTED = "NOT YET SUBMITTED"
+LEAD = timedelta(minutes=30)
 LOOSE_REASON = "unattributed_reason_row"
 COLUMNS = (
     "season", "report_datetime", "game_date", "game_time", "report_matchup", "away_team_abbr",
@@ -155,6 +158,12 @@ def update(
             games[day, f"{codes[away]}@{codes[home]}"] = game, away, home
         have = {t for (t,) in db.execute(
             "SELECT DISTINCT report_datetime FROM r WHERE game_date = ?", [day]).fetchall()}  # fmt: skip
+        # When each game stops taking reports. A report can be printed before and retrieved after.
+        closes = {
+            str(g["game_id"]): datetime.fromisoformat(g["tip"]) - LEAD
+            for g in record.get("slate", {}).get("games", [])
+        }
+        late: dict[str, list[str]] = {}
         missing: set[str] = set()
         skipped: dict[str, str] = {}
         examples: list[Any] = []
@@ -180,6 +189,16 @@ def update(
                 differ += len(ours ^ set(theirs))
                 examples += [(name, *map(str, x)) for x in sorted(ours ^ set(theirs), key=str)]
                 continue
+            closed = sorted(
+                {
+                    str(x[13])
+                    for x in fresh
+                    if x[13] in closes and report.available_at > closes[x[13]]
+                }
+            )
+            if closed:
+                late[name] = closed
+                fresh = [x for x in fresh if x[13] not in closed]
             if fresh:
                 db.executemany(f"INSERT INTO r VALUES ({','.join('?' * len(COLUMNS))})", fresh)
                 have.add(at)
@@ -199,7 +218,7 @@ def update(
     stamp = latest[0].replace(tzinfo=ET) if latest and latest[0] else None
     result = {
         "now": now.isoformat(), "latest_report": stamp.isoformat() if stamp else None,
-        "captures": used, "captures_skipped": skipped, "rows_added": added, "names_without_a_number": sorted(missing),
+        "captures": used, "captures_skipped": skipped, "too_late_for": late, "rows_added": added, "names_without_a_number": sorted(missing),
         "teams_not_submitted": sorted(t for (t,) in waiting),
     }  # fmt: skip
     if compare:

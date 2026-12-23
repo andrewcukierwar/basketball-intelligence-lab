@@ -27,6 +27,7 @@ from bil.evaluation.sub13_development import private_output, write
 
 SCHEMA = "1.0"
 LEAD = timedelta(minutes=30)
+REPORT_AGE = timedelta(hours=2)  # the store adds a report every hour from 9:05 to 22:05
 LABEL = "Experimental"
 CENTRAL = (0.10, 0.25, 0.50, 0.75, 0.90)
 LIMITS = {"margin": (-45.0, 45.0), "total": (170.0, 290.0), "pace": (80.0, 120.0)}
@@ -72,6 +73,7 @@ def games(
             t: bool(report and report.team_statuses(t) is not None) for t in (g["home"], g["away"])
         }  # noqa: E501
         published = report.published if report and any(sent.values()) else None
+        known = min(now, tip - LEAD)
         margin, chance = made[chosen][str(g["id"])]
         row = {
             "game_id": f"{g['id']:010d}", "date": slate["day"], "tip_utc": tip.isoformat(),
@@ -85,7 +87,10 @@ def games(
             "home_report_in": sent[g["home"]], "away_report_in": sent[g["away"]],
             "report_published_utc": published.astimezone(UTC).isoformat() if published else None,
             "report_cutoff_utc": (tip - LEAD).isoformat(),
-            "cutoff_passed": now >= tip - LEAD, "made_before_tip": now < tip,
+            "cutoff_passed": now >= tip - LEAD,
+            "reports_current": bool(
+                published and all(sent.values()) and known - published <= REPORT_AGE
+            ),
         }  # fmt: skip
         for name in ("margin", "total", "home", "away"):
             label = f"{name}_points" if name in ("home", "away") else name
@@ -164,27 +169,29 @@ def simulation(day: Mapping[str, Any]) -> tuple[Rows, Rows]:
                     continue  # too few appearances to describe
                 for name, columns in anchored.COMBOS.items():
                     combined.append({
-                        "game_id": key, "player_id": person, "stat": name,
+                        "game_id": key, "team_id": int(g["home"] if home else g["away"]),
+                        "player_id": person, "stat": name,
                         **_sample("sum", lines[:, columns].sum(1)),
                     })  # fmt: skip
     return whole, combined
 
 
 def ratings(path: Path, capture: Path, day: date) -> Rows:
-    """Each rostered player's rating before the day's games, per 100 possessions."""
+    """Every rostered player, with a rating before the day's games if BIL-Joint has one."""
     with duckdb.connect() as db:
         cursor = db.execute(
-            "SELECT player_id, any_value(p.player) AS player, any_value(p.team_id) AS team_id, "
-            "any_value(offense), any_value(defense), any_value(net), any_value(offense_sd), "
-            "any_value(defense_sd), any_value(net_sd) FROM read_parquet(?) r "
-            "JOIN read_parquet(?) p USING (player_id) WHERE before_games_on = ? "
-            "GROUP BY 1 HAVING count(*) = 1 ORDER BY 1",
-            [str(path), str(capture / "rosters.parquet"), day],
+            "SELECT p.*, offense, defense, net, offense_sd, defense_sd, net_sd FROM ("
+            "SELECT player_id, any_value(player), CASE WHEN count(DISTINCT team_id) = 1 "
+            "THEN any_value(team_id) END FROM read_parquet(?) GROUP BY 1) p LEFT JOIN "
+            "(SELECT * FROM read_parquet(?) WHERE before_games_on = ?) r USING (player_id) "
+            "ORDER BY 1",
+            [str(capture / "rosters.parquet"), str(path), day],
         )
         fields = ("offense", "defense", "net", "offense_sd", "defense_sd", "net_sd")
         return [
-            {"before_games_on": day.isoformat(), "player_id": int(i), "player": n, "team_id": int(t),  # noqa: E501
-             **{k: _number(v) for k, v in zip(fields, values, strict=True)}}
+            {"before_games_on": day.isoformat(), "player_id": int(i), "player": n,
+             "team_id": None if t is None else int(t), "rated": values[0] is not None,
+             **{k: None if v is None else _number(v) for k, v in zip(fields, values, strict=True)}}
             for i, n, t, *values in cursor.fetchall()
         ]  # fmt: skip
 
@@ -208,6 +215,24 @@ def _names(capture: Path) -> tuple[dict[int, str], dict[str, str]]:
     return people, teams
 
 
+#: Fields that can be empty in every row of a table, and their type then
+OPTIONAL = {
+    "report_published_utc": pa.string(), "report_status": pa.string(), "player": pa.string(),
+    "team_id": pa.int64(),
+}  # fmt: skip
+
+
+def _table(rows: Rows) -> Any:
+    """A column keeps its type on a day when all its values are missing."""
+    made = pa.Table.from_pylist(rows)
+    for i, field in enumerate(made.schema):
+        if pa.types.is_null(field.type):
+            if field.name not in OPTIONAL:
+                raise ExportError(f"{field.name} is empty")
+            made = made.set_column(i, field.name, made[field.name].cast(OPTIONAL[field.name]))
+    return made
+
+
 def save(folder: Path, tables: Mapping[str, Rows]) -> dict[str, Any]:
     """Both formats of every table, with their hashes."""
     files: dict[str, Any] = {}
@@ -216,7 +241,7 @@ def save(folder: Path, tables: Mapping[str, Rows]) -> dict[str, Any]:
             raise ExportError(f"{name} is empty")
         text = json.dumps(rows, indent=1, allow_nan=False, ensure_ascii=False)
         (folder / f"{name}.json").write_text(text + "\n", encoding="utf-8")
-        pq.write_table(pa.Table.from_pylist(rows), folder / f"{name}.parquet")
+        pq.write_table(_table(rows), folder / f"{name}.parquet")
         for kind in ("json", "parquet"):
             file = f"{name}.{kind}"
             files[file] = {"rows": len(rows), "sha256": sha256_file(folder / file)}
@@ -251,11 +276,13 @@ def point(root: Path, folder: Path, manifest: Mapping[str, Any]) -> bool:
 
 
 def publish(c: Any, folder: Path, nightly: Path, day: date, now: datetime, tree: str) -> dict[str, Any]:  # noqa: E501  # fmt: skip
+    """Seal the export in its own folder. The runner points ``latest.json`` at it once it is done."""
     from bil.evaluation.m12_live_season import load
 
     record = json.loads((folder / "season/extension.json").read_text())
-    run = json.loads((nightly / "run.json").read_text())
-    capture = Path(run["capture"]) if run["capture"] else nightly / "capture"
+    capture = nightly / "capture"
+    mine = json.loads((folder / "run.json").read_text())
+    earlier = folder / "steps/reports.json"  # only a refresh has it
     held, kept = load(folder / "day.pkl"), load(folder / "kept.pkl")["reports"]
     saved = {k: v for f in ("joint", "v10") for k, v in json.loads((folder / f"{f}.json").read_text()).items()}  # noqa: E501  # fmt: skip
     made = {k: saved[k] for k in (c.model, *c.shadows)}
@@ -278,17 +305,22 @@ def publish(c: Any, folder: Path, nightly: Path, day: date, now: datetime, tree:
     staging = target.with_name(f".{target.name}")
     staging.mkdir(parents=True)
     files = save(staging, tables)
+    written = datetime.now(UTC)  # the real clock, unlike ``now``
     manifest = {
         "schema": SCHEMA, "label": LABEL, "prospective_claim": False, "market_input": False,
         "day": day.isoformat(), "kind": kind, "as_of": now.astimezone(UTC).isoformat(),
-        "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "written_at": written.isoformat(timespec="seconds"), "clock_given": mine["clock_given"],
+        "made_before_tip": {g["game_id"]: written < datetime.fromisoformat(g["tip_utc"])
+                            for g in tables["games"]},
         "data_through": record["through"], "model": c.model, "shadows": list(c.shadows),
         "totals": c.totals, "source_tree": tree, "reports": record["reports"],
         "steps": {p.stem: sha256_file(p) for p in sorted((folder / "steps").glob("*.json"))},
+        "nightly": nightly.name,
+        "nightly_steps": json.loads(earlier.read_text())["checks"]["nightly_steps"]
+        if earlier.exists() else None,
         "files": files,
     }  # fmt: skip
     write(staging / "manifest.json", manifest)
     os.replace(staging, target)
     verify(target)
-    newest = point(c.output, target, manifest)
-    return {"folder": str(target), "latest": newest, "rows": {k: len(v) for k, v in tables.items()}}
+    return {"folder": str(target), "rows": {k: len(v) for k, v in tables.items()}}

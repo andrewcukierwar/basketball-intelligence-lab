@@ -51,7 +51,7 @@ def close(a: Any, b: Any) -> None:
         x, y = a[day], b[day]
         assert (x.cutoff, x.evidence_day) == (y.cutoff, y.evidence_day)
         for k in ("players", "offense", "defense", "team_offense", "team_defense", "spread"):
-            np.testing.assert_allclose(getattr(x, k), getattr(y, k), atol=1e-9, err_msg=k)
+            np.testing.assert_allclose(getattr(x, k), getattr(y, k), rtol=0, atol=1e-9, err_msg=k)
 
 
 def night(n: int, saved: Any = None, **change: Any) -> tuple[Any, Any, int | None]:
@@ -106,3 +106,15 @@ def test_a_day_already_played_is_refused() -> None:
     blocks, prior, who, days, shot = world(4)
     with pytest.raises(ValueError, match="already has possessions"):
         resume.ratings(blocks, prior, who, days[:-1], shot)
+
+
+@pytest.mark.parametrize(("change", "after"), [(0.9e-9, DAYS[3][1]), (1.1e-9, None)])
+def test_one_players_prior_may_move_only_by_rounding_error(change: float, after: int | None) -> None:  # noqa: E501  # fmt: skip
+    """The saved state is then reused, and stays within the same tiny distance of a full run."""
+    saved = night(4)[1]
+    blocks, prior, who, days, shot = world(5)
+    prior = {d: (o.copy(), v) for d, (o, v) in prior.items()}
+    prior[DAYS[1][1]][0][3, 0] += change / j.SETTINGS.filter.shrink
+    made, _, continued = resume.ratings(blocks, prior, who, days, shot, saved)
+    assert continued == after
+    close(made, j.joint_ratings(blocks, prior, who, days, shot))
