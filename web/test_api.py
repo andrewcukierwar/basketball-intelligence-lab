@@ -109,5 +109,6 @@ def test_roster_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert len(deal["years"]) == 2
     assert client.get(f"/api/roster/rest?player={first['id']}&days=1").json()["rested"] == 1
     for bad in ("trade", "trade?move=1:nyk", f"trade?move={first['id']}:NYK", "deal?player=999&pay=3",
-                "deal?player=1&pay=nan", "deal?player=1&pay=3&spend=nan", "rest?player=1&days=-1"):  # fmt: skip
+                f"deal?player={first['id']}&pay=nan", f"deal?player={first['id']}&pay=3&spend=nan",
+                f"rest?player={first['id']}&days=1&first=x", "trade?sign=NYK:99:20", "rest?player=1&days=-1"):  # fmt: skip
         assert client.get(f"/api/roster/{bad}").status_code == 422, bad

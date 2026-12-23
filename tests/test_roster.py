@@ -47,6 +47,11 @@ def test_a_trade_moves_value_between_teams(held: dict[str, Any]) -> None:
     lost = sum(chance(e) - chance(e - d) for e, d in left)
     assert one["now"]["wins"] == pytest.approx(-lost, abs=0.006)
     assert one["now"]["low"] < one["now"]["wins"] < one["now"]["high"]
+    # Player 1's doubt moves both teams, so it counts twice when they meet.
+    alone = roster.trade(held, {1: "CCC"})["teams"]
+    assert {t["team"] for t in alone} == {"AAA", "CCC"}
+    [came] = roster.trade(held, {}, [("CCC", 5.0, 30.0)])["teams"]
+    assert came["points"] == pytest.approx(0.5 * 6 * 30 / 48 * 0.8, abs=0.01)
     [gone] = roster.trade(held, {3: ""})["teams"]
     assert gone["points"] > 0  # worse than whoever replaces them
 
@@ -71,32 +76,45 @@ def test_contracts_cost_what_wins_cost(held: dict[str, Any]) -> None:
     for bad in ([], [1.0] * 7, [-1.0], [float("nan")]):
         with pytest.raises(roster.Impossible):
             roster.deal(held, 1, bad, 1.0, 0.05)
-    assert roster.picks(held)[0] == [3.0] * 4
+    assert first["surplus"] and roster.deal(held, 1, [60.0, 70.0], 1.0, 0.05, 180.0)["broken"] == [
+        "maximum", "raises", "second_apron",
+    ]  # fmt: skip
+    assert roster.deal(held, 1, [40.0], 1.0, 0.05, 165.0)["over"] == "tax"
+    best = roster.picks(held)[0]
+    assert best["wins"] == [3.0] * 4 and best["salary"] == pytest.approx(66.9)
+    assert best["surplus"] == pytest.approx(best["worth"] - best["salary"], abs=0.11)
 
 
 def test_rest_takes_the_games_that_cost_least(held: dict[str, Any]) -> None:
-    made = roster.rest(held, 1, 1, False)
+    made = roster.rest(held, 1, 1)
     assert [g["opponent"] for g in made["games"]] == ["BBB", "CCC", "CCC", "BBB"]
     assert [g["rest"] for g in made["games"]] == [False, False, True, False]  # already won
     assert made["cost"] < made["usual"] < made["worst"]
-    pair = roster.rest(held, 1, 0, True)
+    pair = roster.rest(held, 1, 0, "pairs")
     assert [g["rest"] for g in pair["games"]].count(True) == 1
     assert pair["games"][0]["first"] and pair["games"][1]["second"]
-    assert roster.rest(held, 1, 82, False)["rested"] == 4
+    assert roster.rest(held, 1, 82)["rested"] == 4
+    assert roster.rest(held, 1, 0, "dense")["rested"] == 1  # four games in six days
 
 
 def test_a_readers_salary_file(held: dict[str, Any], tmp_path: Path) -> None:
     file = tmp_path / "pay.csv"
     file.write_text('player_id,2027-28,2026-27\n1,"$60,000,000","$170,000,000"\n2,,10000000\n')
-    pay = roster.contracts(file)
+    pay = roster.contracts(file, 2026)
     assert pay == {1: [170.0, 60.0], 2: [10.0]}
     rows = roster.payrolls(held, pay, {1: "BBB", 2: ""})
     assert [(r["team"], r["before"], r["after"], r["over"]) for r in rows] == [
         ("AAA", 170.0, 0, None), ("BBB", 10.0, 180.0, "cap"),
     ]  # fmt: skip
+    rich = {1: [215.0], 2: [3.0], 3: [4.0]}
+    assert roster.payrolls(held, rich, {2: "AAA"})[0]["rule"] == "more salary back"
+    assert roster.payrolls(held, rich, {2: "CCC", 3: "BBB"})[0]["rule"] is None
+    file.write_text("player_id,2027-28\n1,5\n")
+    with pytest.raises(ValueError):  # it must say what this season pays
+        roster.contracts(file, 2026)
     file.write_text("player_id,2026-27\n1,5\n1,6\n")
     with pytest.raises(ValueError):
-        roster.contracts(file)
+        roster.contracts(file, 2026)
 
 
 def test_the_worth_of_a_move_is_recovered() -> None:

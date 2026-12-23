@@ -1842,5 +1842,5 @@ V2 remains the event source of record.
 - **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
 - **Context.** #802 asks for trade, contract and rest tools. JALEN's ratings are too young to learn five-year changes from, and nothing had tested whether a rating moves with a player.
 - **Decision.** Add #793's yearly changes to JALEN's ratings; they beat carrying ratings forward at one to five years. Multiply what a trade moves by 0.66, the slope found in 2,037 mid-season moves, and add its error to the range. Ship no salaries: readers type them or name a file in `BILL_CONTRACTS`. Plan rest by win chance only.
-- **Consequences.** In the last three seasons the worth of a move could not be told from zero, and the page says that the evidence is weak. Salary files from public repositories need their own source decision. Trade rules, exceptions and the health benefit of rest are not modelled.
+- **Consequences.** In the last three seasons the worth of a move could not be told from zero, and the page says that the evidence is weak. Salary files from public repositories need their own source decision. A few cap rules are checked; exceptions, salary matching and the health benefit of rest are not.
 - **Links:** [guide](site.md), [results](research/m13-values.md), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)
