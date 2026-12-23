@@ -726,8 +726,12 @@ def test_movers_leave_out_noise_and_keep_hindsight_apart() -> None:
     assert [r["id"] for r in made["box"]["below"]] == [2]
     assert [r["id"] for r in made["hindsight"]["lucky"]] == [1]
     assert [r["id"] for r in made["hindsight"]["unlucky"]] == [2]
-    assert "luck" not in json.dumps({k: v for k, v in made.items() if k != "hindsight"})
-    assert made["typical"] == {"rating": 2.9, "impact": 5.9}
+    assert (made["typical"], made["hindsight"]["typical"]) == (2.9, 5.9)
+    for d in people.values():  # other hindsight changes nothing outside its own part
+        d["happened"] = None
+    other = movers.page(rows, people, {}, "2026-12-22")
+    assert other.pop("hindsight") == {"lucky": [], "unlucky": [], "typical": None}
+    assert other == {k: v for k, v in made.items() if k != "hindsight"}
     assert movers.page([], {}, {}, "2026-12-22")["swings"] == {
         "games": 0,
         "most": [],
@@ -751,12 +755,15 @@ def test_swings_are_the_what_if_tools_own_numbers(monkeypatch: pytest.MonkeyPatc
     def squad(*players: tuple[int, str]) -> dict[str, Any]:
         return {"players": [{"id": i, "name": f"P{i}", "status": s} for i, s in players]}
 
-    game = {"home": "AAA", "away": "BBB", "made": "before", "whatif": {"margin_errors": [], "game": {
+    game = {"home": "AAA", "away": "BBB", "made": "before", "report": {"home_in": True, "away_in": False}, "whatif": {"margin_errors": [], "game": {
         "home": squad((1, "none"), (4, "none")), "away": squad((2, "questionable"), (3, "doubtful")),
     }}}  # fmt: skip
-    most, undecided = movers.swings({"1": game})
+    most, undecided = movers.swings({"1": game}, {1, 2})
     # The away player's team is 5 points better with them, though the home margin falls.
     assert [(r["id"], r["team"], r["margin"], r["chance"]) for r in most] == [
         (2, "BBB", 5.0, 0.05), (1, "AAA", 3.0, 0.03), (3, "BBB", 0.0, 0.0),
+    ]  # fmt: skip
+    assert [(r["profile"], r["reported"]) for r in most] == [
+        (True, False), (True, True), (False, False),
     ]  # fmt: skip
     assert [r["id"] for r in undecided] == [2]  # 3 would change nothing

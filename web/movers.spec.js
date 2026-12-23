@@ -92,20 +92,79 @@ test("a saved card keeps tables apart that the page cuts off", async ({
   await expect(page.locator(".stacked")).toHaveCount(0);
 });
 
-test("movers without games or an early season", async ({ page }) => {
+async function changed(page, change) {
   await page.route("**/api/movers*", async (route) => {
     const answer = await route.fetch();
     const data = await answer.json();
-    data.swings = { games: 0, most: [], undecided: [] };
-    data.moves[30] = { since: "2026-09-20", players: 0, up: [], down: [] };
-    data.box.below = [];
+    change(data);
     await route.fulfill({ response: answer, json: data });
   });
   await page.goto("/research/movers");
+}
+
+test("movers before anyone counts, without games", async ({ page }) => {
+  const nobody = { players: 0, up: [], down: [] };
+  await changed(page, (data) => {
+    data.swings = { games: 0, most: [], undecided: [] };
+    data.moves = {
+      14: { since: "2026-10-06", ...nobody },
+      30: { since: "2026-09-20", ...nobody },
+    };
+    data.box = { above: [], below: [] };
+    data.typical = null;
+    data.hindsight = { lucky: [], unlucky: [], typical: null };
+  });
   await expect(page.getByText("No games today.")).toBeVisible();
-  await expect(
-    page.getByText("Nobody.", { exact: true }).first(),
-  ).toBeVisible();
+  await expect(page.getByText("had a rating on Oct 6")).toBeVisible();
   await page.getByRole("button", { name: "30 days" }).click();
-  await expect(page.getByText("not 30 days old yet")).toBeVisible();
+  await expect(page.getByText("had a rating on Sep 20")).toBeVisible();
+  await expect(page.getByText("Nobody.", { exact: true })).toHaveCount(4);
+  for (const held of await page.locator("details.save").all()) {
+    await held.locator("summary").click();
+    const [file] = await Promise.all([
+      page.waitForEvent("download"),
+      held.getByRole("button", { name: "SVG" }).click(),
+    ]);
+    expect(fs.readFileSync(await file.path(), "utf8")).not.toMatch(
+      /±null|undefined|±\s*\(/,
+    );
+  }
+});
+
+test("replays, unrated players and missing reports are named", async ({
+  page,
+}) => {
+  await changed(page, ({ swings }) => {
+    const [first, second] = swings.most;
+    Object.assign(first, { profile: false, reported: false, status: "none" });
+    Object.assign(second, { profile: true, reported: true, status: "none" });
+    for (const r of swings.most) r.made = "before";
+    swings.undecided = [
+      { ...second, status: "questionable", made: "after", name: "Late Case" },
+    ];
+  });
+  const section = page.locator("section", {
+    hasText: "Who tonight’s games depend on",
+  });
+  await expect(section.getByRole("note")).toContainText("REPLAY");
+  await expect(section).not.toContainText("Looking ahead");
+  const rows = section.locator("tbody tr");
+  await expect(rows.nth(0)).toContainText("No report yet");
+  await expect(rows.nth(0).getByRole("link")).toHaveCount(1); // only the game
+  await expect(rows.nth(1)).toContainText("Not listed");
+  await expect(rows.nth(1).getByRole("link")).toHaveCount(2);
+});
+
+test("every player link on the page opens a profile", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/research/movers");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  const links = await page
+    .locator('main a[href^="/players/"]')
+    .evaluateAll((all) => all.map((a) => a.getAttribute("href")));
+  expect(links.length).toBeGreaterThan(5);
+  for (const link of new Set(links))
+    expect((await request.get("/api" + link)).status()).toBe(200);
 });

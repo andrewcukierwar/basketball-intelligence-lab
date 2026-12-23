@@ -8,6 +8,11 @@ const player = {
   text: true,
   show: (r) => <a href={`/players/${r.id}`}>{r.name}</a>,
 };
+/** Players without a rating have no profile to open. */
+const anyone = {
+  ...player,
+  show: (r) => (r.profile ? player.show(r) : r.name),
+};
 const team = {
   key: "team",
   title: "Team",
@@ -45,8 +50,20 @@ function Two({ titles, lists, columns }) {
   );
 }
 
+const MADE = {
+  before: "Forecasts made before tip-off.",
+  after:
+    "REPLAY: some of these forecasts were made after tip-off, from information dated before it.",
+  unproven: "Made by hand, so not proven to be from before tip-off.",
+};
+/** The weakest claim that holds for all these rows. */
+const timing = (rows) =>
+  ["after", "unproven", "before"].find((k) => rows.some((r) => r.made === k));
+const typically = (what, half) =>
+  half == null ? "" : ` ${what} is typically within ±${half} (95% range).`;
+
 const depends = [
-  player,
+  anyone,
   team,
   {
     key: "game",
@@ -62,7 +79,8 @@ const depends = [
     key: "status",
     title: "Injury report",
     text: true,
-    show: (r) => STATUS[r.status],
+    show: (r) =>
+      r.reported || r.status !== "none" ? STATUS[r.status] : "No report yet",
   },
   number("margin", "Points"),
   {
@@ -76,8 +94,7 @@ export function Movers({ data }) {
   const [days, setDays] = useState("14");
   const { moves, box, swings, hindsight } = data;
   const now = moves[days];
-  const early = Object.keys(moves).filter((d) => !moves[d].players);
-  const replay = swings.most.some((r) => r.made === "after");
+  const made = timing([...swings.most, ...swings.undecided]);
   return (
     <>
       <small>JALEN · {shortDay(data.day)}</small>
@@ -102,8 +119,11 @@ export function Movers({ data }) {
             ))}
           </div>
         </div>
-        {early.includes(days) ? (
-          <p>The season is not {days} days old yet.</p>
+        {!now.players ? (
+          <p>
+            No player who counts had a rating on {shortDay(now.since)}, {days}{" "}
+            days ago.
+          </p>
         ) : (
           <Card
             title={`Biggest rating changes since ${shortDay(now.since)}`}
@@ -144,7 +164,7 @@ export function Movers({ data }) {
         <Card
           title="Players whose teams do better or worse than their box scores say"
           kind="estimate"
-          range={`Points per 100 possessions. A rating is typically within ±${data.typical.rating} (95% range), so small gaps mean little.`}
+          range={`Points per 100 possessions.${typically("A rating", data.typical)} Small gaps mean little.`}
           data={box}
         >
           <Two
@@ -174,16 +194,15 @@ export function Movers({ data }) {
         <h2>Who tonight’s games depend on</h2>
         {swings.most.length ? (
           <>
+            {made !== "before" && (
+              <p className="notice" role="note">
+                {MADE[made]}
+              </p>
+            )}
             <Card
               title={`Who the games of ${shortDay(data.day)} depend on`}
               kind="estimate"
-              made={
-                replay
-                  ? "Some of these forecasts were made after tip-off (REPLAY)."
-                  : swings.most.some((r) => r.made === "unproven")
-                    ? "Made by hand, so not proven to be from before tip-off."
-                    : "Forecasts made before tip-off."
-              }
+              made={MADE[made]}
               range="The gap between two forecasts. The final margin itself misses the forecast by about 14 points."
               data={swings}
             >
@@ -194,19 +213,24 @@ export function Movers({ data }) {
               <Table columns={depends} rows={swings.undecided} />
             ) : (
               <p>
-                Nobody who is probable, questionable or doubtful would move a
-                forecast.
+                Nobody listed as probable, questionable or doubtful would move a
+                forecast. Teams without a report yet can still list someone.
               </p>
             )}
           </>
         ) : (
-          <p>No games today.</p>
+          <p>
+            {swings.games
+              ? "No forecast could be made without one player."
+              : "No games today."}
+          </p>
         )}
         <p className="note">
-          <b>Looking ahead.</b> The team’s forecast margin and win chance if the
-          player is available, less the same if they are out. Everyone else
-          stays as listed. For someone who is out, it is what the absence costs.
-          “Pts” are percentage points. Open the game to change more.
+          {made === "before" && <b>Looking ahead. </b>}
+          The team’s forecast margin and win chance if the player is available,
+          less the same if they are out. Everyone else stays as listed. For
+          someone who is out, it is what the absence costs. “Pts” are percentage
+          points. Open the game to change more.
         </p>
       </section>
       <section className="hindsight">
@@ -218,7 +242,7 @@ export function Movers({ data }) {
         <Card
           title="Most and least luck this season"
           kind="hindsight"
-          range={`Points per 100 possessions. Impact on results is typically within ±${data.typical.impact} (95% range).`}
+          range={`Points per 100 possessions.${typically("Impact on results", hindsight.typical) || " No range is available."}`}
           data={hindsight}
         >
           <Two

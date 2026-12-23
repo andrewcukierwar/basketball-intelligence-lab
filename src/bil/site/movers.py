@@ -8,7 +8,7 @@ the day's games. Standard library only, for ``web/invented.py``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
@@ -31,6 +31,11 @@ def _ends(rows: Iterable[Made], key: str, most: int = SHOWN) -> tuple[list[Made]
     return up[:most], down[:most]
 
 
+def _typical(sds: Sequence[float]) -> float | None:
+    """Half of the middle player's 95% range."""
+    return round(1.96 * median(sds), 1) if sds else None
+
+
 def settled(listed: Sequence[Made], regular: int) -> list[Made]:
     """Players with a regular's minutes and a rating about as certain as other regulars'."""
     enough = [p for p in listed if p["minutes"] >= regular]
@@ -38,7 +43,9 @@ def settled(listed: Sequence[Made], regular: int) -> list[Made]:
     return [p for p in enough if p["net_sd"] <= limit]
 
 
-def swings(games: Mapping[str, Mapping[str, Any]]) -> tuple[list[Made], list[Made]]:
+def swings(
+    games: Mapping[str, Mapping[str, Any]], rated: Container[int]
+) -> tuple[list[Made], list[Made]]:
     """How much each game's forecast depends on one player: with them available less without them."""
     found = []
     for i, g in games.items():
@@ -54,6 +61,7 @@ def swings(games: Mapping[str, Mapping[str, Any]]) -> tuple[list[Made], list[Mad
                     continue
                 found.append({
                     "id": p["id"], "name": p["name"], "team": g[side], "status": p["status"],
+                    "profile": p["id"] in rated, "reported": g["report"][f"{side}_in"],
                     "game": i, "home": g["home"], "away": g["away"], "made": g["made"],
                     "margin": round(sign * (with_["margin"] - without["margin"]), 1),
                     "chance": round(
@@ -102,14 +110,11 @@ def page(
                 "sd": h["sd"],
             })  # fmt: skip
     lucky, unlucky = _ends(past, "luck")
-    most, undecided = swings(games)
+    most, undecided = swings(games, people)
     return {
         "day": today, "regular": regular, "wide": WIDE, "players": len(pool), "moves": moves,
-        "typical": {  # half of the middle player's 95% range
-            "rating": round(1.96 * median(p["net_sd"] for p in pool), 1) if pool else None,
-            "impact": round(1.96 * median(r["sd"] for r in past), 1) if past else None,
-        },
+        "typical": _typical([p["net_sd"] for p in pool]),
         "box": {"above": above, "below": below},
         "swings": {"games": len(games), "most": most, "undecided": undecided},
-        "hindsight": {"lucky": lucky, "unlucky": unlucky},
+        "hindsight": {"lucky": lucky, "unlucky": unlucky, "typical": _typical([r["sd"] for r in past])},
     }  # fmt: skip
