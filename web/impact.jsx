@@ -1,16 +1,20 @@
 import React, { useState } from "react";
-import { percent, shortDay, Table } from "./lib.jsx";
+import { shortDay, Table } from "./lib.jsx";
 
 const BOARDS = {
   daily: {
     name: "Updated every morning",
     about:
       "Each game uses the ratings as they stood that morning, before any of the day’s games.",
+    saved:
+      "Its ratings were computed later with today’s model, each from games before that day only, while HIB saved most others on the morning itself.",
   },
   preseason: {
     name: "Before the season",
     about:
       "Every game uses the ratings from before opening night, which never change.",
+    saved:
+      "Its ratings were computed later with today’s model, from games before the season only. HIB also collected some of the others later, from archives or from the maker’s current model.",
   },
 };
 
@@ -150,12 +154,10 @@ export function Impact({ data }) {
               * JALEN is scored locally on HIB’s harness (not yet an official
               HIB submission).
             </b>{" "}
-            Its ratings were computed later with today’s model, each from games
-            before that day only, while HIB saved most others on the morning
-            itself. The model was also chosen partly on this season’s games.
-            Both can flatter JALEN. It rates players for{" "}
-            {percent(board.jalen.coverage)} of the minutes; HIB’s rule sets
-            everyone else to −2.
+            {BOARDS[chosen].saved} The model was also chosen partly on this
+            season’s games. Both can flatter JALEN. It rates players for{" "}
+            {(100 * board.jalen.coverage).toFixed(2)}% of the minutes; HIB’s
+            rule sets everyone else to −2.
           </>
         ) : (
           <b>JALEN’s row is missing today: {board.why}.</b>

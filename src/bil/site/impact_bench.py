@@ -37,9 +37,10 @@ from bil.data.pilot_sources import sha256_file
 from bil.site.source import Edition, rows
 
 SITE = "https://hoopimpactbench.org/"
-SEASON = "2026-27"
+SEASON, OPENING = "2026-27", "2026-10-20"  # the preseason board uses ratings from before this day
 #: board -> its published results; the games it scored are in the file beside it
 BOARDS = {"daily": "live/results/daily.json", "preseason": "live/results/frozen_full.json"}
+NAMES = {"daily": "daily", "preseason": "frozen"}  # what HIB calls them in the files
 GAMES, MINUTES = "live/data/games_2026-27.csv", "live/data/minutes_2026-27.csv"
 RAPM = "live/reference/rapm_last_season_2026-27.csv"
 FILES = (*BOARDS.values(), *(b.replace(".json", "_games.csv") for b in BOARDS.values()), GAMES, MINUTES, RAPM)  # noqa: E501  # fmt: skip
@@ -108,11 +109,15 @@ class Season:
             text = (folder / name).read_text(encoding="utf-8-sig")
             return [r for r in csv.DictReader(io.StringIO(text)) if r["season"] == SEASON]
 
-        scored = {r["game_id"] for r in table(BOARDS[board].replace(".json", "_games.csv"))}
+        same = ("date", "home", "away", "home_pts", "away_pts")
+        scored = {r["game_id"]: [r[k] for k in same]
+                  for r in table(BOARDS[board].replace(".json", "_games.csv"))}  # fmt: skip
         games = sorted((g for g in table(GAMES) if g["game_id"] in scored),
                        key=lambda g: (g["date"], g["game_id"]))  # fmt: skip
         if len(games) != len(scored) or not games:
             raise BenchError(f"the {board} board scored games that the data lacks")
+        if any([g[k] for k in same] != scored[g["game_id"]] for g in games):
+            raise BenchError(f"the {board} board and the data disagree on a game")
         at = {g["game_id"]: i for i, g in enumerate(games)}
         names = sorted({g[s] for g in games for s in ("home", "away")})
         place = {t: i for i, t in enumerate(names)}
@@ -200,11 +205,13 @@ def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
 Ratings = Mapping[tuple[str, int], float]  # (day, player) -> net rating before that day's games
 
 
-def board(folder: Path, name: str, ratings: Ratings, opening: str) -> dict[str, Any]:
+def board(folder: Path, name: str, ratings: Ratings) -> dict[str, Any]:
     """HIB's table and JALEN's row. The preseason board uses the ratings before opening night."""
     published = json.loads((folder / BOARDS[name]).read_text())
     if (published["season"], published["harness_sha256"]) != (SEASON, HARNESS) or published["rules"] != {"min_minutes": 0.0, "replacement": UNRATED}:  # noqa: E501  # fmt: skip
         raise BenchError(f"the {name} board changed its season, code or rules")
+    if (published["board"], published["view"]) != (NAMES[name], "full"):
+        raise BenchError(f"the {name} file holds another board")
     out = {
         **{k: published[k] for k in ("games", "first_game", "scored_through", "updated_utc")},
         "rows": [{
@@ -217,10 +224,11 @@ def board(folder: Path, name: str, ratings: Ratings, opening: str) -> dict[str, 
     }  # fmt: skip
     try:
         s = Season.read(folder, name)
-        if len(s.games) != published["games"]:
+        ends = (s.games[0]["date"], s.games[-1]["date"])
+        if len(s.games) != published["games"] or ends != (published["first_game"], published["scored_through"]):  # noqa: E501  # fmt: skip
             raise BenchError("its files are from different updates")
         check(s, folder, published)
-        days = [opening if name == "preseason" else g["date"] for g in s.games]
+        days = [OPENING if name == "preseason" else g["date"] for g in s.games]
         known = {d for d, _ in ratings}
         if late := sorted(set(days) - known):
             raise BenchError(f"JALEN has no ratings for {late[0]}")
@@ -236,8 +244,8 @@ def board(folder: Path, name: str, ratings: Ratings, opening: str) -> dict[str, 
     return out
 
 
-def morning_ratings(e: Edition) -> tuple[dict[tuple[str, int], float], str]:
-    """JALEN before the games of every day this season, and the season's first day."""
+def morning_ratings(e: Edition) -> Ratings:
+    """JALEN before the games of every day this season."""
     found = rows(
         "SELECT CAST(before_games_on AS VARCHAR) AS day, player_id, net FROM read_parquet(?) "
         "WHERE before_games_on >= ?",
@@ -245,8 +253,7 @@ def morning_ratings(e: Edition) -> tuple[dict[tuple[str, int], float], str]:
     )  # fmt: skip
     if not found:
         raise BenchError("the export has no ratings for this season")
-    made = {(r["day"], int(r["player_id"])): float(r["net"]) for r in found}
-    return made, min(d for d, _ in made)
+    return {(r["day"], int(r["player_id"])): float(r["net"]) for r in found}
 
 
 def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> dict[str, Any]:
@@ -265,11 +272,11 @@ def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> d
         if sha256_file(folder / name) != digest:
             raise BenchError(f"the stored {name} changed")
     e = Edition.open(root)
-    ratings, opening = morning_ratings(e)
+    ratings = morning_ratings(e)
     page = {
         "season": SEASON, "model": e.manifest["model"], "url": SITE,
         "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
-        "boards": {k: board(folder, k, ratings, opening) for k in BOARDS},
+        "boards": {k: board(folder, k, ratings) for k in BOARDS},
     }  # fmt: skip
     path = root / "benchmarks/impact.json"
     path.with_suffix(".new").write_text(json.dumps(page, allow_nan=False, indent=1) + "\n")

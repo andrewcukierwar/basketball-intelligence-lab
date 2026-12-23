@@ -59,7 +59,7 @@ def store(folder: Path, files: dict[str, bytes]) -> None:
 
 
 @pytest.fixture
-def bench(tmp_path: Path) -> dict[str, bytes]:
+def bench(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, bytes]:
     files = hib()
     store(tmp_path / "first", files)
     s = impact_bench.Season.read(tmp_path / "first", "daily")
@@ -71,7 +71,9 @@ def bench(tmp_path: Path) -> dict[str, bytes]:
         "scored_through": "2026-11-18", "updated_utc": "2026-12-23T15:00:00+00:00", "metrics": [],
         "reference": [{"id": "rapm_last_season", "name": "RAPM", "description": "", **made}],
     }  # fmt: skip
-    return files | {p: json.dumps(published).encode() for p in impact_bench.BOARDS.values()}
+    monkeypatch.setattr(impact_bench, "OPENING", "2026-11-01")
+    return files | {p: json.dumps({**published, "board": impact_bench.NAMES[k], "view": "full"}).encode()
+                    for k, p in impact_bench.BOARDS.items()}  # fmt: skip
 
 
 def test_team_ratings_weigh_players_by_minutes(tmp_path: Path) -> None:
@@ -91,23 +93,39 @@ def test_a_row_needs_hibs_own_numbers_and_ratings_for_every_day(bench: dict[str,
     store(folder, bench)
     days = {f"2026-11-{d:02d}" for d in range(1, 19)}
     ratings = {(d, 10 * t + p): float(t) for d in days for t in range(4) for p in range(3)}
-    made = impact_bench.board(folder, "daily", ratings, "2026-11-01")
+    made = impact_bench.board(folder, "daily", ratings)
     assert made["why"] is None and made["jalen"]["coverage"] == pytest.approx(63 / 135, abs=1e-4)
-    fixed = impact_bench.board(folder, "preseason", {k: v for k, v in ratings.items() if k[0] == "2026-11-01"}, "2026-11-01")  # noqa: E501  # fmt: skip
+    fixed = impact_bench.board(folder, "preseason", {k: v for k, v in ratings.items() if k[0] == "2026-11-01"})  # noqa: E501  # fmt: skip
     assert fixed["jalen"] == made["jalen"]  # these ratings never change
     late = {k: v for k, v in ratings.items() if k[0] != "2026-11-18"}
-    assert "no ratings for 2026-11-18" in impact_bench.board(folder, "daily", late, "x")["why"]
+    assert "no ratings for 2026-11-18" in impact_bench.board(folder, "daily", late)["why"]
     path = folder / impact_bench.BOARDS["daily"]
     published = json.loads(path.read_text())
     published["reference"][0]["tests"]["net_rmse"]["interval"][1] += 0.001
     path.write_text(json.dumps(published))
-    refused = impact_bench.board(folder, "daily", ratings, "2026-11-01")
+    refused = impact_bench.board(folder, "daily", ratings)
     assert refused["jalen"] is None and "own numbers" in refused["why"]
     path.write_text(json.dumps({**published, "games": 37}))
-    assert "different updates" in impact_bench.board(folder, "daily", ratings, "x")["why"]
+    assert "different updates" in impact_bench.board(folder, "daily", ratings)["why"]
     path.write_text(json.dumps({**published, "harness_sha256": "new"}))
     with pytest.raises(impact_bench.BenchError):
-        impact_bench.board(folder, "daily", ratings, "2026-11-01")
+        impact_bench.board(folder, "daily", ratings)
+
+
+def test_ratings_from_after_a_game_never_score_it(bench: dict[str, bytes], tmp_path: Path) -> None:
+    ratings = {(f"2026-11-{d:02d}", p): p / 10 for d in range(1, 19) for p in range(40)}
+    late = {k: v for k, v in ratings.items() if k[0] != "2026-11-01"}
+    moved = bench[impact_bench.GAMES].replace(b"2026-11-03", b"2026-11-04")
+    store(tmp_path, bench)
+    # without ratings from before opening night, the next day's do not stand in for them
+    assert "no ratings for 2026-11-01" in impact_bench.board(tmp_path, "preseason", late)["why"]
+    store(tmp_path, {impact_bench.GAMES: moved})
+    refused = impact_bench.board(tmp_path, "daily", ratings)
+    assert refused["jalen"] is None and "disagree on a game" in refused["why"]
+    daily, preseason = impact_bench.BOARDS.values()
+    store(tmp_path, {**bench, daily: bench[preseason]})
+    with pytest.raises(impact_bench.BenchError, match="another board"):
+        impact_bench.board(tmp_path, "daily", ratings)
 
 
 def test_a_failed_fetch_keeps_the_last_copy(bench: dict[str, bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
@@ -127,7 +145,7 @@ def test_a_failed_fetch_keeps_the_last_copy(bench: dict[str, bytes], tmp_path: P
     )
     monkeypatch.setattr(impact_bench, "Edition", edition)
     ratings = {(f"2026-11-{d:02d}", p): 0.5 for d in range(1, 19) for p in range(40)}
-    monkeypatch.setattr(impact_bench, "morning_ratings", lambda e: (ratings, "2026-11-01"))
+    monkeypatch.setattr(impact_bench, "morning_ratings", lambda e: ratings)
     with pytest.raises(OSError):  # nothing to fall back on
         impact_bench.make(tmp_path, NOW, lambda url: (_ for _ in ()).throw(OSError("down")))
     first = impact_bench.make(tmp_path, NOW, get)
@@ -197,12 +215,39 @@ def test_old_lines_serve_when_new_ones_fail(tmp_path: Path, monkeypatch: pytest.
     size["games"] = 1  # a file that lost games is refused
     clock[0] = NOW + timedelta(hours=9)
     kept, failed = track_market.newest_lines(tmp_path, clock[0], "1", get)
-    assert kept == first and failed and len(list((tmp_path / "benchmarks/lines").iterdir())) == 1
+    assert (
+        kept == first
+        and failed
+        and len(list((tmp_path / "benchmarks/market-eval-lines").iterdir())) == 1
+    )
     size["games"] = 3
     for hours in (18, 27):
         clock[0] = NOW + timedelta(hours=hours)
         track_market.newest_lines(tmp_path, clock[0], "2", get)
-    assert len(list((tmp_path / "benchmarks/lines").iterdir())) == 2
+    assert len(list((tmp_path / "benchmarks/market-eval-lines").iterdir())) == 2
+
+
+def test_a_broken_capture_is_passed_over(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(stored, "lines", lambda f: {"1": {}})
+
+    def get(folder: Path, end: int) -> None:
+        folder.mkdir(parents=True)
+        (folder / "capture.json").write_text(json.dumps({"retrieved_at": NOW.isoformat()}))
+
+    def cut_off(folder: Path, end: int) -> None:
+        folder.mkdir(parents=True)
+        (folder / "capture.json").write_text("")
+        raise KeyboardInterrupt
+
+    first, _ = track_market.newest_lines(tmp_path, NOW, "1", get)
+    broken = first.with_name("20270101T000000Z")
+    broken.mkdir()
+    (broken / "capture.json").write_text("")
+    assert track_market.newest_lines(tmp_path, NOW, "1", get) == (first, None)
+    later = NOW + timedelta(hours=9)
+    with pytest.raises(KeyboardInterrupt):
+        track_market.newest_lines(tmp_path, later, "1", cut_off)
+    assert track_market.newest_lines(tmp_path, later, "1", get)[0].name == "20261224T020000Z"
 
 
 def test_the_runner_notes_a_failed_yardstick_and_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
