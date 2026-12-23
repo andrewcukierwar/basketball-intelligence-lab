@@ -260,16 +260,19 @@ export function Players({ data }) {
           <section className="linked">
             {plotted.length ? (
               <Card
-                title="Season impact against preseason projection"
+                title="Season impact against starting projection"
                 kind="estimate"
-                range={`${plotted.length} players, points per 100 possessions. One player’s rating is typically within ±${typical(plotted)} (95% range).`}
-                data={plotted.map(({ id, name, net, net_sd, projection }) => ({
-                  id,
-                  name,
-                  net,
-                  net_sd,
-                  projection,
-                }))}
+                range={`${plotted.length} players, points per 100 possessions. One player’s rating is typically within ±${typical(plotted)} (95% range). Projections are from the morning of opening night, or for ${plotted.filter((p) => p.debut).length} of them from before a later first game.`}
+                data={plotted.map(
+                  ({ id, name, net, net_sd, projection, debut }) => ({
+                    id,
+                    name,
+                    net,
+                    net_sd,
+                    projection,
+                    projected_before: debut ?? "opening night",
+                  }),
+                )}
               >
                 <Plot players={plotted} current={current} select={setId} />
               </Card>

@@ -332,7 +332,7 @@ export function Game({ g }) {
         title={`${g.away} ${g.neutral ? "vs" : "at"} ${g.home}, ${gameDay(g.tip)}`}
         kind="estimate"
         made={PROVEN[g.made]}
-        range={`Eight games in ten should end between ${edge(g, g.ranges.margin.p10)} and ${edge(g, g.ranges.margin.p90)}, with a total from ${whole(g.ranges.total.p10)} to ${whole(g.ranges.total.p90)}.`}
+        range={`80% range of the margin: ${edge(g, g.ranges.margin.p10)} to ${edge(g, g.ranges.margin.p90)}. 80% range of the total: ${whole(g.ranges.total.p10)} to ${whole(g.ranges.total.p90)}. Each holds on its own.`}
         data={{ ...g, squads: undefined, players: undefined }}
       >
         <Chance g={g} />

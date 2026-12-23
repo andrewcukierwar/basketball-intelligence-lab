@@ -288,14 +288,14 @@ export function Record({ data }) {
           title="JALEN’s chances against what happened"
           kind="record"
           made={made}
-          range="The bars show how far luck alone could move each dot (95% range). Bigger dots hold more games."
+          range="The bars are the 95% range for the true share of home wins in each group. Bigger dots hold more games."
           data={data.calibration}
         >
           <Calibration bins={data.calibration} />
         </Card>
         <p>
           Dots on the dashed line are perfect. Bigger dots hold more games. The
-          bars show how far luck alone could move each dot, at 95%.
+          bars are the 95% range for the true share of home wins in each group.
         </p>
       </section>
       <h2>Game by game</h2>

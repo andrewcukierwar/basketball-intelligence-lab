@@ -51,6 +51,7 @@ function Legend({ data, by }) {
       : COLORS[by].says.map((name, i) => [name, COLORS[by].shades[i]]);
   return (
     <figcaption className="legend">
+      <b>{COLORS[by].name + (by === "net" ? ", points per 100" : "")}</b>
       {listed.map(([name, color]) => (
         <span key={name} style={{ "--series": color }}>
           {name}
@@ -589,11 +590,12 @@ export function Styles({ data }) {
         <Card
           title={`Map of playing styles, ${season(year)}`}
           kind="style"
-          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. It says how someone plays, not how well.`}
+          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. A place on it says how someone plays, not how well.${by === "net" ? " The colors are JALEN’s ratings, typically within ±3 (95% range)." : ""}`}
           data={shown.map((r) => ({
             id: r.id,
             name: r.name,
             type: r.type.name,
+            ...(by !== "type" && { [by]: r[by] }),
             x: r.x,
             y: r.y,
           }))}

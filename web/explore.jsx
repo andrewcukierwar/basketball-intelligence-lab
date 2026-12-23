@@ -132,12 +132,16 @@ function outliers(dots, px, py) {
   return named;
 }
 
+/** The rows that have a place on the chart. */
+const placed = (rows, { x, y }) =>
+  rows.filter((r) => r[x] != null && r[y] != null);
+
 function Scatter({ rows, columns, state, whole }) {
   const [near, setNear] = useState(null),
     [kept, keep] = useState(null);
   const by = Object.fromEntries(columns.map((c) => [c.name, c]));
   const [cx, cy] = [by[state.x], by[state.y]];
-  const all = rows.filter((r) => r[state.x] != null && r[state.y] != null);
+  const all = placed(rows, state);
   const dots = all.slice(0, POINTS);
   if (!dots.length) return <p>No row has both numbers.</p>;
   const narrow = window.innerWidth < 700;
@@ -312,12 +316,23 @@ function Scatter({ rows, columns, state, whole }) {
           <p className="legend">
             <b>{label(state.color)}</b>{" "}
             {show(shades.low, "number", digits[state.color])}
-            <i
+            <svg
               className="shades"
-              style={{
-                background: `linear-gradient(90deg, ${shades.stops.join(", ")})`,
-              }}
-            />
+              viewBox="0 0 100 10"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <linearGradient id="shades">
+                {shades.stops.map((color, i, all) => (
+                  <stop
+                    key={i}
+                    offset={i / (all.length - 1)}
+                    stopColor={color}
+                  />
+                ))}
+              </linearGradient>
+              <rect width="100" height="10" fill="url(#shades)" />
+            </svg>
             {show(shades.high, "number", digits[state.color])}
           </p>
         )}
@@ -369,11 +384,21 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
       : state.view === "scatter" &&
         axes(numbers, state.x) &&
         axes(numbers, state.y);
-  const asked = [state.x, state.y, state.color, state.size];
+  const pictures =
+    state.view === "bar"
+      ? drawn.slice(0, BARS)
+      : placed(rows, state).slice(0, POINTS);
+  const asked = [
+    text?.name,
+    "team",
+    ...(state.view === "bar"
+      ? [state.y]
+      : [state.x, state.y, state.color, state.size]),
+  ].filter((n) => by[n]);
   return (
     <>
       <Framed
-        off={mixed || !pictured || !rows.length}
+        off={mixed || !pictured || !pictures.length}
         title={titled(
           state.view === "bar"
             ? label(state.y)
@@ -384,15 +409,9 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
         data={{
           ...(state.sql != null && { sql: state.sql }),
           rows: rows.length,
-          first: rows
-            .slice(0, 500)
-            .map((r) =>
-              Object.fromEntries(
-                ["name", "team", ...asked]
-                  .filter((n) => n && by[n])
-                  .map((n) => [n, r[n]]),
-              ),
-            ),
+          drawn: pictures.map((r) =>
+            Object.fromEntries(asked.map((n) => [n, r[n]])),
+          ),
         }}
       >
         {state.view === "scatter" &&

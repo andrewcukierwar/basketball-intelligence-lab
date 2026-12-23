@@ -128,9 +128,10 @@ const DRAWN = [
   "font-weight",
   "font-style",
   "text-anchor",
+  "stop-color",
 ];
 const KEPT = new Set(
-  "viewBox x y x1 y1 x2 y2 cx cy r rx ry d points transform width height".split(
+  "viewBox x y x1 y1 x2 y2 cx cy r rx ry d points transform width height id offset preserveAspectRatio".split(
     " ",
   ),
 );

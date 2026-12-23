@@ -161,3 +161,85 @@ test("a query that may mix hindsight and estimates makes no card", async ({
   await expect(page.locator(".explored svg")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("details.save")).toHaveCount(0);
 });
+
+const receiptOf = ({ data }) =>
+  JSON.parse(
+    data
+      .toString()
+      .match(/<metadata>(.*)<\/metadata>/)[1]
+      .replaceAll("&quot;", '"')
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&"),
+  );
+
+test("an Explore card holds what is drawn, with its color scale", async ({
+  page,
+}) => {
+  const sql =
+    "SELECT CASE WHEN i > 9 THEN i END AS x, i * 2 AS y, i AS c, '<b> & \"' || i AS name FROM range(1010) t(i)";
+  const link = (view) =>
+    page.goto(
+      `/explore?view=${view}&x=x&y=y&color=c&sql=${encodeURIComponent(sql)}`,
+    );
+  await link("scatter");
+  await expect(page.locator(".explored svg.plot")).toBeVisible({
+    timeout: 30_000,
+  });
+  const card = await saved(page, page.locator("details.save"), "SVG");
+  const found = receiptOf(card);
+  expect(found.data.sql).toBe(sql);
+  expect(found.data.rows).toBe(1010);
+  expect(found.data.drawn).toHaveLength(1000);
+  expect(found.data.drawn[0]).toEqual({
+    name: '<b> & "10',
+    x: 10,
+    y: 20,
+    c: 10,
+  });
+  const drawn = await page.evaluate((text) => {
+    const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+    return {
+      broken: !!doc.querySelector("parsererror"),
+      dots: doc.querySelectorAll("circle").length,
+      stops: [...doc.querySelectorAll("stop")].map((s) =>
+        s.getAttribute("stop-color"),
+      ),
+      fill: doc.querySelector("linearGradient + rect").getAttribute("fill"),
+    };
+  }, card.data.toString());
+  expect(drawn.broken).toBe(false);
+  expect(drawn.dots).toBeGreaterThanOrEqual(1000);
+  expect(new Set(drawn.stops).size).toBeGreaterThan(1);
+  expect(drawn.fill).toContain("#shades");
+  await link("bar");
+  await expect(page.locator(".bars li")).toHaveCount(30, { timeout: 30_000 });
+  const bars = receiptOf(
+    await saved(page, page.locator("details.save"), "SVG"),
+  );
+  expect(bars.data.drawn).toHaveLength(30);
+  expect(bars.data.drawn[0]).toEqual({ name: '<b> & "0', y: 0 });
+});
+
+test("cards say what a color, a range and a projection mean", async ({
+  page,
+}) => {
+  await page.goto("/research/styles");
+  await page.getByLabel("Color by").selectOption("net");
+  const map = await saved(page, page.locator("details.save").first(), "SVG");
+  expect(map.data.toString()).toContain("Rating, points per 100");
+  expect(map.data.toString()).toContain("The colors are JALEN’s ratings");
+  expect(receiptOf(map).data[0]).toHaveProperty("net");
+  await page.goto("/");
+  const plot = await saved(page, page.locator("details.save").first(), "SVG");
+  expect(receiptOf(plot).uncertainty).toContain("for 1 of them from before");
+  expect(receiptOf(plot).data.map((p) => p.projected_before)).toContain(
+    "2026-11-02",
+  );
+  await page.goto("/forecasts/0022600500");
+  const game = receiptOf(
+    await saved(page, page.locator("details.save"), "SVG"),
+  );
+  expect(game.uncertainty).toMatch(/80% range of the margin.*80% range of the/);
+  expect(game.uncertainty).toContain("Each holds on its own");
+});
