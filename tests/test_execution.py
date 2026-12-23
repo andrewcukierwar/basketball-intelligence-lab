@@ -79,7 +79,7 @@ def test_a_benchmark_knows_the_better_forecast_and_the_cost() -> None:
     # Knowing nothing extra, every bet loses about the margin.
     noise = ex.benchmark(quotes, rng.permutation(real), never, stats, early)
     assert noise["return_per_unit"] == pytest.approx(-0.045, abs=0.04)
-    # Later forecasts are refused. Pushes and absent players are not questions.
+    # Later forecasts are refused. Pushes count, absent players do not.
     late = ex.benchmark(quotes[:3], real[:3], never[:3], stats[:3], [TIP - timedelta(hours=1)] * 3)
     assert late == {"questions": 0, "refused": {"the forecast is newer than the price": 3}}
     for over, push in ((np.nan, 0.0), (1.2, 0.0), (0.5, 0.6), (0.5, 0.1)):

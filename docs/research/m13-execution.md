@@ -20,9 +20,9 @@ The sealed walk-forward forecasts of v10 and BIL-Joint Context from #868 are com
 
 What these lines can and cannot show:
 
-- **Opening lines have no time.** The forecasts use the injury reports 30 minutes before tip-off, which an earlier line could not have known. We think that explains much of a gain at the open (**Inferred**), but did not measure it.
+- **Opening lines have no time.** The forecasts use the injury reports 30 minutes before the scheduled tip-off, which an earlier line could not have known. We think that explains much of a gain at the open (**Inferred**), but did not measure it.
 - **Opening and closing lines mostly come from different sources**: 5,356 of 5,406 games. So "movement" also holds the difference between two books or averages. It is not the closing line value of a real bet.
-- **Closing lines:** 5,318 were seen after the forecast's cut-off and before the real tip-off. 71 have no time, 11 are older than the forecast's information and 6 were seen after tip-off. The table of returns at the close uses only the 5,318.
+- **Closing lines:** 5,318 were seen at or after the forecast's cut-off, 30 minutes before the scheduled tip-off, and before the real one. 71 have no time, 11 are older than the forecast's information and 6 were seen after tip-off. The table of returns at the close uses only the 5,318.
 
 | All 5,406 games | Opening line | v10 | BIL-Joint Context | Closing line |
 | --- | --- | --- | --- | --- |
