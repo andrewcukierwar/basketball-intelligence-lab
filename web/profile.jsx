@@ -1,4 +1,5 @@
 import React from "react";
+import { Card } from "./card.jsx";
 import { shortDay, signed, percent, Table } from "./lib.jsx";
 
 const PARTS = {
@@ -25,6 +26,7 @@ export function Bars({ rows, format = signed, label }) {
         <li key={r.id ?? r.name}>
           <span>{r.name}</span>
           <i aria-hidden="true">
+            <u />
             <b
               className={r.value < 0 ? "minus" : "plus"}
               style={{ width: `${(50 * Math.abs(r.value)) / most}%` }}
@@ -41,21 +43,28 @@ function Parts({ parts, p }) {
   return (
     <section>
       <h2>What the rating is made of</h2>
-      <div className="halves">
-        {["offense", "defense"].map((side) => (
-          <div key={side}>
-            <h3>
-              {side === "offense" ? "Offense" : "Defense"} {signed(p[side])}
-            </h3>
-            <Bars
-              label={`Parts of the ${side} rating`}
-              rows={Object.entries(PARTS)
-                .filter(([key]) => key in parts[side])
-                .map(([key, name]) => ({ name, value: parts[side][key] }))}
-            />
-          </div>
-        ))}
-      </div>
+      <Card
+        title={`${p.name}: what the rating is made of`}
+        kind="estimate"
+        range={`Points per 100 possessions. The whole rating is likely within ±${(1.96 * p.net_sd).toFixed(1)} (95% range). The split into skills is approximate and has no range.`}
+        data={parts}
+      >
+        <div className="halves">
+          {["offense", "defense"].map((side) => (
+            <div key={side}>
+              <h3>
+                {side === "offense" ? "Offense" : "Defense"} {signed(p[side])}
+              </h3>
+              <Bars
+                label={`Parts of the ${side} rating`}
+                rows={Object.entries(PARTS)
+                  .filter(([key]) => key in parts[side])
+                  .map(([key, name]) => ({ name, value: parts[side][key] }))}
+              />
+            </div>
+          ))}
+        </div>
+      </Card>
       <p className="note">
         The parts add up to the rating, give or take rounding. All but the last
         come from the box score, and the split into skills is approximate: “Not
@@ -210,7 +219,7 @@ function Matchups({ m, names }) {
   );
 }
 
-function Happened({ h }) {
+function Happened({ h, name }) {
   if (!h) return null;
   const credit = h.credit;
   return (
@@ -220,21 +229,50 @@ function Happened({ h }) {
         Results so far, not a forecast. None of this feeds the rating above or
         any prediction.
       </p>
-      {h.adjusted && (
-        <dl className="tiles">
-          {[
-            ["Impact on results", h.raw.net],
-            ["From luck", h.luck.net],
-            ["Without the luck", h.adjusted.net],
-            ...(h.war ? [["WAR so far", h.war.raw]] : []),
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{signed(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <Card
+        title={`${name}: what actually happened this season`}
+        kind="hindsight"
+        range={
+          h.adjusted
+            ? `Impact in points per 100 possessions, likely within ±${(1.96 * h.sd).toFixed(1)} (95% range). Credit has no range.`
+            : "Credit has no range."
+        }
+        data={{
+          ...h,
+          ...(credit && { credit: { ...credit, log: undefined } }),
+        }}
+      >
+        {h.adjusted && (
+          <dl className="tiles">
+            {[
+              ["Impact on results", h.raw.net],
+              ["From luck", h.luck.net],
+              ["Without the luck", h.adjusted.net],
+              ...(h.war ? [["WAR so far", h.war.raw]] : []),
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{signed(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {credit && (
+          <>
+            <h3>
+              Credit for each play: {signed(credit.points)} points,{" "}
+              {signed(credit.wpa, 2)} wins in {credit.games} games
+            </h3>
+            <Bars
+              label="Points by kind of play"
+              rows={credit.parts.map((r) => ({
+                name: r.name,
+                value: r.points,
+              }))}
+            />
+          </>
+        )}
+      </Card>
       {h.adjusted && (
         <p className="note">
           Points per 100 possessions, counting teammates and opponents. Luck is
@@ -248,14 +286,6 @@ function Happened({ h }) {
       )}
       {credit && (
         <>
-          <h3>
-            Credit for each play: {signed(credit.points)} points,{" "}
-            {signed(credit.wpa, 2)} wins in {credit.games} games
-          </h3>
-          <Bars
-            label="Points by kind of play"
-            rows={credit.parts.map((r) => ({ name: r.name, value: r.points }))}
-          />
           <p className="note">
             Each game’s margin is shared out over its plays. About a point a
             game goes to no one, and games without complete play-by-play are
@@ -307,7 +337,7 @@ export function Explained({ p, d, players, last }) {
       <Type d={d} />
       <PlayTypes d={d} last={last} />
       <Matchups m={d.matchups} names={names} />
-      <Happened h={d.happened} />
+      <Happened h={d.happened} name={p.name} />
     </>
   );
 }

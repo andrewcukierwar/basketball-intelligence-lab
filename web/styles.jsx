@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { Card } from "./card.jsx";
 import { ticks } from "./charts.jsx";
 import { signed, Table } from "./lib.jsx";
 import {
@@ -43,13 +44,21 @@ function colorOf(data, by) {
   return (r) => (r[by] == null ? GRAY : shades[bin(edges, r[by])]);
 }
 
-function Legend({ data, by }) {
+const ratedNote = (shown) =>
+  shown.some((r) => r.net != null)
+    ? " The colors are JALEN’s ratings; their uncertainty is not shown."
+    : " None of the players shown has a rating.";
+
+function Legend({ data, by, shown }) {
   const listed =
     by === "type"
       ? data.families.map((name, i) => [name, FAMILY[i]])
       : COLORS[by].says.map((name, i) => [name, COLORS[by].shades[i]]);
+  if (by !== "type" && shown.some((r) => r[by] == null))
+    listed.push([by === "net" ? "no rating" : "age not known", GRAY]);
   return (
     <figcaption className="legend">
+      <b>{COLORS[by].name + (by === "net" ? ", points per 100" : "")}</b>
       {listed.map(([name, color]) => (
         <span key={name} style={{ "--series": color }}>
           {name}
@@ -174,7 +183,7 @@ function StyleMap({ data, every, shown, color, target, near, choose, by }) {
         {target && label(target, "name")}
         {named && named.key !== target?.key && label(named, "name")}
       </svg>
-      <Legend data={data} by={by} />
+      <Legend {...{ data, by, shown }} />
     </figure>
   );
 }
@@ -339,8 +348,14 @@ function Later({ comps }) {
         </b>
         <span className="main">
           {best.later
-            .filter((v) => v !== undefined)
-            .map((v) => signed(v))
+            .map((v, n) =>
+              v == null && best.played[n]
+                ? "no rating"
+                : v === undefined
+                  ? null
+                  : signed(v),
+            )
+            .filter(Boolean)
             .join(" → ")}
         </span>
       </figcaption>
@@ -579,10 +594,24 @@ export function Styles({ data }) {
         </p>
       )}
       <div className="linked">
-        <StyleMap
-          {...{ data, every, shown, target, near, choose, by }}
-          color={colorOf(data, by)}
-        />
+        <Card
+          title={`Map of playing styles, ${season(year)}`}
+          kind="style"
+          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. A place on it says how someone plays, not how well.${by === "net" ? ratedNote(shown) : ""}`}
+          data={shown.map((r) => ({
+            id: r.id,
+            name: r.name,
+            type: r.type.name,
+            ...(by !== "type" && { [by]: r[by] }),
+            x: r.x,
+            y: r.y,
+          }))}
+        >
+          <StyleMap
+            {...{ data, every, shown, target, near, choose, by }}
+            color={colorOf(data, by)}
+          />
+        </Card>
         <aside aria-live="polite">
           {from && (
             <small>
@@ -676,7 +705,20 @@ export function Styles({ data }) {
             <h2>How players like this aged</h2>
             {comps.length ? (
               <>
-                <Later comps={comps} />
+                <Card
+                  title={`How players like ${from ? title : "this"} aged`}
+                  kind="history"
+                  range="Ten players are few, and those who dropped out are missing: no range is given."
+                  data={comps.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    season: c.season,
+                    similarity: c.similarity,
+                    ratings: c.later.filter((v) => v !== undefined),
+                  }))}
+                >
+                  <Later comps={comps} />
+                </Card>
                 <Table
                   columns={[
                     {

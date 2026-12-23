@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Card } from "./card.jsx";
 import { Lines } from "./charts.jsx";
 import { percent, shortDay, signed, Table } from "./lib.jsx";
 
@@ -185,6 +186,10 @@ export function Record({ data }) {
     data.games > 100 ? data.running.filter((r) => r.games >= 50) : data.running;
   const log = all ? data.log : data.log.slice(0, 20);
   const left = data.played - data.games;
+  const made =
+    data.sealed === data.games
+      ? "All forecasts were saved before tip-off."
+      : `${data.sealed} of ${data.games} forecasts were saved before tip-off. The others are REPLAYS, made later from information dated before each game.`;
   return (
     <>
       <small>
@@ -210,10 +215,18 @@ export function Record({ data }) {
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
-      <Scores
-        title={`JALEN track record, ${data.games} games, ${data.sealed} of them forecast before tip-off`}
-        rows={data.rows}
-      />
+      <Card
+        title={`Forecast errors in ${data.games} games, ${shortDay(data.first)} to ${shortDay(data.last)}`}
+        kind="record"
+        made={made}
+        range="Lower is better, except for winners picked. The errors have no range here."
+        data={data.rows}
+      >
+        <Scores
+          title={`JALEN track record, ${data.games} games, ${data.sealed} of them forecast before tip-off`}
+          rows={data.rows}
+        />
+      </Card>
       <p className="note">
         Lower is better, except for winners picked. RMSE is the typical miss on
         the final margin, in points. Log loss and Brier punish confident win
@@ -246,16 +259,24 @@ export function Record({ data }) {
           </select>
         </label>
       </div>
-      <Lines
-        label="Error over all games so far"
-        days={days.map((r) => r.day)}
-        format={(v, digits = measure === "rmse" ? 2 : 3) => v.toFixed(digits)}
-        series={Object.entries(ARMS).map(([key, arm]) => ({
-          key,
-          ...arm,
-          values: days.map((r) => r[measure][key]),
-        }))}
-      />
+      <Card
+        title={`${measure === "rmse" ? "Margin RMSE" : "Win log loss"} over all games so far`}
+        kind="record"
+        made={made}
+        range="Lower is better. The errors have no range here."
+        data={days}
+      >
+        <Lines
+          label="Error over all games so far"
+          days={days.map((r) => r.day)}
+          format={(v, digits = measure === "rmse" ? 2 : 3) => v.toFixed(digits)}
+          series={Object.entries(ARMS).map(([key, arm]) => ({
+            key,
+            ...arm,
+            values: days.map((r) => r[measure][key]),
+          }))}
+        />
+      </Card>
       <p className="note">
         Each point covers every game up to that day.{" "}
         {days.length < data.running.length &&
@@ -263,10 +284,18 @@ export function Record({ data }) {
       </p>
       <h2>When JALEN says 70%, does it happen 70% of the time?</h2>
       <section className="linked">
-        <Calibration bins={data.calibration} />
+        <Card
+          title="JALEN’s chances against what happened"
+          kind="record"
+          made={made}
+          range="The bars are the 95% range for the true share of home wins in each group. Bigger dots hold more games."
+          data={data.calibration}
+        >
+          <Calibration bins={data.calibration} />
+        </Card>
         <p>
           Dots on the dashed line are perfect. Bigger dots hold more games. The
-          bars show how far luck alone could move each dot, at 95%.
+          bars are the 95% range for the true share of home wins in each group.
         </p>
       </section>
       <h2>Game by game</h2>

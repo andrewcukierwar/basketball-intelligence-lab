@@ -99,7 +99,9 @@ test("a query that joins hindsight with estimates cannot be copied", async ({
   await expect(page.locator("tbody tr").first()).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByText("“Copy for AI” is off")).toBeVisible();
+  await expect(
+    page.getByText("“Copy for AI” and saving are off"),
+  ).toBeVisible();
   await expect(button).toHaveCount(0);
   await link("SELECT war_so_far FROM hindsight");
   await expect(page.locator("tbody tr").first()).toBeVisible({
