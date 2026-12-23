@@ -55,7 +55,6 @@ class Event:
     score: tuple[int, int] | None = None
     team_foul: bool = False  # counts toward the bonus
     keeps_ball: bool = False  # a free throw that is not the last or came with possession; a miss
-    court: tuple[int, ...] = ()  # the ten on court, home first, if known
 
 
 KINDS = ("period_start", "made_shot", "missed_shot", "free_throw", "rebound", "turnover",
@@ -76,43 +75,65 @@ class Tracker:
     ball: int | None = None
     fouls: list[int] = field(default_factory=lambda: [0, 0])
     late: list[int] = field(default_factory=lambda: [0, 0])
-    court: tuple[int, ...] = ()
     first: int | None = None  # who won the opening tip
     number: int = -1
     doubt: tuple[int, int] | None = None  # a score that has not been confirmed
+    basket: tuple[int, float] | None = None  # the newest made shot, until the clock moves
     over: bool = False
 
     def add(self, e: Event) -> None:
+        if self.over:
+            if e.kind in ("final", "other") and e.score in (None, self.score):
+                return  # said twice
+            raise Broken(f"event {e.number} comes after the end")
+        if not 0 <= e.left <= (QUARTER if e.period <= 4 else OVERTIME):
+            raise Broken(f"event {e.number} has an impossible clock")
         if e.period < self.period or (e.period == self.period and e.left > self.left + 0.05):
             raise Broken(f"event {e.number} goes back in time")
+        if e.kind == "final":
+            self._end(e)
         if e.period > self.period:
+            if e.period > self.period + 1:
+                raise Broken(f"event {e.number} skips a period")
+            if e.period > 4 and self.doubt is None and self.score[0] != self.score[1]:
+                raise Broken("overtime without a tie")
             self.period, self.fouls, self.late = e.period, [0, 0], [0, 0]
             # The team that lost the tip starts the second and third quarters.
-            self.ball = None
+            self.ball = self.basket = None
             if self.first is not None and e.period <= 4:
                 self.ball = self.first if e.period == 4 else 1 - self.first
         self.left, self.number = e.left, e.number
         if e.score is not None:
-            self._points(e.score)
-        if e.court:
-            self.court = e.court
+            self._points(e.score, e.side)
         if e.kind == "foul" and e.team_foul and e.side is not None:
             self.fouls[e.side] += 1
             self.late[e.side] += e.left <= LATE
         self._ball(e)
-        if e.kind == "final":
-            self.over = True
 
-    def _points(self, new: tuple[int, int]) -> None:
+    def _end(self, e: Event) -> None:
+        """The end must follow from what came before it."""
+        if e.period != self.period or e.period < 4 or e.left > 0:
+            raise Broken("the game ends too early")
+        if self.doubt is not None or (e.score is not None and e.score != self.score):
+            raise Broken("the final score does not follow from the plays")
+        if self.score[0] == self.score[1]:
+            raise Broken("the game ends in a tie")
+        self.over = True
+
+    def _points(self, new: tuple[int, int], side: int | None) -> None:
         """Take a score that one basket can explain. Hold any other until the next one agrees.
 
         So one wrong line changes nothing, while a corrected score is taken one event late.
         """
-        near = any(
-            all(0 <= b - a <= MOST_POINTS for a, b in zip(old, new, strict=True))
-            for old in (self.score, self.doubt) if old is not None
-        )  # fmt: skip
-        self.score, self.doubt = (new, None) if near else (self.score, new)
+
+        def near(old: tuple[int, int]) -> bool:
+            gain = [b - a for a, b in zip(old, new, strict=True)]
+            if side is None:
+                return min(gain) == 0 and max(gain) <= MOST_POINTS
+            return gain[1 - side] == 0 and 1 <= gain[side] <= MOST_POINTS
+
+        fits = near(self.score) or (self.doubt is not None and near(self.doubt))
+        self.score, self.doubt = (new, None) if fits else (self.score, new)
 
     def _ball(self, e: Event) -> None:
         if e.kind == "jump_ball":
@@ -125,6 +146,10 @@ class Tracker:
             self.ball = 1 - e.side
         elif e.kind == "free_throw" and not e.keeps_ball:
             self.ball = 1 - e.side
+        if e.kind == "made_shot":
+            self.basket = e.side, e.left
+        elif e.kind == "foul" and e.team_foul and self.basket == (1 - e.side, e.left):
+            self.ball = 1 - e.side  # fouled on the made shot, so a free throw follows
         if self.first is None and self.period == 1 and self.ball is not None:
             # A shot or a turnover shows who had the ball first; a jump ball says it outright.
             self.first = e.side
@@ -256,20 +281,41 @@ def timeline(
         yield row(t, margin, total, fit)
 
 
-def status(found: Mapping[str, Any] | None, checked: datetime, now: datetime) -> str:
-    """``waiting``, ``live``, ``delayed``, ``held`` or ``final``, for one line of the live file.
+def marks(rows: Iterable[Mapping[str, Any]]) -> Iterator[Mapping[str, Any]]:
+    """The first state of each minute of play, so that a busy minute does not count more."""
+    minute = -1.0
+    for r in rows:
+        if not r["over"] and r["left"] > 0 and r["played"] // 60 > minute:
+            minute = r["played"] // 60
+            yield r
 
-    ``checked`` is when the watcher last looked. A forecast that is not ``live`` must say how old
-    it is: ``delayed`` means nothing new was heard, and ``held`` that the feed made no sense.
+
+def silence(period: int, left: float) -> float:
+    """Seconds without a play after which the feed may be stuck. Stoppages were almost never longer
+    in 2025-26: 222 seconds during play at the 99.9th percentile, 16.6 minutes at half-time at the
+    99th."""
+    if left > 0:
+        return 300.0
+    return 1200.0 if period == 2 else 420.0
+
+
+def status(found: Mapping[str, Any] | None, checked: datetime, now: datetime) -> str:
+    """How far one line of the live file can be trusted.
+
+    ``waiting``: no play yet. ``held``: the feed made no sense, and this is the last state that did.
+    ``delayed``: the watcher or the feed's files have stopped. ``quiet``: the files still arrive but
+    hold no new play for longer than a stoppage lasts. Only ``live`` and ``final`` are current.
     """
     if found is None:
         return "waiting"
-    if found["over"]:
-        return "final"
     if found["problem"]:
         return "held"
-    heard = min(checked, datetime.fromisoformat(found["received"]))
-    return "delayed" if (now - heard).total_seconds() > STALE else "live"
+    if found["over"]:
+        return "final"
+    if (now - min(checked, datetime.fromisoformat(found["received"]))).total_seconds() > STALE:
+        return "delayed"
+    since = (now - datetime.fromisoformat(found["happened"])).total_seconds()
+    return "quiet" if since > silence(found["period"], found["left"]) else "live"
 
 
 def load() -> dict[str, Any]:

@@ -195,7 +195,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     }))  # fmt: skip
     ends = [[0.0, 0, 0, 0.6, 3.0, 220.0], [2880.0, 105, 100, 1.0, 5.0, 205.0]]
     (run / "inplay.json").write_text(json.dumps({
-        "games": {"0022600000": {"points": ends, "low": 0.6, "swings": 0.4}}, "check": {}, "skipped": [],
+        "games": {"0022600000": {"points": ends, "low": 0.6, "swings": 0.4}}, "check": {}, "skipped": {},
     }))  # fmt: skip
     (run / "props.pkl").write_bytes(
         pickle.dumps(

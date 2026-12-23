@@ -49,7 +49,7 @@ def event(a: Mapping[str, Any], home: int, away: int) -> Event:
         kind = "period_start"
     elif action == "game" and sub == "end":
         kind = "final"
-    scored = kind in ("made_shot", "free_throw") and made
+    scored = kind == "final" or (kind in ("made_shot", "free_throw") and made)
     return Event(
         number=int(a["actionNumber"]), period=int(a["period"]), left=60 * int(clock[1]) + float(clock[2]),
         kind=kind, side=side, score=(int(a["scoreHome"]), int(a["scoreAway"])) if scored else None,
@@ -70,6 +70,12 @@ def events(actions: Sequence[Mapping[str, Any]], home: int, away: int) -> list[E
             e = replace(e, left=out[-1].left)
         out.append(e)
     return out
+
+
+def version(actions: Sequence[Mapping[str, Any]]) -> datetime:
+    """When the file was last changed: its newest action or correction."""
+    times = [str(a[k]) for a in actions for k in ("timeActual", "edited") if a.get(k)]
+    return max(datetime.fromisoformat(t.replace("Z", "+00:00")) for t in times)
 
 
 def happened(actions: Sequence[Mapping[str, Any]]) -> datetime | None:

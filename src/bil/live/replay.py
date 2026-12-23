@@ -51,13 +51,12 @@ def events(capture: Path) -> dict[str, list[tuple[inplay.Event, int | None]]]:
                 kind = "period_start"
             elif kind not in KIND:
                 kind = "other"
-            court = tuple(int(p) for p in ten) if all(p is not None for p in ten) else ()
             real = None
-            if court and off is not None:
-                real = inplay.HOME if off in court[:5] else inplay.AWAY
+            if off is not None and None not in ten:
+                real = inplay.HOME if off in ten[:5] else inplay.AWAY
             score = (home, away) if kind in SCORING and None not in (home, away) else None
             out[game].append((
-                inplay.Event(int(number), int(period), float(left), kind, side, score, bool(foul), bool(keeps), court),
+                inplay.Event(int(number), int(period), float(left), kind, side, score, bool(foul), bool(keeps)),
                 real,
             ))  # noqa: E501  # fmt: skip
     return dict(out)
@@ -110,41 +109,63 @@ def report(rows: Iterable[tuple[str, float, bool]]) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def finals(capture: Path) -> dict[str, tuple[int, int]]:
+    """Both teams' points in every finished regular-season game, from the schedule."""
+    with duckdb.connect() as db:
+        found = db.execute(
+            "SELECT game_id, home_pts, away_pts FROM read_parquet(?) WHERE game_id LIKE '002%' "
+            "AND home_pts IS NOT NULL AND away_pts IS NOT NULL", [str(capture / "schedule.parquet")],
+        ).fetchall()  # fmt: skip
+    return {str(g): (int(h), int(a)) for g, h, a in found}
+
+
+def season(game: str) -> int:
+    """2026 for 0022600001."""
+    return 2000 + int(game[3:5])
+
+
+def problem(last: Mapping[str, Any], final: tuple[int, int] | None) -> str | None:
+    """Why a game's events cannot be trusted to tell who won, if they cannot."""
+    if final is None:
+        return "no final score"
+    if last["period"] < 4 or last["left"] > 0:
+        return "events stop early"
+    return None if (last["home"], last["away"]) == final else "events miss points"
+
+
 def build(
     capture: Path, margins: Mapping[str, Any], totals: Mapping[str, Any], fit: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Every finished regular-season game with a forecast from before it.
 
-    ``margins`` and ``totals`` are the night's walk-forward forecasts by game number.
+    ``margins`` and ``totals`` are the night's walk-forward forecasts by game number. A game whose
+    events do not lead to the schedule's score is left out of the charts and the check alike.
     """
     margins, totals = ({str(int(k)): v for k, v in d.items()} for d in (margins, totals))
-    games, marks, skipped = {}, [], []
+    ends = finals(capture)
+    games, marks, skipped = {}, [], {}
     for game, feed in events(capture).items():
+        if season(game) <= fit["seasons"][1]:
+            raise ValueError("the in-game model was fitted on this season")
         key = str(int(game))
         if key not in margins or key not in totals:
-            skipped.append(game)
+            skipped[game] = "no forecast from before the game"
             continue
         margin, total = float(margins[key][0]), float(totals[key])
         try:
             rows = list(inplay.timeline((e for e, _ in feed), margin, total, fit))
-        except inplay.Broken:
-            skipped.append(game)
+        except inplay.Broken as error:
+            skipped[game] = str(error)
             continue
-        if rows[-1]["home"] == rows[-1]["away"] or rows[-1]["period"] < 4:
-            skipped.append(game)  # the events stop before the end
+        why = problem(rows[-1], ends.get(game))
+        if why:
+            skipped[game] = why
             continue
-        rows[-1] |= {
-            "over": True,
-            **inplay.forecast(rows[-1]["state"], margin, total, fit, over=True),
-        }
+        last = inplay.forecast(rows[-1]["state"], margin, total, fit, over=True)
+        rows[-1] |= {"over": True, **last}
         chart = points(rows)
-        won = chart[-1][1] > chart[-1][2]
-        # Once a minute, so a busy minute does not count more. Overtime by every moment.
-        minute = -1
-        for r in rows[:-1]:
-            if r["left"] > 0 and (r["played"] // 60 > minute):
-                minute = r["played"] // 60
-                marks.append((inplay.part(r["state"]), r["win"], won))
+        won = ends[game][0] > ends[game][1]
+        marks += [(inplay.part(r["state"]), r["win"], won) for r in inplay.marks(rows)]
         chance = [p[3] for p in chart]
         games[game] = {
             "points": chart,

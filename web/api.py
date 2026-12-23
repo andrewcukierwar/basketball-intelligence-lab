@@ -98,19 +98,28 @@ def what_if(
         raise HTTPException(422, str(error)) from error
 
 
-def _now(day: str, now: datetime) -> dict[str, dict[str, Any]]:
-    """The live file's games, each with how much its forecast can be trusted now."""
+def _now(day: str, now: datetime) -> dict[str, Any]:
+    """The live file, with how much each game's forecast can be trusted now."""
     held = live("now")
     if not isinstance(held, dict) or held["day"] != day:
-        return {}
+        return {"watching": False, "games": {}, "unread": {}}
     checked = datetime.fromisoformat(held["checked"])
+
+    def ago(time: str) -> int:
+        return round((now - datetime.fromisoformat(time)).total_seconds())
+
     return {
-        i: g
-        | {
-            "status": inplay.status(g, checked, now),
-            "age": round((now - datetime.fromisoformat(g["received"])).total_seconds()),
-        }
-        for i, g in held["games"].items()
+        "watching": ago(held["checked"]) <= inplay.STALE,
+        "games": {
+            i: g
+            | {
+                "status": inplay.status(g, checked, now),
+                "age": max(ago(g["received"]), ago(held["checked"])),
+                "quiet": ago(g["happened"]),
+            }
+            for i, g in held["games"].items()
+        },
+        "unread": held["unread"],
     }
 
 
@@ -124,19 +133,20 @@ def _day(edition: str | None) -> str:
 def in_play(edition: str | None = None) -> object:
     found, now = page("inplay", edition), _now(_day(edition), datetime.now(UTC))
     assert isinstance(found, dict)
-    return found | {"games": [g | {"now": now.get(g["id"])} for g in found["games"]]}
+    return found | {
+        "watching": now["watching"],
+        "games": [
+            g | {"now": now["games"].get(g["id"]), "unread": now["unread"].get(g["id"])}
+            for g in found["games"]
+        ],
+    }
 
 
 @app.get("/api/inplay/{game}")
 def replay(game: str, edition: str | None = None) -> object:
-    """Every point of a finished game, or of one that is being played."""
+    """Every point of a finished game."""
     if not re.fullmatch(r"\d{10}", game):
         raise HTTPException(404, "No such game")
-    day = _day(edition)
-    if game in _now(day, datetime.now(UTC)):
-        found = live(f"{day}/{game}")
-        if found:
-            return found
     try:
         return page(f"replays/{game}", edition)
     except KeyError as error:

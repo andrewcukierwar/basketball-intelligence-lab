@@ -133,26 +133,18 @@ const ago = (seconds) =>
 const STATUS = {
   live: () => "Live",
   final: () => "Final",
+  quiet: (n) =>
+    `No new play for ${ago(n.quiet)}: a long stoppage, or the feed is stuck`,
   delayed: (n) => `Out of date: no news for ${ago(n.age)}`,
-  held: (n) => `Paused ${ago(n.age)} ago, because the feed contradicted itself`,
+  held: () =>
+    "Paused: the feed does not add up. This is the last state that did",
+  lost: () => "Out of date: this page cannot reach BILL",
 };
 
-function Now({ g }) {
+function Now({ g, lost }) {
   const n = g.now;
-  const id = useContext(Edition);
-  const [points, setPoints] = useState(null);
-  // The old chart stays until the new one is here.
-  useEffect(() => {
-    let current = true;
-    fetch(`/api/inplay/${g.id}` + (id ? `?edition=${id}` : ""))
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => current && setPoints(d.points))
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [id, g.id, n.number]);
-  const trusted = ["live", "final"].includes(n.status);
+  const status = lost && !n.over ? "lost" : n.status;
+  const trusted = ["live", "final"].includes(status);
   const free = ["home", "away"].filter((s) => n.bonus[s]).map((s) => g[s]);
   return (
     <article>
@@ -160,12 +152,14 @@ function Now({ g }) {
         {g.away} at {g.home}
       </h3>
       <p className={trusted ? "" : "warn"} role="status">
-        {STATUS[n.status](n)}
-        {n.checking && " · a new score is being checked"}
+        {STATUS[status](n)}
       </p>
       <p className="score">
         {g.away} {n.away}, {g.home} {n.home}
-        {!n.over && ` · ${moment(n.played)}`}
+        {!n.over &&
+          (n.left > 0
+            ? ` · ${period(n.period)} ${clock(n.left)}`
+            : ` · End of ${period(n.period)}`)}
       </p>
       {!n.over && (
         <>
@@ -180,16 +174,16 @@ function Now({ g }) {
           </p>
           {n.left > 0 && (
             <p className="note">
-              {n.ball && `${g[n.ball]} ball. `}
+              {n.ball && `Probably ${g[n.ball]} ball. `}
               {free.length > 0 &&
                 `On the next foul, ${free.join(" and ")} would shoot free throws.`}
             </p>
           )}
         </>
       )}
-      {points && (
+      {n.points.length > 1 && (
         <Chance
-          points={points}
+          points={n.points}
           home={g.home}
           away={g.away}
           over={n.over}
@@ -357,7 +351,8 @@ function Replays({ data }) {
   );
 }
 
-const EVERY = 10_000;
+const EVERY = 10_000,
+  WAITING = 60_000;
 
 export function InPlay() {
   const id = useContext(Edition);
@@ -372,9 +367,10 @@ export function InPlay() {
           if (!r.ok) throw Error(body.detail ?? "The BILL API did not answer.");
           if (!current) return;
           set({ data: body });
-          // Only a game that is being played is worth asking about again.
-          if (body.games.some((g) => g.now && !g.now.over))
-            timer = setTimeout(ask, EVERY);
+          // A game can start at any time, so the page keeps asking until all have ended.
+          const going = body.games.some((g) => g.now && !g.now.over);
+          if (!body.games.every((g) => g.now?.over))
+            timer = setTimeout(ask, going ? EVERY : WAITING);
         })
         .catch((e) => {
           if (!current) return;
@@ -408,7 +404,7 @@ export function InPlay() {
           <h2>Now</h2>
           <div className="cards wide">
             {now.map((g) => (
-              <Now key={g.id} g={g} />
+              <Now key={g.id} g={g} lost={Boolean(error)} />
             ))}
           </div>
         </>
@@ -421,8 +417,17 @@ export function InPlay() {
         5 points in the last five minutes. That chance hardly differs between
         games, and this season one number for all games would have done as well.{" "}
         {!now.length &&
-          "No live feed is connected, so nothing here moves during a game."}
+          (data.watching
+            ? "Games appear here when they start."
+            : "No live feed is connected now, so nothing here moves during a game.")}
       </p>
+      {data.games
+        .filter((g) => g.unread)
+        .map((g) => (
+          <p key={g.id} className="warn">
+            The live file of {g.away} at {g.home} cannot be read.
+          </p>
+        ))}
       <h2>This season’s games</h2>
       {data.replays.length ? (
         <Replays data={data} />
@@ -484,8 +489,8 @@ export function InPlay() {
             />
           </div>
           <p className="note">
-            In close finishes, the ranges for the final margin and total are too
-            narrow, because the game may go to overtime.
+            In close finishes, the range for the final margin is too narrow,
+            because the game may go to overtime.
           </p>
         </>
       )}

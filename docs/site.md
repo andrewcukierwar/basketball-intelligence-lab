@@ -155,9 +155,12 @@ picks gave.
   ```
 
   next to the web server. It writes `<live output>/inplay/`, and the page shows the games as they go. The collector must rewrite or touch each file at every check, because a file's age shows whether the feed is alive.
-- The page says how much a forecast can be trusted: **live**; **out of date** if the feed or the watcher has been silent for a minute; **paused** if the feed contradicts itself, with the last good forecast; or
-  only the forecast from before the game if nothing came.
-- `python -m bil.live.watch --live DIR --score` scores the logged forecasts by part of the game and reports the delays. Do this before any public release.
+- The page says how much a forecast can be trusted. **Live** and **final** are current. Otherwise it keeps the last good forecast and says why:
+  - **out of date**: the feed's files or the watcher stopped for a minute, or the page cannot reach the server;
+  - **no new play**: files still arrive, but without a play for 5 minutes (7 in a break, 20 at half-time);
+  - **paused**: the newest file cannot be read, contradicts itself or is older than one already used.
+- `now.json` holds each game's forecast and chart together, so they always agree. `<day>/<game id>.jsonl` logs every changed forecast, including corrections. After a restart the watcher goes on from that log.
+- `python -m bil.live.watch --live DIR --score` checks the logged games against the schedule, scores their forecasts by part of the game and reports the delays. Do this before any public release.
 
 ## Track Record
 

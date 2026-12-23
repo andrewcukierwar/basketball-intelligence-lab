@@ -35,8 +35,8 @@ from bil.evaluation import m12_live as live
 from bil.evaluation.m12_live_states import STATE
 from bil.evaluation.m12_totals import mean_difference
 from bil.evaluation.sub13_development import private_output, write
-from bil.live import feed
-from bil.live.replay import KIND, events
+from bil.live import feed, replay
+from bil.live.replay import KIND, events, finals, problem
 from bil.site import inplay
 
 FloatArray = NDArray[np.float64]
@@ -181,7 +181,7 @@ def before(g: Mapping[str, FloatArray], fit_: Mapping[str, Any]) -> dict[str, An
         y = (g["clutch"] if name == "chance" else (g["final"] > 0).astype(float))[at]
         flat = np.full(len(y), y.mean())
         out[key] = {"games": len(y), "forecast": float(p.mean()), "happened": float(y.mean()),
-                    "log_loss": float(live.log_loss(y, p).mean()), "log_loss_same_for_all": float(live.log_loss(y, flat).mean()),
+                    "log_loss": float(live.log_loss(y, p).mean()), "log_loss_hindsight_constant": float(live.log_loss(y, flat).mean()),
                     "brier": float(np.mean((p - y) ** 2)), "reliability": live.reliability(y, p)}  # noqa: E501  # fmt: skip
     return out
 
@@ -232,7 +232,8 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
     states: list[dict[str, float]] = []
     facts: list[dict[str, float]] = []
     games: dict[str, list[float]] = defaultdict(list)
-    right = known = told = broken = 0
+    right = known = told = 0
+    ends, refused = finals(capture), {}
     spent = seen = 0.0
     for n, (game, sent) in enumerate(events(capture).items()):
         key = str(int(game))
@@ -261,8 +262,12 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
                     e.period,
                 ):
                     mine.append(state)
-        except inplay.Broken:
-            broken += 1
+        except inplay.Broken as error:
+            refused[game] = str(error)
+            continue
+        why = problem(inplay.row(t, 0.0, 220.0, fits["served"]), ends.get(game))
+        if why:
+            refused[game] = why
             continue
         final = t.score[0] - t.score[1]
         day = days[game]
@@ -282,7 +287,7 @@ def this_season(capture: Path, night: Path, model: str, totals: str, fits: Mappi
         "live": report(rows, tuple(ARMS)),
         "pregame": before({k: np.array(v) for k, v in games.items()}, fits["served"]),
         "ball": {"events": known, "known": told / known, "right": right / known},
-        "games_refused": broken, "microseconds_per_event": 1e6 * spent / seen,
+        "games_refused": refused, "tracker_microseconds_per_event": 1e6 * spent / seen,
     }  # fmt: skip
 
 
@@ -303,16 +308,26 @@ def polled(t: live.Table, g: live.Games, archive: Path) -> dict[str, Any]:
             sent[r["gameId"]].append({k: None if v in ("", "NA") else v for k, v in r.items()})
     rows: dict[str, list[float]] = defaultdict(list)
     waits: list[float] = []
-    count = {"games": 0, "right_final": 0, "refused": 0, "polls": 0}
+    count = {
+        "read": 0,
+        "own_final": 0,
+        "games": 0,
+        "right_final": 0,
+        "refused_polls": 0,
+        "polls": 0,
+    }
     for n, (game, actions) in enumerate(sorted(sent.items())):
-        j = place.get(int(game))
-        if j is None:
-            continue
         actions.sort(key=lambda a: int(a["orderNumber"]))
         home, away = _teams(actions)
         whole = inplay.Tracker()
         for e in feed.events(actions, home, away):
             whole.add(e)
+        count["read"] += 1
+        # The end must agree with the plays, so ``over`` says that the final score was right.
+        count["own_final"] += int(whole.over)
+        j = place.get(int(game))
+        if j is None:
+            continue
         count["games"] += 1
         count["right_final"] += int(whole.score[0] - whole.score[1] == g.final[0][j])
         happened, changed = ([datetime.fromisoformat(a[k]).timestamp() for a in actions] for k in ("timeActual", "edited"))  # noqa: E501  # fmt: skip
@@ -331,7 +346,7 @@ def polled(t: live.Table, g: live.Games, archive: Path) -> dict[str, Any]:
                 made[name] = tracker
             count["polls"] += 1
             if len(made) < 2:
-                count["refused"] += 1
+                count["refused_polls"] += 1
                 continue
             for name, tracker in made.items():
                 s = tracker.state()
@@ -379,6 +394,8 @@ def main() -> None:
     config = json.loads((a.night / "config.json").read_text())
     everyone = sorted({int(y) for y in g.season})
     fits = {n: fit(t, g, everyone, arm) for n, arm in ARMS.items()}
+    if min(replay.season(i) for i in finals(a.night / "capture")) <= everyone[-1]:
+        raise ValueError("the states already hold the season to be replayed")
     out = {"past": past(t, g),
            "this_season": this_season(a.night / "capture", a.night, config["model"], config["totals"], fits)}  # fmt: skip
     if a.feed:

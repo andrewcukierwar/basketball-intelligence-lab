@@ -420,10 +420,12 @@ def in_play(today: date) -> dict[str, object]:
                 received=heard,
                 happened=heard,
                 made=heard,
+                revision="1",
+                points=points,
             )
         },
+        unread={},
     )
-    pages[f"live/{today}/0022600500"] = dict(points=points)
     return pages
 
 
