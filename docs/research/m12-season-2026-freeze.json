@@ -1,0 +1,96 @@
+{
+ "candidates": [
+  "joint_context",
+  "joint",
+  "v10"
+ ],
+ "inputs": {
+  "extension": "b974620044af281c9c36f70d94299df72f89e9d532abf9b7afdc4148e855524b",
+  "ratings_684": "bd382a9b29f303ced0fff85a7bb5d45efae6da3229d27678d2a46e79b52940c6",
+  "sealed_core": "6473bb695a8920330bca8559d67973c9221ab6b4624665e242bb4b1640054e04",
+  "sealed_darko": "a6136d373c363beccc5d794ee0cf350ca7c23dee2ecb29280ae6b9c0c08f3199",
+  "sealed_joint": "35e6b10dbd1a05b809bbdf62d50f1da6a4a5009e10c7d1a5df8ec254185986c8",
+  "sealed_minutes": "88d36f1d40abd0aa3e08c572a13265b2fa188fe00ee52db7a8f40505c3d22b02",
+  "sealed_rows": "321dc7829a6a0a46e3dd91bb38a3d7029b5a825775a546ad0abc0765fa8ce917",
+  "sealed_shared": "2512d659b8383f626645a34225141d86afec00d6f4a8e2835a5d9244d3876f6c",
+  "sealed_totals": "d6b8380f7475129ab67b906603e55101a782153eb09d35afbd3bf2789f6aaad7",
+  "sealed_totals_v2": "b188568295ca39fe9b1423bcd60412feb2fb7d998f944f46a6aa38210d1a5885",
+  "sealed_v10": "aa9dee5173f7da70eb6f96d51786d5b0cf724df9aa723f287161fb43b2773003"
+ },
+ "issue": 864,
+ "metrics": {
+  "primary": "margin RMSE, paired by game, 10,000 week-clustered draws, seed 535",
+  "secondary": [
+   "margin MAE",
+   "win log loss",
+   "win Brier",
+   "calibration slope",
+   "margin bias",
+   "win bias",
+   "total RMSE and MAE",
+   "possession RMSE with actual lineups"
+  ]
+ },
+ "protocol_sha256": "84e57adb32fb312e2bc394f464fed8176739252d78e9cf6d916a2058c08f9d43",
+ "references": [
+  "pure",
+  "v10_two_families",
+  "plain"
+ ],
+ "season": {
+  "games_with_a_home_team": 433,
+  "start_year": 2026,
+  "through": "2026-12-21"
+ },
+ "settings": {
+  "joint": {
+   "filter": "Settings(noise=10550.0, entry_offense=0.35, entry_defense=1.0, entry_team=0.153, season_offense=0.098, season_defense=0.156, season_team=0.424, day_offense=0.0002, day_defense=0.000176, day_team=0.000465, trade_offense=0.0067, trade_defense=0.02, keep_player=0.913, keep_team=0.452, shrink=0.85, forget_days=450, ridge_offense=15000.0, ridge_defense=35000.0)",
+   "gap": "(0.0, 0.3, 0.3)",
+   "noise": "((13500.0, 7300.0, 8400.0), (7300.0, 7900.0, 5350.0), (8400.0, 5350.0, 6200.0))",
+   "xspm": "0.5"
+  },
+  "joint_context": {
+   "logit": 0.12,
+   "pressure": 2.5,
+   "uncertainty": -6,
+   "workload": -0.05
+  },
+  "totals_half_life_days": 365.0,
+  "totals_ridge_penalties": [
+   10.0,
+   100.0,
+   1000.0
+  ],
+  "totals_versions_available": [
+   "minutes",
+   "scorers",
+   "box",
+   "fresh",
+   "trees"
+  ],
+  "v10_current_impact_weight_in_side_features": 0.3333333333333333,
+  "v10_families_in_2026_27": [
+   "xrapm",
+   "sdv"
+  ],
+  "v10_family_weights": {
+   "core6": 0.25,
+   "sdv": 0.25,
+   "xrapm": 0.5
+  },
+  "v10_player_solver": {
+   "day": 700.0,
+   "defense": 5000.0,
+   "offense": 4000.0,
+   "past_day": 700.0,
+   "playoff": 1.0,
+   "season": 0.8,
+   "team": 10000.0
+  }
+ },
+ "source_tree": "6a4b85383dee5db699bb9788dd82bda5ea84d7da",
+ "totals": [
+  "full",
+  "scorers"
+ ]
+}

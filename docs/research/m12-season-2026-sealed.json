@@ -1,0 +1,50 @@
+{
+ "checks": {
+  "joint": {
+   "gap": {
+    "joint": 0.0,
+    "joint_context": 0.0
+   },
+   "smallest_days_from_evidence_to_game": 1
+  },
+  "minutes": {
+   "gap": 0.0,
+   "gap_rates": 0.0
+  },
+  "pure": {
+   "gap": 0.0
+  },
+  "shared": {
+   "earlier_seasons_unchanged": true,
+   "games": {
+    "2021": 1230,
+    "2022": 1230,
+    "2023": 1230,
+    "2024": 1225,
+    "2025": 1225,
+    "2026": 433
+   }
+  },
+  "totals": {
+   "first_season": 2018,
+   "gap_scorers": 4.999691896045988e-07
+  },
+  "v10": {
+   "early_box_scores_left_out": 9,
+   "gap": 0.0
+  }
+ },
+ "files": {
+  "joint.json": "276bdb0ebe5099042d2018b62953926a9d44cf6e07d566b5bb55b2de6a37e72b",
+  "kept.pkl": "801219267f306d8eaec1c1ddf6cc7f0b0819d34bde19c3eb6a3eddcf9fa94fec",
+  "learned.pkl": "d9cf7a35d84c3fbeb7aaa0e4be6d559139b3c363a8ec5db8ef0f926592eee7c0",
+  "pure.json": "a6b861fe80847d3219c89073a059e1f4e1b657500202ded4a10911f7c30adfb1",
+  "ratings.parquet": "9e88df6f4f05904366b9777f0cfea9e63d0efe9757b076e7dda818d9cccd33f1",
+  "rows.npz": "4e0b68e64fd5db6c9c0ac9b626396c936403f9c8e00a892800a83cc3ce9e5e9c",
+  "shared.pkl": "42aeeae65ba9c722f5c6e53d80183ecf202b29a95812f4f766be3fa1f75dd75f",
+  "suite.pkl": "65f112bec683f2af37eae874e2c158fbdfc5bb26d0c1a7803397bd6342d30a28",
+  "totals.json": "6e70aa3cd917fda09d5e227d96b43d277a08b82ee4b38d09ae8cc7927e68f6d4",
+  "v10.json": "de82d220c46202a81e6dbf239c27846b6fe18a08a41c3ddccf3dbcd71b59525c"
+ },
+ "manifest_sha256": "0a5492f76f6132725aa534f04ac3ff8cf664879f2dc65a86111ee68bac459161"
+}
