@@ -1812,3 +1812,11 @@ V2 remains the event source of record.
 - **Decision.** The nightly run saves each player's Return-EB-v6 weight under every status and the week's fitted coefficients. One standard-library module, used by the run's own check and by the web server, repeats the rest. The run fails if that does not give back the night's forecasts.
 - **Consequences.** Answers are instant and equal the model's. A change to the model's head or minutes needs the same change in `bil.site.scenario`; the nightly check catches a miss. Runs take about two minutes longer.
 - **Links:** [guide](site.md), [results](research/m13-whatif.md), [#798](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/798)
+
+## ADR-0106 — Project the rest of the season from skill, minutes and availability separately (#799)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Experimental; the nine-category values are arithmetic on it.
+- **Context.** Fantasy tools need totals for the rest of a season. The model forecasts single games.
+- **Decision.** Multiply DARKO+'s per-36 rates, a regression for minutes and a regression for the share of games played. In walk-forward tests this beat season averages in every category. League settings, punting and points weights stay in the browser.
+- **Consequences.** The nightly run gains an `outlook` step of about 20 seconds. Injury news reaches it only through missed games. Extra stats from absences use usual rates and say so.
+- **Links:** [guide](site.md), [results](research/m13-outlook.md), [#799](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/799)

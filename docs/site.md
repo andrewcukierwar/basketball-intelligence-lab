@@ -35,6 +35,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `players/<id>.json` | One player's rating by day, its parts, skills, type, similar seasons, matchups and hindsight credit |
 | `teams.json` | Every team's results, strength, rotation, lineups |
 | `games.json`, `games/<id>.json` | Today's forecasts, ranges, reports, player lines, and the numbers behind the what-if tool |
+| `fantasy.json` | Rates, minutes and availability of every regular player, and today's openings |
 | `record.json` | Track Record |
 
 ## Players
@@ -90,6 +91,22 @@ players per team in every game, and compares. Results: [m13-whatif.md](research/
 
 Limits: a minute limit is our own addition that no past data has tested; ranges keep their width after a change; player lines below the tool do not
 change; teams that have not reported are treated as having nobody listed.
+
+## Fantasy (#799)
+
+`/research/fantasy` ranks players for fantasy leagues. Every number is JALEN's or DARKO+'s; none comes from a fantasy site.
+
+- **Rest of season.** The nightly `outlook` step gives each regular player per-36 rates (DARKO+), minutes when playing, and the share of the
+  team's games this player will play. The last two come from small regressions fitted on 2016-17 to 2025-26. Totals are share x games left on
+  the team's schedule x minutes x rate. Results against season averages: [m13-outlook.md](research/m13-outlook.md).
+- **Today** uses the day's own lines (#792) times the chance of playing. Those have no shot attempts, so FG% and FT% use the rates.
+- **Nine categories.** Each stat is measured in standard deviations from the average rostered player (13 per team). FG% and FT% count makes above
+  the group's percentage, so volume matters, and turnovers count against. A weight of 0 punts a category. The browser does this arithmetic.
+- **Points leagues** multiply stats by weights the reader sets.
+- **Today's openings.** For each team with a report and a rotation player out, the what-if arithmetic runs twice, with and without those players.
+  Teammates who gain 2 minutes or more are listed. Their extra stats use their usual rates and leave out any change in role.
+
+Left out: players under 12 minutes a game, players who have not played this season, and players on no single current roster.
 
 ## Track Record
 

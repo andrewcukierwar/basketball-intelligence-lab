@@ -246,7 +246,9 @@ def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
     gains = [dict(id=p["id"], name=p["name"], minutes=30.0, more=5.5,
                   extra=dict(pts=3.1, reb=1.0, ast=0.8)) for p in players[:2]]  # fmt: skip
     gone = [dict(id=9, name="Sam Lane", minutes=28.0)]
-    return dict(players=rows, alerts=[dict(game_id="0022600500", team="NYK", out=gone, gains=gains)])
+    return dict(
+        players=rows, alerts=[dict(game_id="0022600500", team="NYK", out=gone, gains=gains)]
+    )
 
 
 def synthetic() -> dict[str, object]:
