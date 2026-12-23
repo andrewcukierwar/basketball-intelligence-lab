@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import numpy as np
 
 from bil.data import market_eval_season as stored
@@ -59,21 +60,31 @@ def closing(lines: Lines) -> dict[str, tuple[float, float]]:
     return out
 
 
+def whole(folder: Path) -> bool:
+    """Whether a stored file can be read and is the one that was captured."""
+    try:
+        datetime.fromisoformat(json.loads((folder / "capture.json").read_text())["retrieved_at"])
+        return bool(stored.lines(folder))
+    except (OSError, ValueError, KeyError, duckdb.Error):
+        return False
+
+
 def newest_lines(root: Path, now: datetime, last_game: str, get: Callable[..., Any] = stored.capture) -> tuple[Path, str | None]:  # noqa: E501  # fmt: skip
     """The last stored file, after asking for a newer one if it is old. Keeps two."""
-    folder = root / "benchmarks/lines"
-    held = sorted(p for p in folder.glob("2*") if (p / "capture.json").exists())
+    folder = root / "benchmarks/market-eval-lines"  # a name that the lineage test guards
+    held = [p for p in sorted(folder.glob("2*")) if whole(p)]
     failed = None
     if held:
         at = json.loads((held[-1] / "capture.json").read_text())["retrieved_at"]
         if now - datetime.fromisoformat(at) <= FRESH and last_game in stored.lines(held[-1]):
             return held[-1], None
-    fresh = folder / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    fresh = folder / ".new"  # gets its name once it is whole
+    shutil.rmtree(fresh, ignore_errors=True)
     try:
         get(fresh, record_end(now))
         if len(stored.lines(fresh)) < (len(stored.lines(held[-1])) if held else 0):
             raise ValueError("the new line file has fewer games than the last")
-        held.append(fresh)
+        held.append(fresh.rename(folder / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")))
     except (OSError, ValueError) as error:
         shutil.rmtree(fresh, ignore_errors=True)
         if not held:

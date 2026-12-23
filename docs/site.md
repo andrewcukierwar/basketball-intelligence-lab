@@ -182,7 +182,7 @@ before each game (#864). The page always says how many of each it shows, and sco
 The page also scores JALEN and the closing line on the same finished games: margin error, log loss, Brier score, winners picked and calibration.
 The difference in margin error has a 95% range from resampling whole days.
 
-- `bil.evaluation.track_market` looks up DraftKings lines in the public `llimllib/nba_data` export, after the games, and writes only totals to `<live output>/benchmarks/market.json`.
+- `bil.evaluation.track_market` looks up DraftKings lines in the public `llimllib/nba_data` export, after the games, and writes only totals to `<live output>/benchmarks/market.json`. The files it keeps are in `benchmarks/market-eval-lines/`, a name that `tests/test_market_eval_lineage.py` guards.
   The site build reads that file and never sees a line. No page shows the line of one game.
 - It needs 50 games with a line, and hides calibration groups under 10 games.
 - The closing line can use news up to tip-off, while JALEN stops 30 minutes before.
