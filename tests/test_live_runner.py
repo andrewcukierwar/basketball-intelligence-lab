@@ -294,8 +294,8 @@ def test_due_builds_once_then_follows_new_reports_until_the_last_tip(tmp_path: P
     c = settings(tmp_path)
     at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
     assert run.due(c, DAY, at) == "nightly"
-    early = datetime(2026, 12, 21, 9, 38, tzinfo=UTC)
-    assert run.due(c, DAY, early) is None  # 4:38 in New York
+    early = datetime(2026, 12, 21, 12, 38, tzinfo=UTC)
+    assert run.due(c, DAY, early) is None  # 7:38 in New York
     assert run.due(c, DAY, early + timedelta(minutes=30)) == "nightly"
     night(tmp_path)
     assert run.due(c, DAY, at) is None  # no report since the build
@@ -614,6 +614,20 @@ def test_tick_gives_up_after_three_failures_and_status_says_so(tmp_path: Path) -
     assert any("no longer starts it" in p for p in run.problems(c, at)[0])
 
 
+def test_the_afternoon_build_comes_whatever_failed_in_the_morning(tmp_path: Path) -> None:
+    c = settings(tmp_path)
+    morning, afternoon = (datetime(2026, 12, 21, h, 8, tzinfo=UTC) for h in (15, 19))
+    for i in range(run.TRIES):
+        folder = c.output / "runs" / DAY.isoformat() / f"nightly-{i}"
+        (folder / "capture").mkdir(parents=True)
+        (folder / "capture/capture.json").write_text("{}")
+        (folder / "run.json").write_text(json.dumps({"now": morning.isoformat()}))
+    assert run.due(c, DAY, morning) is None
+    assert any("waits until 14:00" in p for p in run.problems(c, morning)[0])
+    assert run.due(c, DAY, afternoon) == "nightly"
+    assert run.problems(c, afternoon)[0] == [run.UNFINISHED, "nothing has been published"]
+
+
 @pytest.mark.parametrize("error", [run.RunError("broken"), run.Waiting("late")])
 def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:  # noqa: E501  # fmt: skip
     def stop(*_: Any) -> None:
@@ -622,21 +636,21 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(run, "run_steps", stop)
     monkeypatch.setattr(run, "private_output", lambda folder: None)
     (tmp_path / "config.json").write_text("{}")
+    morning = CLOCK - timedelta(hours=8)
     with pytest.raises(type(error)):
-        run.nightly(
-            settings(tmp_path), tmp_path / "config.json", DAY, CLOCK - timedelta(hours=8), {}
-        )
+        run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, morning, {})
     waited = isinstance(error, run.Waiting)
     # Before 14:00 New York time a try that broke during the download is free. Later it counts, and
     # so does one that broke further on.
-    assert run.failures(tmp_path / "out", DAY) == 0
+    assert run.failures(tmp_path / "out", DAY, morning) == 0
     with pytest.raises(type(error)):
         run.nightly(settings(tmp_path), tmp_path / "config.json", DAY, CLOCK, {})
-    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 1)
+    assert run.failures(tmp_path / "out", DAY, morning) == (0 if waited else 1)
     for folder in (tmp_path / "out/runs" / DAY.isoformat()).iterdir():
         (folder / "capture").mkdir()  # the download was whole, so something else broke
         (folder / "capture/capture.json").write_text("{}")
-    assert run.failures(tmp_path / "out", DAY) == (0 if waited else 2)
+    assert run.failures(tmp_path / "out", DAY, morning) == (0 if waited else 2)
+    assert run.failures(tmp_path / "out", DAY, CLOCK) == (0 if waited else 1)  # the later one
 
 
 def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
@@ -757,7 +771,7 @@ def test_a_build_cut_off_by_a_crash_counts_but_waiting_does_not(tmp_path: Path) 
         folder.mkdir(parents=True)
         if file:
             (folder / file).write_text("{}")
-    assert run.failures(tmp_path, DAY) == 2
+    assert run.failures(tmp_path, DAY, CLOCK) == 2
 
 
 # --- replay ------------------------------------------------------------------------------------
@@ -873,7 +887,7 @@ def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_pat
     assert (
         run.newest(c.output, DAY) is None and run.last_night(c.output, DAY + timedelta(1)) is None
     )
-    assert run.failures(c.output, DAY) == 1
+    assert run.failures(c.output, DAY, CLOCK - timedelta(hours=8)) == 1
 
     def build(*_: Any) -> Path:
         made = c.output / "runs" / DAY.isoformat() / "nightly-2"
