@@ -13,6 +13,7 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
+from test_live_prune import make as season_day
 
 from bil.data import live_reports, live_slate
 from bil.data import season_extension as extension
@@ -21,7 +22,7 @@ from bil.data.pilot_sources import sha256_file
 from bil.data.season_extension import ExtensionError
 from bil.evaluation import bil_xrapm_pure_run as weekly
 from bil.evaluation import m12_live_season as live
-from bil.live import export, run, steps
+from bil.live import export, prune, run, steps
 
 DAY = date(2026, 12, 21)
 CLOCK = datetime(2026, 12, 21, 23, 0, tzinfo=UTC)
@@ -774,11 +775,24 @@ def test_a_build_cut_off_by_a_crash_counts_but_waiting_does_not(tmp_path: Path) 
     assert run.failures(tmp_path, DAY, CLOCK) == 2
 
 
+@pytest.mark.parametrize("record", [None, "", '{"now": null}'])
+def test_mornings_cut_off_at_once_leave_the_fallback_its_tries(tmp_path: Path, record: str | None) -> None:  # noqa: E501  # fmt: skip
+    for stamp in ("130800", "133800", "140800"):  # 8:08, 8:38 and 9:08 in New York
+        folder = tmp_path / f"runs/{DAY}/nightly-20261221T{stamp}Z"
+        folder.mkdir(parents=True)
+        if record is not None:
+            (folder / "run.json").write_text(record)
+    assert run.failures(tmp_path, DAY, datetime(2026, 12, 21, 19, 8, tzinfo=UTC)) == 0
+    (tmp_path / f"runs/{DAY}/nightly-20261221T190800Z").mkdir()  # 14:08
+    assert run.failures(tmp_path, DAY, datetime(2026, 12, 21, 19, 38, tzinfo=UTC)) == 1
+
+
 # --- replay ------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("fresh", [False, True])
-def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool) -> None:  # noqa: E501  # fmt: skip
+@pytest.mark.parametrize("pruned", [False, True])
+def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fresh: bool, pruned: bool) -> None:  # noqa: E501  # fmt: skip
     """The sources, the settings file and the night before are gone by then."""
     real = steps.Config.load
 
@@ -790,8 +804,10 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
         now = datetime.fromisoformat(given["--now"])
         kept = steps.keep_reports(c.reports, folder / "inputs/reports", DAY, now)
         used = [p.name for p in live_reports.captures(kept, DAY, now)]
-        target = c.output / "exports/a"
+        target = c.output / f"exports/2026-12-21/{folder.name[8:]}-nightly"
         target.mkdir(parents=True)
+        (folder / "season/684").mkdir(parents=True)
+        (folder / "filter.pkl").write_text("large")
         files = export.save(target, {"games": [{
             "used": len(used), "capture": (folder / "capture/x").read_text(), "model": c.model,
         }]})  # fmt: skip
@@ -820,9 +836,15 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
     made = run.start(real(config), config, DAY, CLOCK, "nightly", {
         "capture": str(tmp_path / "download"), "previous": str(tmp_path / "before"),
     })  # fmt: skip
-    games = json.loads((tmp_path / "output/exports/a/games.json").read_text())
+    folder = Path(json.loads((made / "steps/export.json").read_text())["checks"]["folder"])
+    games = json.loads((folder / "games.json").read_text())
     assert games[0]["model"] == "joint"  # as it was when the run started
-    if not fresh:
+    if pruned:  # both nights; the one before only in part
+        season_day(tmp_path / "output", date(2026, 12, 22))
+        prune.prune(tmp_path / "output", 1)
+        assert not (made / "season").exists() and not (made / "filter.pkl").exists()
+        (tmp_path / "pruned.json").write_text("{}")
+    elif not fresh:
         shutil.rmtree(tmp_path / "before")
     stored_report(tmp_path, "2026-12-21T22:35:00+00:00")
     shutil.rmtree(tmp_path / "download")

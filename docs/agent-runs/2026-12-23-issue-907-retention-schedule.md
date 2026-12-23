@@ -13,6 +13,7 @@
 
 - A nightly run is far larger than what must stay: 16 to 18 MB stay of a night, 2 MB of a refresh.
 - Real runs hold links into reviewed data. Removing a folder removes the link and never follows it; a test covers this.
+- An independent review showed that the first version deleted too readily: folders it did not recognize, the night behind a damaged refresh, and files behind a linked `runs` folder. Now only files on a fixed list go, from runs that the runner made, and in doubt nothing goes.
 - On 2026-12-23 there was nothing to remove yet.
 
 ## Next

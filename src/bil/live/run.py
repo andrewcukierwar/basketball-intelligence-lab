@@ -232,16 +232,25 @@ def failures(root: Path, day: date, now: datetime) -> int:
 
 def _in_the_morning(folder: Path) -> bool:
     try:
-        return clock(folder).astimezone(ET).hour < SOURCE_DUE
-    except (OSError, ValueError, KeyError):
-        return False
+        at = clock(folder)
+    except (OSError, ValueError, KeyError, TypeError):  # cut off before it wrote its record
+        try:
+            stamp = folder.name.partition("-")[2]
+            at = datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            return False
+    return at.astimezone(ET).hour < SOURCE_DUE
 
 
 def last_night(root: Path, before: date) -> Path | None:
     days = sorted((root / "runs").glob("*/nightly-*/season/684/ratings.csv"), reverse=True)
     for ratings in days:
         folder = ratings.parents[2]
-        if date.fromisoformat(folder.parent.name) < before and ended(folder):
+        if (
+            date.fromisoformat(folder.parent.name) < before
+            and ended(folder)
+            and not prune.pruned(folder)
+        ):
             return folder / "season"
     return None
 
@@ -321,6 +330,8 @@ def refresh(c: Config, config: Path, day: date, now: datetime, clock_given: bool
     nights = finished(c.output, day, "nightly")
     if not nights:
         raise RunError(f"no finished nightly build for {day}")
+    if prune.pruned(nights[-1]):
+        raise RunError(f"the nightly build for {day} was pruned; its forecasts are in exports/")
     clock_given |= json.loads((nights[-1] / "run.json").read_text()).get("clock_given", False)
     return start(c, config, day, now, "refresh", {
         "nightly": str(nights[-1]), "clock_given": clock_given,
@@ -344,7 +355,7 @@ def due(c: Config, day: date, now: datetime) -> str | None:
     if not nights:
         ready = now.astimezone(ET).hour >= FIRST_TRY and failures(c.output, day, now) < TRIES
         return "nightly" if ready else None
-    if json.loads((nights[-1] / "done.json").read_text())["no_games"]:
+    if prune.pruned(nights[-1]) or json.loads((nights[-1] / "done.json").read_text())["no_games"]:
         return None
     slate = json.loads((nights[-1] / "season/extension.json").read_text())["slate"]["games"]
     if not any(datetime.fromisoformat(g["tip"]) > now for g in slate):
@@ -532,16 +543,26 @@ def watch(c: Config, now: datetime, more: Sequence[str] = ()) -> bool:
 
 def tidy(root: Path) -> list[str]:
     """Remove the large files of old runs. Returns what went wrong; it never stops a forecast."""
-    short = shutil.disk_usage(root).free < ROOM * 1e9
+
+    def say(message: str) -> None:
+        try:
+            note(root, message)
+        except OSError:  # the disk is full
+            print(message, file=sys.stderr)
+
     try:
+        short = shutil.disk_usage(root).free < ROOM * 1e9
         made = prune.prune(root, prune.KEEP_IF_FULL if short else prune.KEEP)
+        free = shutil.disk_usage(root).free / 1e9
     except Exception as error:
-        note(root, f"pruning old runs failed: {error}")
+        say(f"pruning old runs failed: {error}")
         return ["old runs were not pruned"]
     if made.remove or made.editions:
-        free = shutil.disk_usage(root).free / 1e9
-        note(root, f"pruned {len(made.remove)} runs and {len(made.editions)} site editions from before {made.before}; {free:.0f} GB free")  # noqa: E501  # fmt: skip
-    return [f"{name} was not pruned: its export is missing or changed" for name in made.damaged]
+        say(f"pruned {len(made.remove)} runs and {len(made.editions)} site editions from before {made.before}; {free:.0f} GB free")  # noqa: E501  # fmt: skip
+    wrong = [f"{name} and its day were not pruned: its export is missing or changed" for name in made.damaged]  # noqa: E501  # fmt: skip
+    if made.unknown:
+        wrong.append(f"pruning keeps files it does not know: {', '.join(sorted(made.unknown))}")
+    return wrong
 
 
 def differences(a: Path, b: Path) -> list[str]:
@@ -559,7 +580,7 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     ``fresh``, the rating filter starts from the beginning.
     """
     run = json.loads((folder / "run.json").read_text())
-    if run["nightly"] and (Path(run["nightly"]) / "pruned.json").exists():
+    if run["nightly"] and prune.pruned(Path(run["nightly"])):
         raise RunError(f"the night behind {folder.name} was pruned; only its night can be replayed")
     if sha256_file(folder / "config.json") != sealed_manifest(folder)["config_sha256"]:
         raise RunError(f"the settings of {folder.name} changed after it was made")
@@ -569,7 +590,9 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
         **json.loads((folder / "config.json").read_text()), "output": str(output), "reports": str(folder / "inputs/reports"),
         "movements": str(folder / "inputs/movements"),
     }, indent=1) + "\n")  # fmt: skip
-    previous = run["previous"] if run["previous"] and Path(run["previous"]).exists() else None
+    previous = run["previous"]
+    if previous and (not Path(previous).exists() or prune.pruned(Path(previous).parent)):
+        previous = None  # it may be half gone
     day, now = date.fromisoformat(run["day"]), datetime.fromisoformat(run["now"])
     made = start(Config.load(config), config, day, now, run["kind"], {
         "capture": str(folder / "capture") if run["kind"] == "nightly" else None,

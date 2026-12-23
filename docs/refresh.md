@@ -444,7 +444,8 @@ Every failure adds a line to `<output>/live.log` with the failed step, and each 
 | No recent injury report | Check the #55 job. Forecasts still run on older reports, and `games` shows which teams have not reported |
 | `tick waits until 14:00` | The nightly build failed or was cut off three times this morning. Tries that broke during the download do not count. It gets three new tries from 14:00. To have it sooner, fix the cause in `alerts.jsonl` and run `nightly` by hand |
 | `tick no longer starts it` | It failed three times since 14:00 as well. Fix the cause, then run `nightly` by hand |
-| `was not pruned` | The export of an old run is missing or changed, so its run was kept whole. Restore the export from a backup, or `replay` the run |
+| `was not pruned` | The export of an old run is missing or changed, so its run was kept whole. Its whole day was kept too. Restore the export from a backup. If only its files changed and `manifest.json` is intact, `replay` rebuilds them in the new output folder and then stops, because it cannot compare; copy the files back from there. Without the manifest only a backup helps |
+| `pruning keeps files it does not know` | A step writes a new file. Add its name to `LARGE` or `SMALL` in `bil.live.prune` |
 | `old runs were not pruned` | `live.log` has the reason. The next nightly build tries again |
 | `no outside timestamp` | The export is fine but unsigned. Usually nothing to do: the next tick of the day asks again, and `live.log` has the reason |
 | `or its signature is damaged` | The export's manifest or `manifest.tsr` changed. If only the signature is bad, move `manifest.tsr` away and the next tick of the day asks for a new one |
@@ -456,9 +457,9 @@ Every failure adds a line to `<output>/live.log` with the failed step, and each 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
 - **Disk.** A nightly run folder takes about 2 GB and a refresh 0.8 GB, so a day with six refreshes adds about 7 GB. After each nightly build the job removes the large files of old runs. It keeps the last 14 days
-  with a full build whole, or 7 while less than 40 GB is free (`bil.live.prune`). That is about 50 to 100 GB. An alert comes when less than 40 GB is free.
+  with a whole build, or 7 while less than 40 GB is free (`bil.live.prune`). That is about 50 to 100 GB. An alert comes when less than 40 GB is free.
   - **Kept for good:** everything in `exports/` (forecasts, manifests, signatures), and of every run its `done.json`, receipts, settings, logs, download, transactions page and injury reports. That is about 17 MB for a night.
-  - **Never pruned:** the day on show, and a run whose export is missing or changed.
+  - **Never pruned:** the day on show, the whole day of a run whose export is missing or changed, folders that the runner did not make, and any file that the module does not list. A damaged build does not count as one of the 14 or 7 days. If `latest.json` does not match its export, or `runs` or `site` is a link, nothing is removed.
   - A pruned run has a `pruned.json` that lists what went. Of the site's old editions, the last one of each day stays.
   - To see what would go now: `python -m bil.live.prune --live <output>`. It removes nothing.
   - If you clear anything by hand, keep each `done.json`: without it a run's forecasts vanish from the Track Record.
