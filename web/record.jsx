@@ -7,6 +7,10 @@ const ARMS = {
   elo: { name: "Simple Elo", className: "dark" },
   home: { name: "Home edge", className: "quiet" },
 };
+const NAMES = Object.fromEntries(
+  Object.entries(ARMS).map(([key, arm]) => [key, arm.name]),
+);
+NAMES.close = "Closing line";
 
 function Scores({ rows }) {
   const best = (key, dir) =>
@@ -21,7 +25,7 @@ function Scores({ rows }) {
           key: "key",
           title: "Forecast",
           text: true,
-          show: (r) => ARMS[r.key].name,
+          show: (r) => NAMES[r.key],
         },
         {
           key: "rmse",
@@ -109,6 +113,56 @@ function Calibration({ bins }) {
   );
 }
 
+function Market({ data }) {
+  if (!data || !data.rows.length)
+    return (
+      <>
+        <h2>Against the betting market</h2>
+        <p className="note">
+          No comparison yet: it needs closing lines for at least 50 finished
+          games.
+        </p>
+      </>
+    );
+  const { gap } = data;
+  return (
+    <>
+      <h2>Against the betting market</h2>
+      <p>
+        On the {data.games} games up to {shortDay(data.last)} that have a
+        closing line, JALEN’s margin error is{" "}
+        <b>
+          {Math.abs(gap.rmse).toFixed(2)} points{" "}
+          {gap.rmse > 0 ? "larger" : "smaller"}
+        </b>{" "}
+        than the line’s (95% range {signed(gap.low, 2)} to {signed(gap.high, 2)}
+        ).
+      </p>
+      <Scores rows={data.rows.filter((r) => r.key !== "home")} />
+      <p className="note">
+        This is not a fair race. JALEN uses injury reports from at least 30
+        minutes before tip-off, while the closing line can use news up to the
+        tip-off itself. The line is a yardstick only: it is looked up after the
+        games, and no rating or forecast uses it. BILL shows totals over many
+        games and never a single line.
+        {data.without_line > 0 &&
+          ` ${data.without_line} ${data.without_line === 1 ? "game has" : "games have"} no line and ${data.without_line === 1 ? "is" : "are"} left out for everyone.`}
+      </p>
+      <details>
+        <summary>How often did the closing line’s chances come true?</summary>
+        <section className="linked">
+          <Calibration bins={data.calibration} />
+          <p>
+            The same chart as below, for the chances in the closing moneylines
+            without the bookmaker’s cut. Groups of fewer than 10 games are not
+            shown.
+          </p>
+        </section>
+      </details>
+    </>
+  );
+}
+
 export function Record({ data }) {
   const [measure, setMeasure] = useState("rmse"),
     [all, setAll] = useState(false);
@@ -162,6 +216,12 @@ export function Record({ data }) {
           <Scores rows={data.sealed_rows} />
         </>
       )}
+      <Market data={data.market} />
+      <p>
+        How good are the player ratings themselves?{" "}
+        <a href="/research/ratings">JALEN against other public ratings</a> is a
+        separate test with different numbers.
+      </p>
       <div className="bar">
         <h2>Error so far</h2>
         <label>

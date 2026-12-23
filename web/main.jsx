@@ -11,6 +11,7 @@ import { Season } from "./season.jsx";
 import { Props } from "./props.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
+import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
 import "./style.css";
 
@@ -52,6 +53,11 @@ const tools = [
     "/research/props",
     "Player chances",
     "The chance of any stat line, alone or together with others in the same game, and the range of two or three players’ fantasy points.",
+  ],
+  [
+    "/research/ratings",
+    "Player ratings compared",
+    "JALEN and other public player ratings on the same games, scored with the minutes really played.",
   ],
   [
     "/research/fantasy",
@@ -119,6 +125,8 @@ function Page() {
     return <Load url="/api/roster">{(data) => <Roster data={data} />}</Load>;
   if (path === "/research/props")
     return <Load url="/api/games">{(data) => <Props data={data} />}</Load>;
+  if (path === "/research/ratings")
+    return <Load url="/api/impact">{(data) => <Impact data={data} />}</Load>;
   if (path === "/track-record")
     return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;
   return (

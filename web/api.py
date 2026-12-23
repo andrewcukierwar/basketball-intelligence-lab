@@ -311,6 +311,15 @@ def rest(player: int, days: int, first: str = "", edition: str | None = None) ->
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/api/impact")
+def impact(edition: str | None = None) -> object:
+    """JALEN on Hoop Impact Bench's rules, next to its table (CC BY 4.0)."""
+    try:
+        return page("impact", edition)
+    except KeyError:  # an edition from before this page
+        return {"board": None}
+
+
 @app.get("/api/season")
 def season(edition: str | None = None) -> object:
     return page("season", edition)

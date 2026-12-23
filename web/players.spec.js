@@ -399,10 +399,44 @@ for (const width of [390, 1280])
       "None of these forecasts were saved before tip-off",
     );
     await expect(page.locator("tbody").first().locator("tr")).toHaveCount(3);
+    const market = page.locator("tbody").nth(1);
+    await expect(market.locator("tr")).toHaveCount(3);
+    await expect(market).toContainText("Closing line");
+    await expect(page.getByText("0.30 points larger")).toBeVisible();
+    await expect(page.getByText("news up to the tip-off itself")).toBeVisible();
     await page.getByLabel("Measure").selectOption("log_loss");
     await expect(page.locator("figcaption")).toContainText("JALEN 0.61");
     await noOverflow(page, width);
+    await page.getByRole("link", { name: "against other public" }).click();
+    const rows = page.locator("tbody tr");
+    await expect(rows).toHaveCount(4);
+    await expect(rows.nth(1)).toContainText("JALEN*"); // by net error
+    await expect(page.getByText("not yet an official HIB")).toBeVisible();
+    await expect(page.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+    await expect(page.locator(".disclosure")).toContainText("not forecasts");
+    await noOverflow(page, width);
+    await page.getByLabel("Ratings").selectOption("preseason");
+    await expect(rows).toHaveCount(3);
+    await expect(page.getByText("JALEN’s row is missing today")).toBeVisible();
   });
+
+test("missing yardsticks leave the rest of the page alone", async ({
+  page,
+}) => {
+  await page.route("**/api/record", async (route) => {
+    const response = await route.fetch();
+    const json = { ...(await response.json()), market: null };
+    await route.fulfill({ response, json });
+  });
+  await page.route("**/api/impact", (r) =>
+    r.fulfill({ json: { board: null } }),
+  );
+  await page.goto("/track-record");
+  await expect(page.getByText("No comparison yet")).toBeVisible();
+  await expect(page.getByText("Error so far")).toBeVisible();
+  await page.goto("/research/ratings");
+  await expect(page.getByText("No comparison yet")).toBeVisible();
+});
 
 test("an API failure is shown, not hidden", async ({ page }) => {
   await page.route("**/api/record", (r) =>

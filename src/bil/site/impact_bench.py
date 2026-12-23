@@ -1,0 +1,292 @@
+"""JALEN next to other player ratings, scored as Hoop Impact Bench scores them (#895, ADR-0114).
+
+Hoop Impact Bench (HIB, https://hoopimpactbench.org, LUMA Basketball Research) saves public ratings
+each morning and scores them on that day's games with the minutes really played. Its data is
+CC BY 4.0 and its code MIT. This module fetches HIB's results and game data, and puts JALEN's own
+morning ratings through the same rules on the same games: ``eval_v1.1.0.py`` and ``centered.py``,
+"full forecast" view. Other makers' ratings are not published, so JALEN gets no rank.
+
+HIB does publish one reference row's ratings, last season's RAPM. Every run scores that file too
+and must match HIB's own numbers; otherwise JALEN's row is refused.
+
+    python -m bil.site.impact_bench --live OUTPUT     # writes OUTPUT/benchmarks/impact.json
+
+Nothing here feeds a rating or a forecast. Actual minutes are only known after a game, so these
+numbers are no forecasts and are never compared with the Track Record's.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import shutil
+import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from bil.data.pilot_sources import sha256_file
+from bil.site.source import Edition, rows
+
+SITE = "https://hoopimpactbench.org/"
+SEASON = "2026-27"
+#: board -> its published results; the games it scored are in the file beside it
+BOARDS = {"daily": "live/results/daily.json", "preseason": "live/results/frozen_full.json"}
+GAMES, MINUTES = "live/data/games_2026-27.csv", "live/data/minutes_2026-27.csv"
+RAPM = "live/reference/rapm_last_season_2026-27.csv"
+FILES = (*BOARDS.values(), *(b.replace(".json", "_games.csv") for b in BOARDS.values()), GAMES, MINUTES, RAPM)  # noqa: E501  # fmt: skip
+HARNESS = "cfde3f922e88298361c51bf293b959e8a93626fde51fe4db2c7bedc2f5d11b4a"  # eval_v1.1.0.py
+UNRATED, SEED, RESAMPLES = -2.0, 7, 2000
+TESTS = ("margin_r2", "winpct_r", "net_rmse", "net_rmse_centered")
+MOST = 20_000_000  # bytes
+FRESH = timedelta(hours=3)  # ask again after this; HIB updates once a day
+
+Floats = NDArray[np.float64]
+Ints = NDArray[np.int64]
+
+
+class BenchError(ValueError):
+    pass
+
+
+def download(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "python-urllib"})  # noqa: S310
+    with urllib.request.urlopen(request, timeout=30) as reply:  # noqa: S310 - fixed https host
+        if not reply.geturl().startswith(SITE):
+            raise BenchError("redirected to another site")
+        body: bytes = reply.read(MOST + 1)
+    if len(body) > MOST:
+        raise BenchError(f"{url} is too large")
+    return body
+
+
+def fetch(folder: Path, now: datetime, get: Callable[[str], bytes] = download) -> None:
+    """Replace the stored copy with today's, all files or none."""
+    fresh = folder.with_name(f".{folder.name}.new")
+    shutil.rmtree(fresh, ignore_errors=True)
+    for name in FILES:
+        path = fresh / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(get(SITE + name))
+    (fresh / "receipt.json").write_text(json.dumps({
+        "source": SITE, "license": "data CC BY 4.0, code MIT", "retrieved_at": now.isoformat(),
+        "files": {n: sha256_file(fresh / n) for n in FILES},
+    }, indent=1) + "\n")  # fmt: skip
+    old = folder.with_name(f".{folder.name}.old")
+    shutil.rmtree(old, ignore_errors=True)
+    if folder.exists():
+        os.replace(folder, old)
+    os.replace(fresh, folder)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class Season:
+    """One board's games and who played in them, in HIB's order."""
+
+    games: list[dict[str, str]]
+    margin: Floats
+    home: Ints
+    away: Ints
+    neutral: Floats
+    game: Ints  # of each player-game, as are the next three
+    team: Ints
+    player: Ints
+    minutes: Floats
+
+    @classmethod
+    def read(cls, folder: Path, board: str) -> Season:
+        def table(name: str) -> list[dict[str, str]]:
+            text = (folder / name).read_text(encoding="utf-8-sig")
+            return [r for r in csv.DictReader(io.StringIO(text)) if r["season"] == SEASON]
+
+        scored = {r["game_id"] for r in table(BOARDS[board].replace(".json", "_games.csv"))}
+        games = sorted((g for g in table(GAMES) if g["game_id"] in scored),
+                       key=lambda g: (g["date"], g["game_id"]))  # fmt: skip
+        if len(games) != len(scored) or not games:
+            raise BenchError(f"the {board} board scored games that the data lacks")
+        at = {g["game_id"]: i for i, g in enumerate(games)}
+        names = sorted({g[s] for g in games for s in ("home", "away")})
+        place = {t: i for i, t in enumerate(names)}
+        played = [r for r in table(MINUTES) if r["game_id"] in at]
+        made = cls(
+            games, np.array([float(g["home_pts"]) - float(g["away_pts"]) for g in games]),
+            np.array([place[g["home"]] for g in games]), np.array([place[g["away"]] for g in games]),
+            np.array([float(g["neutral"]) for g in games]),
+            np.array([at[r["game_id"]] for r in played]), np.array([place[r["team"]] for r in played]),
+            np.array([int(r["nba_id"]) for r in played]), np.array([float(r["min"]) for r in played]),
+        )  # fmt: skip
+        sides = np.bincount(made.game * 2 + (made.team == made.home[made.game]), made.minutes, 2 * len(games))  # noqa: E501  # fmt: skip
+        if not np.isfinite(made.margin).all() or (sides <= 0).any():
+            raise BenchError("a game lacks its score or minutes")
+        return made
+
+
+def _r(a: Floats, b: Floats) -> float:
+    a, b = a - a.mean(), b - b.mean()
+    size = np.sqrt((a @ a) * (b @ b))
+    return float(a @ b / size) if size else 0.0
+
+
+def score(s: Season, value: Floats) -> dict[str, Any]:
+    """HIB's four tests for one rating per player-game, with 90% ranges from its own resamples.
+
+    A team's rating is five times the average of its players' ratings, weighted by minutes. ``net``
+    compares it with the team's margin adjusted for opponents and home court; ``centered`` first
+    moves the average team to zero. ``offset`` is that move.
+    """
+    teams, n = int(np.max(s.home)) + 1, len(s.games)
+    if teams != len(set(s.home.tolist()) | set(s.away.tolist())):
+        raise BenchError("a team has no home game yet")
+    design = np.zeros((n, teams + 1))
+    every = np.arange(n)
+    design[every, s.home], design[every, s.away], design[:, -1] = 1.0, -1.0, 1.0 - s.neutral
+    strength = np.linalg.lstsq(design, s.margin, rcond=None)[0][:-1]
+    target = strength - strength.mean()
+    count = np.bincount(s.home, minlength=teams) + np.bincount(s.away, minlength=teams)
+    share = (np.bincount(s.home, s.margin > 0, teams) + np.bincount(s.away, s.margin < 0, teams)) / count  # noqa: E501  # fmt: skip
+    key = s.game * teams + s.team
+    of_team = np.bincount(key, s.minutes, n * teams)[key]
+    side = np.where(s.team == s.home[s.game], 5.0, -5.0)
+    gap = np.bincount(s.game, side * s.minutes / of_team * value, n)
+    team = 5 * np.bincount(s.team, value * s.minutes, teams) / np.bincount(s.team, s.minutes, teams)
+    middle = team - team.mean()
+
+    def tests(at: Ints, rated: Ints) -> list[float]:
+        return [
+            _r(gap[at], s.margin[at]) ** 2, _r(team[rated], share[rated]),
+            float(np.sqrt(np.mean((team - target)[rated] ** 2))),
+            float(np.sqrt(np.mean((middle - target)[rated] ** 2))),
+        ]  # fmt: skip
+
+    hosted = [np.flatnonzero(s.home == t) for t in range(teams)]
+    rng = np.random.default_rng(SEED)
+    draws = []
+    for _ in range(RESAMPLES):
+        some = rng.integers(0, teams, teams)
+        draws.append(tests(np.concatenate([hosted[t] for t in some]), some))
+    low, high = np.quantile(draws, [0.05, 0.95], axis=0)
+    wins = int(((gap > 0) == (s.margin > 0)).sum())
+    return {
+        "record": {"w": wins, "l": n - wins}, "offset": round(float(team.mean()), 4),
+        "tests": {k: {"value": round(v, 4), "interval": [round(float(low[i]), 4), round(float(high[i]), 4)]}  # noqa: E501
+                  for i, (k, v) in enumerate(zip(TESTS, tests(every, np.arange(teams)), strict=True))},
+    }  # fmt: skip
+
+
+def check(s: Season, folder: Path, published: Mapping[str, Any]) -> None:
+    """HIB's own numbers for last season's RAPM must come out of this code."""
+    text = (folder / RAPM).read_text(encoding="utf-8-sig")
+    rated = {int(r["nba_id"]): float(r["rating"]) for r in csv.DictReader(io.StringIO(text))
+             if r["season"] == SEASON}  # fmt: skip
+    ours = score(s, np.array([rated.get(int(p), UNRATED) for p in s.player]))
+    [theirs] = [r for r in published["reference"] if r["id"] == "rapm_last_season"]
+    pairs = [(ours["offset"], theirs["offset"])]
+    for k in TESTS:
+        pairs.append((ours["tests"][k]["value"], theirs["tests"][k]["value"]))
+        pairs += zip(ours["tests"][k]["interval"], theirs["tests"][k]["interval"], strict=True)
+    if max(abs(a - b) for a, b in pairs) > 0.00021:  # both sides are rounded to four places
+        raise BenchError("this code no longer gives Hoop Impact Bench's own numbers")
+
+
+Ratings = Mapping[tuple[str, int], float]  # (day, player) -> net rating before that day's games
+
+
+def board(folder: Path, name: str, ratings: Ratings, opening: str) -> dict[str, Any]:
+    """HIB's table and JALEN's row. The preseason board uses the ratings before opening night."""
+    published = json.loads((folder / BOARDS[name]).read_text())
+    if (published["season"], published["harness_sha256"]) != (SEASON, HARNESS) or published["rules"] != {"min_minutes": 0.0, "replacement": UNRATED}:  # noqa: E501  # fmt: skip
+        raise BenchError(f"the {name} board changed its season, code or rules")
+    out = {
+        **{k: published[k] for k in ("games", "first_game", "scored_through", "updated_utc")},
+        "rows": [{
+            **{k: m[k] for k in ("id", "name", "maker", "url", "label", "record", "offset")},
+            "tests": {k: m["tests"][k] for k in TESTS},
+        } for m in published["metrics"]],
+        "reference": [{k: r[k] for k in ("id", "name", "description", "tests")}
+                      for r in published["reference"]],
+        "jalen": None, "why": None,
+    }  # fmt: skip
+    try:
+        s = Season.read(folder, name)
+        if len(s.games) != published["games"]:
+            raise BenchError("its files are from different updates")
+        check(s, folder, published)
+        days = [opening if name == "preseason" else g["date"] for g in s.games]
+        known = {d for d, _ in ratings}
+        if late := sorted(set(days) - known):
+            raise BenchError(f"JALEN has no ratings for {late[0]}")
+        value = np.array([ratings.get((days[g], int(p)), np.nan)
+                          for g, p in zip(s.game, s.player, strict=True)])  # fmt: skip
+        rated = ~np.isnan(value)
+        out["jalen"] = {
+            "coverage": round(float(s.minutes[rated].sum() / s.minutes.sum()), 4),
+            **score(s, np.where(rated, value, UNRATED)),
+        }
+    except BenchError as error:
+        out["why"] = str(error)
+    return out
+
+
+def morning_ratings(e: Edition) -> tuple[dict[tuple[str, int], float], str]:
+    """JALEN before the games of every day this season, and the season's first day."""
+    found = rows(
+        "SELECT CAST(before_games_on AS VARCHAR) AS day, player_id, net FROM read_parquet(?) "
+        "WHERE before_games_on >= ?",
+        e.file("prepare", "ratings.parquet"), date(int(SEASON[:4]), 10, 1),
+    )  # fmt: skip
+    if not found:
+        raise BenchError("the export has no ratings for this season")
+    made = {(r["day"], int(r["player_id"])): float(r["net"]) for r in found}
+    return made, min(d for d, _ in made)
+
+
+def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> dict[str, Any]:
+    """Fetch if the copy is old, score, and write the page's data. A failed fetch keeps the copy."""
+    folder, failed = root / "benchmarks/hib", None
+    receipt = folder / "receipt.json"
+    held = json.loads(receipt.read_text())["retrieved_at"] if receipt.exists() else None
+    if held is None or now - datetime.fromisoformat(held) > FRESH:
+        try:
+            fetch(folder, now, get)
+        except (OSError, BenchError) as error:
+            if held is None:
+                raise
+            failed = str(error)
+    for name, digest in json.loads(receipt.read_text())["files"].items():
+        if sha256_file(folder / name) != digest:
+            raise BenchError(f"the stored {name} changed")
+    e = Edition.open(root)
+    ratings, opening = morning_ratings(e)
+    page = {
+        "season": SEASON, "model": e.manifest["model"], "url": SITE,
+        "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
+        "boards": {k: board(folder, k, ratings, opening) for k in BOARDS},
+    }  # fmt: skip
+    path = root / "benchmarks/impact.json"
+    path.with_suffix(".new").write_text(json.dumps(page, allow_nan=False, indent=1) + "\n")
+    os.replace(path.with_suffix(".new"), path)
+    return page
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", type=Path, required=True, help="the nightly runner's output")
+    page = make(parser.parse_args(argv).live, datetime.now(UTC))
+    problems = [f"{k}: {b['why']}" for k, b in page["boards"].items() if b["why"]]
+    if page["fetch_failed"]:
+        problems.append(f"kept the copy of {page['retrieved_at']}: {page['fetch_failed']}")
+    print("; ".join(problems) or "ok")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

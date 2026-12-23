@@ -1,0 +1,152 @@
+"""How the season's closing lines did on the Track Record's games, as totals only (#895, ADR-0114).
+
+Runs after the games are over. Reads #861's DraftKings open and close for private evaluation and
+writes a few sums over many games: never a line, a price or anything about one game. The site reads
+that file and never the lines. Nothing here reaches a rating, a forecast or a choice between models.
+
+    python -m bil.evaluation.track_market --live OUTPUT     # writes OUTPUT/benchmarks/market.json
+
+A closing line can use news up to tip-off, while the forecasts use reports from at least 30 minutes
+before it. So the line is a hard yardstick, and not a like-for-like race.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from bil.data import market_eval_season as stored
+from bil.data.pilot_sources import sha256_file
+from bil.site import build, record
+from bil.site.source import Edition
+
+FRESH = timedelta(hours=3)
+#: with fewer games a total would say too much about single lines
+FEWEST = 50
+FEWEST_IN_A_BIN = 10
+
+Lines = Mapping[str, Mapping[str, Mapping[str, float | None]]]
+
+
+def chance(home: float, away: float) -> float:
+    """The home team's chance in a pair of American moneylines, with the bookmaker's cut shared in
+    proportion."""
+
+    def raw(price: float) -> float:
+        if abs(price) < 100:
+            raise ValueError("not an American moneyline")
+        return 100 / (price + 100) if price > 0 else -price / (100 - price)
+
+    return raw(home) / (raw(home) + raw(away))
+
+
+def closing(lines: Lines) -> dict[str, tuple[float, float]]:
+    """Expected home margin and home win chance of every game with a whole close."""
+    out = {}
+    for game, phases in lines.items():
+        close = phases["close"]
+        spread, home, away = (close[k] for k in ("spread", "home_moneyline", "away_moneyline"))
+        if spread is not None and home is not None and away is not None:
+            out[game] = (-spread, chance(home, away))  # the home line is negative for a favourite
+    return out
+
+
+def newest_lines(root: Path, now: datetime, last_game: str, get: Callable[..., Any] = stored.capture) -> tuple[Path, str | None]:  # noqa: E501  # fmt: skip
+    """The last stored file, after asking for a newer one if it is old. Keeps two."""
+    folder = root / "benchmarks/lines"
+    held = sorted(p for p in folder.glob("2*") if (p / "capture.json").exists())
+    failed = None
+    if held:
+        at = json.loads((held[-1] / "capture.json").read_text())["retrieved_at"]
+        if now - datetime.fromisoformat(at) <= FRESH and last_game in stored.lines(held[-1]):
+            return held[-1], None
+    fresh = folder / now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    try:
+        get(fresh, record_end(now))
+        if len(stored.lines(fresh)) < (len(stored.lines(held[-1])) if held else 0):
+            raise ValueError("the new line file has fewer games than the last")
+        held.append(fresh)
+    except (OSError, ValueError) as error:
+        shutil.rmtree(fresh, ignore_errors=True)
+        if not held:
+            raise
+        failed = str(error)
+    for old in held[:-2]:
+        shutil.rmtree(old)
+    return held[-1], failed
+
+
+def record_end(now: datetime) -> int:
+    return now.year + (now.month >= 7)
+
+
+def gap(both: Sequence[record.Final], model: record.Made, close: record.Made) -> dict[str, float]:
+    """The model's RMSE less the close's. The 95% range redraws whole days."""
+    miss = np.array([[(m[g.game][0] - g.margin) ** 2 for m in (model, close)] for g in both])
+    _, day = np.unique([g.day.toordinal() for g in both], return_inverse=True)
+    sums = np.stack([np.bincount(day, v) for v in (*miss.T, np.ones(len(both)))])
+    pick = np.random.default_rng(895).integers(0, sums.shape[1], (4000, sums.shape[1]))
+    ours, theirs, count = sums[:, pick].sum(2)
+    low, high = np.quantile(np.sqrt(ours / count) - np.sqrt(theirs / count), [0.025, 0.975])
+    value = float(np.subtract(*np.sqrt(miss.mean(0))))
+    return {"rmse": round(value, 2), "low": round(float(low), 2), "high": round(float(high), 2)}
+
+
+def totals(done: Sequence[record.Final], arms: Mapping[str, record.Made], close: record.Made) -> dict[str, Any]:  # noqa: E501  # fmt: skip
+    """The same scores for every forecaster on the games that have a closing line."""
+    both = [g for g in done if g.game in close]
+    out: dict[str, Any] = {"games": len(both), "without_line": len(done) - len(both),
+                           "last": both[-1].day.isoformat() if both else None,
+                           "rows": [], "calibration": [], "gap": None}  # fmt: skip
+    if len(both) < FEWEST:
+        return out
+    digits = {"rmse": 2, "mae": 2, "log_loss": 3, "brier": 3, "winners": 3}
+    for name, made in {**arms, "close": close}.items():
+        scores = record.score(both, made)
+        out["rows"].append({"key": name, **{k: round(v, digits[k]) for k, v in scores.items()}})
+    out["gap"] = gap(both, arms["jalen"], close)
+    out["calibration"] = [
+        {**b, "forecast": round(b["forecast"], 2), "actual": round(b["actual"], 2)}
+        for b in record.calibration(both, close) if b["games"] >= FEWEST_IN_A_BIN
+    ]  # fmt: skip
+    return out
+
+
+def make(root: Path, now: datetime, get: Callable[..., Any] = stored.capture) -> dict[str, Any]:
+    e = Edition.open(root)
+    capture = e.capture()
+    s = build.season(capture, e.day)
+    done, arms = build.scored(e, s, capture)
+    if not done:
+        raise ValueError("no finished games yet")
+    folder, failed = newest_lines(root, now, done[-1].game, get)
+    page = {
+        "season": s.start, "retrieved_at": json.loads((folder / "capture.json").read_text())["retrieved_at"],  # noqa: E501
+        "lines_sha256": sha256_file(folder / "betting_lines.parquet"), "fetch_failed": failed,
+        **totals(done, arms, closing(stored.lines(folder))),
+    }  # fmt: skip
+    path = root / "benchmarks/market.json"
+    path.with_suffix(".new").write_text(json.dumps(page, allow_nan=False, indent=1) + "\n")
+    os.replace(path.with_suffix(".new"), path)
+    return page
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", type=Path, required=True, help="the nightly runner's output")
+    page = make(parser.parse_args(argv).live, datetime.now(UTC))
+    print(f"{page['games']} games, {page['without_line']} without a line"
+          + (f"; kept old lines: {page['fetch_failed']}" if page["fetch_failed"] else ""))  # fmt: skip
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

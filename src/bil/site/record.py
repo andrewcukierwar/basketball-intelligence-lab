@@ -132,6 +132,10 @@ def running(games: Sequence[Final], made: Mapping[str, Made]) -> list[dict[str, 
     return out
 
 
+def forecasters(games: Sequence[Final], season: int, model: Made) -> dict[str, Made]:
+    return {"jalen": model, "elo": elo(games, season), "home": home_edge(games, season)}
+
+
 def track_record(
     games: Sequence[Final], season: int, rebuilt: Made, sealed: Made, played: int,
     signed: Set[str] = frozenset(),
@@ -145,7 +149,7 @@ def track_record(
     missing = [g.game for g in done if g.game not in model]
     if missing:
         raise ValueError(f"finished games without a forecast: {missing[:3]}")
-    arms: dict[str, Made] = {"jalen": model, "elo": elo(games, season), "home": home_edge(games, season)}  # noqa: E501  # fmt: skip
+    arms = forecasters(games, season, model)
     live = [g for g in done if g.game in sealed]
     return {
         "season": season, "games": len(done), "played": played, "sealed": len(live), "signed": sum(g.game in signed for g in live),

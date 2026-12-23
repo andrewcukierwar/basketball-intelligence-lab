@@ -1878,3 +1878,14 @@ V2 remains the event source of record.
 - **Consequences.** The page starts from real contracts and shows payrolls against the cap, tax and aprons. A player's pay follows them to their team of today; waived money and paid players missing from the night's list stay with the file's team. The figures stop on November 18, 2026. A new copy needs a new pin. **A public site (#874) must leave the file out** unless the rights are cleared.
 - **Unchanged:** ADR-0051 and the other files of that repository.
 - **Links:** [site guide](site.md#trades-contracts-and-rest-802), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)
+
+## ADR-0114 — Show totals against closing lines and Hoop Impact Bench on the private site (#895)
+
+- **Status.** Accepted, 2026-12-23. The maintainer asked for both comparisons in #895. **Evidence class:** Documented (HIB's published scores), Original (JALEN's scores and the market totals).
+- **Context.** ADR-0084 keeps market lines in an evaluation-only store, and no page showed them. HIB publishes a daily test of public player ratings under CC BY 4.0, and its `robots.txt` allows automated access.
+- **Decision.**
+  - The Track Record shows totals of the closing line over at least 50 finished games. One module on the market allow-list writes them; the site build reads only that file. No single line or price leaves the store.
+  - `/research/ratings` shows HIB's table with a JALEN row that this project scores with HIB's rules, marked "not yet an official HIB submission". The row appears only while the same code reproduces HIB's own reference row.
+- **Consequences.** Neither result may be used to train, select or tune a model. HIB must be credited wherever the table appears. The lines have no license that covers them, so the rights to the market totals need a check before a public site (#874).
+- **Unchanged:** the rest of ADR-0084, ADR-0051 and the bar on using EPM's outputs.
+- **Links:** [site guide](site.md#player-ratings-compared-895), [#895](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/895)

@@ -266,19 +266,45 @@ def games(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], int
     return done, len(scores)
 
 
-def track_record(e: Edition, s: Season, capture: Path) -> Made:
+def _forecasts(e: Edition, done: list[record.Final], start: int) -> tuple[dict[str, tuple[float, float]], dict[str, Made]]:  # noqa: E501  # fmt: skip
+    """The model's rebuilt forecasts of this season's finished games, and the saved ones."""
     model = e.manifest["model"]
     step = "joint" if model.startswith("joint") else "v10"
     saved = json.loads(e.file(step, f"{step}.json").read_text())[model]
+    names = {g.game for g in done if g.season == start}
+    rebuilt = {g: (v[0], v[1]) for k, v in saved.items() if (g := f"{int(k):010d}") in names}
+    return rebuilt, {g: v for g, v in sealed_forecasts(e.root, model).items() if g in names}
+
+
+def _pair(row: Made) -> tuple[float, float]:
+    return row["margin"], row["home_win_probability"]
+
+
+def scored(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], dict[str, record.Made]]:  # noqa: E501  # fmt: skip
+    """The Track Record's games, oldest first, and each forecaster's numbers for them."""
+    done, _ = games(e, s, capture)
+    rebuilt, sealed = _forecasts(e, done, s.start)
+    model = rebuilt | {g: _pair(v) for g, v in sealed.items()}
+    mine = sorted((g for g in done if g.season == s.start), key=lambda g: (g.day, g.game))
+    return mine, record.forecasters(done, s.start, model)
+
+
+def track_record(e: Edition, s: Season, capture: Path) -> Made:
     done, played = games(e, s, capture)
-    names = {g.game for g in done if g.season == s.start}
-    sealed = {g: v for g, v in sealed_forecasts(e.root, model).items() if g in names}
+    rebuilt, sealed = _forecasts(e, done, s.start)
     return record.track_record(
-        done, s.start,
-        {g: (v[0], v[1]) for k, v in saved.items() if (g := f"{int(k):010d}") in names},
-        {g: (v["margin"], v["home_win_probability"]) for g, v in sealed.items()},
+        done, s.start, rebuilt, {g: _pair(v) for g, v in sealed.items()},
         played, {g for g, v in sealed.items() if v["signed"]},
     )  # fmt: skip
+
+
+def benchmark(root: Path, name: str, season: int | str) -> Made | None:
+    """A yardstick that its own program wrote: totals, never single lines or others' ratings."""
+    path = root / f"benchmarks/{name}.json"
+    if not path.exists():
+        return None
+    page: Made = json.loads(path.read_text(encoding="utf-8"))
+    return page if page["season"] == season else None
 
 
 def chances(e: Edition, listed: list[Made]) -> tuple[dict[str, Made], dict[str, bytes]]:
@@ -347,7 +373,8 @@ def build(root: Path, now: datetime) -> Path:
             "players": listed,
             "last": f"{s.start - 1}–{s.start % 100:02d}",
         },
-        "record": track_record(e, s, capture),
+        "record": track_record(e, s, capture) | {"market": benchmark(root, "market", s.start)},
+        "impact": {"board": benchmark(root, "impact", meta["season"])},
         "teams": team_pages(e, s, listed, results, minutes),
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},

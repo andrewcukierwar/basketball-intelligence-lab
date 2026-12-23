@@ -1,7 +1,7 @@
 # The BILL website: data and pages (#873)
 
 BILL shows the nightly model output in a browser. It runs on one machine only. Publishing needs the approval in #49.
-All model values are **Experimental**, and no page uses betting data.
+All model values are **Experimental**. No rating or forecast uses betting data; the Track Record compares its totals with those of closing lines.
 
 ## Run it
 
@@ -39,7 +39,8 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `fantasy.json` | Rates, minutes and availability of every regular player, and today's openings |
 | `props/<game>.json`, `.bin` | Players' ranges, and every simulated draw as one byte a number |
 | `inplay.json`, `replays/<game>.json` | Today's first quarters and halves, and this season's games forecast after every play |
-| `record.json` | Track Record |
+| `record.json` | Track Record, with the totals against closing lines |
+| `impact.json` | JALEN next to other public ratings on Hoop Impact Bench's test |
 
 ## Players
 
@@ -79,8 +80,7 @@ The profile has two kinds of numbers and keeps them apart. The rating and its pa
 
 Each game shows JALEN's margin, win probability, total, team scores, the chance of a 20-point game and of overtime, and ranges from
 earlier misses. It names the injury report it used, the cutoff (30 minutes before tip-off) and any team that had not reported. A forecast
-written after tip-off, or by a run whose clock was set by hand, says so. **No betting data is read by this page or by the model.** A
-market view (#765) would be a separate page.
+written after tip-off, or by a run whose clock was set by hand, says so. **No betting data is read by this page or by the model.**
 
 **What if** changes a player's status or limits minutes, and redoes the forecast in under a millisecond:
 
@@ -176,3 +176,31 @@ before each game (#864). The page always says how many of each it shows, and sco
 - **Simple Elo** is FiveThirtyEight's published recipe, not tuned here: 20 points a game with the margin multiplier, 100 for home court,
   and a quarter of the way back to 1505 between seasons. It uses regular seasons from 2012-13.
 - **Home edge** gives every home team the average margin and win rate of the three seasons before.
+
+### Against the betting market (#895)
+
+The page also scores JALEN and the closing line on the same finished games: margin error, log loss, Brier score, winners picked and calibration.
+The difference in margin error has a 95% range from resampling whole days.
+
+- `bil.evaluation.track_market` looks up DraftKings lines in the public `llimllib/nba_data` export, after the games, and writes only totals to `<live output>/benchmarks/market.json`.
+  The site build reads that file and never sees a line. No page shows the line of one game.
+- It needs 50 games with a line, and hides calibration groups under 10 games.
+- The closing line can use news up to tip-off, while JALEN stops 30 minutes before.
+- Rules: [ADR-0084 and ADR-0114](DECISIONS.md).
+
+## Player ratings compared (#895)
+
+`/research/ratings` puts JALEN's player ratings into the table of [Hoop Impact Bench](https://hoopimpactbench.org/) (HIB, LUMA Basketball Research; data CC BY 4.0).
+HIB weights each player's rating by the minutes really played, so it tests ratings and not forecasts.
+
+- `bil.site.impact_bench` downloads HIB's result files, and scores JALEN's rating of each morning with HIB's rules, games and minutes. A second board uses the ratings from before opening night.
+- Every time, it first scores one of HIB's own reference ratings the same way. If the result differs from the published one, JALEN's row is left out and the page says why.
+- JALEN's row is **scored here and is not an official HIB submission**. HIB saved most other ratings on the day; JALEN's were computed later, each from earlier games only.
+- These results never feed back into the model. EPM and the others appear only as HIB's published scores; none of their player ratings is read.
+
+Both comparisons are refreshed before each site build of the nightly job. If one fails, the page keeps the last one and `live.log` has the reason. By hand:
+
+```sh
+uv run python -m bil.site.impact_bench --live /path/to/live-output
+uv run python -m bil.evaluation.track_market --live /path/to/live-output
+```
