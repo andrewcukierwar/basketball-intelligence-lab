@@ -9,6 +9,7 @@ import json
 import os
 import re
 from pathlib import Path
+from typing import Any
 
 from invented import synthetic
 
@@ -56,6 +57,18 @@ def live(name: str) -> object:
         return json.loads((Path(source) / "inplay" / f"{name}.json").read_text())
     except (OSError, ValueError):
         return None
+
+
+def salaries() -> dict[str, Any] | None:
+    """The file of ``bil.data.contracts_802``, if it was fetched."""
+    source = os.environ.get("BILL_LIVE")
+    if not source or source == "synthetic":
+        return None
+    path = Path(source) / "salaries.json"
+    if not path.exists():
+        return None
+    found: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return found
 
 
 def _find(name: str, edition: str | None) -> object:

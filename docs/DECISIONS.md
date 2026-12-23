@@ -1860,3 +1860,12 @@ V2 remains the event source of record.
 - **Decision.** Build only what the gates allow. `bil.evaluation.m13_execution` scores forecasts against prices, measures how spreads move from open to close on #671's store (ADR-0084), and sizes bets that depend on each other. A test keeps every other module and the web server from importing it. The site shows none of it.
 - **Consequences.** #804 stays open until the maintainer chooses a licensed source of timed player-prop prices and the prospective tests pass. The result on spreads is no evidence of an edge: the forecast can use later news than the opening line, opening and closing lines mostly come from different sources, and betting every game at the close returned nothing.
 - **Links:** [results](research/m13-execution.md), [#804](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/804)
+
+## ADR-0113 — Show salaries from a pinned, unlicensed GitHub file on the private site (#802)
+
+- **Status.** Accepted by the maintainer, 2026-12-23 ("Yes" to using the public GitHub salary file). **Evidence class:** Documented (the figures), Original (the payroll totals).
+- **Context.** The trade and contract page had no salaries. `gabriel1200/site_Data`, which ADR-0089 admits for other files only, keeps `nba_salaries.csv`. Its owner collects it from Spotrac's pages. The repository has no license, and Spotrac has granted none.
+- **Decision.** Extend ADR-0089 to this file at commit `e29cd96e…`, pinned by size and SHA-256 (`bil.data.contracts_802`). Private, noncommercial use with attribution on the page and no redistribution. Agents fetch only `raw.githubusercontent.com` and never Spotrac. The page reads it; no rating, forecast or test does.
+- **Consequences.** The page starts from real contracts and shows payrolls against the cap, tax and aprons. A player's pay follows them to their team of today; waived money and paid players missing from the night's list stay with the file's team. The figures stop on November 18, 2026. A new copy needs a new pin. **A public site (#874) must leave the file out** unless the rights are cleared.
+- **Unchanged:** ADR-0051 and the other files of that repository.
+- **Links:** [site guide](site.md#trades-contracts-and-rest-802), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)

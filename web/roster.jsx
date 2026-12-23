@@ -251,6 +251,14 @@ function Trade({ data }) {
                   {p.rule && ` ${RULES[p.rule]}.`}
                 </p>
               ))}
+              {made.payrolls.length > 0 &&
+                Object.keys(data.payrolls).length > 0 && (
+                  <p className="note">
+                    Salaries: {data.salaries}. Players count for the team they
+                    are on now, and money owed to waived players is included.
+                    Bonuses and contracts signed since are not.
+                  </p>
+                )}
               {made.payrolls.length > 0 && newcomers.length > 0 && (
                 <p className="note">
                   Payrolls leave out players you typed in, since they have no
@@ -275,14 +283,21 @@ function Trade({ data }) {
 
 function Contract({ data }) {
   const [who, change] = useState(data.players[0].id);
-  const [others, setOthers] = useState("");
   const p = data.players.find((x) => x.id === who);
+  const rest = (x) =>
+    data.payrolls[x.team] === undefined
+      ? ""
+      : (data.payrolls[x.team] - (x.pay[0] ?? 0)).toFixed(1);
+  const [others, setOthers] = useState(() => rest(p));
   const start = (x) =>
     (x.pay.length
       ? x.pay
       : [1, 1.05, 1.1].map((g) => (g * x.fair).toFixed(1))
     ).map(String);
   const [pay, setPay] = useState(() => start(p));
+  // The rules for a new contract do not judge one that spans an old deal and its extension.
+  const signedAlready =
+    p.pay.length > 0 && pay.map(Number).join() === p.pay.join();
   const [spend, setSpend] = useState(110),
     [growth, setGrowth] = useState(7);
   return (
@@ -295,7 +310,9 @@ function Contract({ data }) {
           value={who}
           change={(id) => {
             change(id);
-            setPay(start(data.players.find((x) => x.id === id)));
+            const next = data.players.find((x) => x.id === id);
+            setPay(start(next));
+            setOthers(rest(next));
           }}
         />
       </div>
@@ -427,9 +444,11 @@ function Contract({ data }) {
             {made.over && (
               <p>With the other salaries, the team is {LINES[made.over]}.</p>
             )}
-            {made.broken.map((b) => (
-              <p key={b}>{BROKEN[b]}.</p>
-            ))}
+            {made.broken
+              .filter((b) => !signedAlready || b === "second_apron")
+              .map((b) => (
+                <p key={b}>{BROKEN[b]}.</p>
+              ))}
             <p className="note">
               A win costs {money(made.market)} this season. A new contract for{" "}
               {p.name} could start at {money(made.largest)} at most at today’s
@@ -440,9 +459,9 @@ function Contract({ data }) {
       </Answer>
       <p className="note">
         Spending and growth are assumptions.{" "}
-        {data.salaries
-          ? "Salaries come from your own file."
-          : "BILL has no salary data: this starts from what the player is worth, up to the largest contract allowed. Type the real salaries."}{" "}
+        {p.pay.length === 0 &&
+          `${data.salaries ? `No salary is listed for ${p.name}` : "There is no salary data here"}, so this starts from what the player is worth, up to the largest contract allowed. Type the real salaries. `}
+        {data.salaries && `Salaries: ${data.salaries}. Options count as paid. `}
         Wins added are taken from the ratings in full, without the cut used for
         trades.
       </p>

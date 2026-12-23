@@ -2,8 +2,9 @@
 
 The nightly ``playout`` step writes ``roster.json``; ``bil.evaluation.m13_values`` tested its two
 claims: what players who changed teams did to margins, and ratings one to five years ahead. The web
-server imports this file, so it uses only the standard library. No salary data comes with it:
-the reader types salaries in or gives a file of their own.
+server imports this file, so it uses only the standard library. Salaries come from
+``bil.data.contracts_802`` (ADR-0113), from a file of the reader's own, or from what they type.
+No rating or forecast reads them.
 """
 
 from __future__ import annotations
@@ -140,12 +141,13 @@ def _fits(got: Sequence[float], sent: Sequence[float]) -> bool:
 
 
 def payrolls(
-    held: Mapping[str, Any], pay: Mapping[int, Sequence[float]], moves: Mapping[int, str]
-) -> list[dict[str, Any]]:
+    held: Mapping[str, Any], pay: Mapping[int, Sequence[float]], moves: Mapping[int, str],
+    others: Mapping[str, float] | None = None,
+) -> list[dict[str, Any]]:  # fmt: skip
     """This season's salaries of the teams in a trade, before and after, against the league's lines.
 
-    Only players in ``pay`` count, so dead money and missing players are left out. A released
-    player's salary stays. ``rule`` names an apron rule that the trade breaks.
+    ``others`` is what a team pays people who are not in the night's list. Without it only players in
+    ``pay`` count. A released player's salary stays. ``rule`` names an apron rule that the trade breaks.
     """
     team = {p["id"]: p["team"] for p in held["players"]}
     after = {**team, **{who: _team(held, to) for who, to in moves.items() if to}}
@@ -153,6 +155,7 @@ def payrolls(
     for t in sorted({x for who in moves for x in (team[who], after[who])}):
         sums = [sum(pay[p][0] for p, at in place.items() if at == t and pay.get(p))
                 for place in (team, after)]  # fmt: skip
+        sums = [s + (others or {}).get(held["teams"][t], 0.0) for s in sums]
         over = line(sums[1])
         sent = [pay[p][0] for p, to in after.items() if team[p] == t and to != t and pay.get(p)]
         got = [pay[p][0] for p, to in after.items() if team[p] != t and to == t and pay.get(p)]
@@ -177,8 +180,30 @@ def page(
             "players": [{**p, "name": known[p["id"]]} for p in held["players"] if p["id"] in known]}  # fmt: skip
 
 
-def listing(held: Mapping[str, Any], pay: Mapping[int, Sequence[float]]) -> dict[str, Any]:
-    """What the page shows before any question."""
+def salaries(
+    file: Mapping[str, Any], held: Mapping[str, Any]
+) -> tuple[dict[int, list[float]], dict[str, float]]:
+    """Contracts of the night's players, and what each team pays everyone else.
+
+    The file is older than the night, so a player's salary counts for the team they are on now.
+    Players who are not in the night's list, mostly out for the season, count for the file's team.
+    """
+    if file["season"] != season(held):
+        return {}, {}
+    here = {p["id"] for p in held["players"]}
+    pay = {int(who): c["pay"] for who, c in file["players"].items() if int(who) in here}
+    others = dict.fromkeys(held["teams"], 0.0) | file["fixed"]
+    for who, c in file["players"].items():
+        if int(who) not in here and c["pay"]:
+            others[c["team"]] += c["pay"][0]
+    return pay, others
+
+
+def listing(
+    held: Mapping[str, Any], pay: Mapping[int, Sequence[float]],
+    others: Mapping[str, float] | None = None, source: str | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """What the page shows before any question. Team totals need ``others``, so that they are whole."""
     each = price(held, SPEND, 0.0, 1)[0]
 
     def fair(p: Mapping[str, Any]) -> float:
@@ -189,7 +214,12 @@ def listing(held: Mapping[str, Any], pay: Mapping[int, Sequence[float]]) -> dict
         "season": season(held),
         "teams": sorted(held["teams"]), "cap": CAP, "picks": picks(held),
         "drafted": {k: held["picks"][k] for k in ("drafted", "from", "to")},
-        "salaries": bool(pay),
+        "salaries": source if pay else None,
+        "payrolls": {
+            t: round(others[t] + sum(
+                pay[p["id"]][0] for p in held["players"] if p["team"] == i and pay.get(p["id"])), 1)
+            for i, t in enumerate(held["teams"])
+        } if pay and others else {},
         "players": [
             {"id": p["id"], "name": p["name"], "team": held["teams"][p["team"]],
              "minutes": p["minutes"], "share": p["share"], "worth": worth(p, held),

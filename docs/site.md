@@ -138,7 +138,11 @@ picks gave.
 
 - The `playout` step writes `roster.json`: ratings now and one to five years ahead, expected minutes, and the games left. `bil.site.roster` answers questions from it; the web server imports that file.
 - Trades are cut to 0.66 of what ratings and minutes say. Tests and assumptions: [m13-values.md](research/m13-values.md).
-- **No salaries come with BILL.** To use your own, set `BILL_CONTRACTS` to a CSV with `player_id` and one column of dollars per season, such as `2026-27`. Then the page starts from
+- **Salaries** come from one pinned file: Spotrac's numbers in the public GitHub repository `gabriel1200/site_Data`, as of November 18, 2026 ([ADR-0113](DECISIONS.md)). Fetch it once with
+  `python -m bil.data.contracts_802 <output>`, which writes `<output>/salaries.json`. It is for private use only: never commit or publish it, and leave it out of a public site.
+  Players count for the team they are on now. Waived money and paid players missing from the night's list count for the file's team. Later signings, waivers and bonuses are missing.
+  A later copy needs a new pin in that module.
+- Without that file the page starts from what a player is worth. To use your own, set `BILL_CONTRACTS` to a CSV with `player_id` and one column of dollars per season, such as `2026-27`. Then the page starts from
   them and shows both teams' payrolls against the cap, tax and aprons. Keep that file out of the repository.
 - A player's rest plan counts wins only. No gain in health has been measured.
 

@@ -245,7 +245,7 @@ for (const width of [390, 1280])
     await page.getByLabel("New team").first().selectOption("");
     await page.getByRole("button", { name: "Remove" }).last().click();
     await expect(tables.first().locator("tbody tr")).toHaveCount(1);
-    await expect(page.getByText("BILL has no salary data")).toBeVisible();
+    await expect(page.getByText("There is no salary data here")).toBeVisible();
     await page.getByRole("button", { name: "Drop a year" }).click();
     await expect(page.getByText("over 2 seasons")).toBeVisible();
     await page.getByLabel("Growth").fill("");
