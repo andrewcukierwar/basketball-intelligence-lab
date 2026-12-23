@@ -208,7 +208,7 @@ function Scatter({ rows, columns, state, whole }) {
       .map(spot),
     spots,
     area,
-    { taken: main.map((m) => m.box) },
+    { taken: main.map((m) => m.box), most: 2 },
   ).slice(0, 4);
   return (
     <figure className="explored">

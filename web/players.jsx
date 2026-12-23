@@ -29,14 +29,19 @@ function Plot({ players, current, select }) {
   const [near, setNear] = useState(null);
   const narrow = window.innerWidth < 700;
   const [width, height, left, right, top, bottom] = narrow
-    ? [380, 330, 40, 8, 10, 38]
-    : [760, 390, 44, 10, 10, 38];
+    ? [380, 330, 40, 18, 10, 38]
+    : [760, 390, 44, 18, 10, 38];
   const range = (key) => {
     const v = players.map((p) => p[key]);
     return [Math.floor(Math.min(...v) - 0.5), Math.ceil(Math.max(...v) + 0.5)];
   };
-  const [x0, x1] = range("projection"),
+  let [x0, x1] = range("projection"),
     [y0, y1] = range("net");
+  // Each axis fits its own numbers, unless that would leave little of the line x = y.
+  if (Math.min(x1, y1) - Math.max(x0, y0) < Math.max(x1 - x0, y1 - y0) / 2) {
+    x0 = y0 = Math.min(x0, y0);
+    x1 = y1 = Math.max(x1, y1);
+  }
   const x = (v) => left + ((v - x0) * (width - left - right)) / (x1 - x0),
     y = (v) => top + ((y1 - v) * (height - top - bottom)) / (y1 - y0);
   const across = ticks(x0, x1, narrow ? 6 : 10),
@@ -73,7 +78,7 @@ function Plot({ players, current, select }) {
       .map(spot),
     dots,
     area,
-    { size: 12, taken: [...zones, ...main.map((m) => m.box)] },
+    { taken: [...zones, ...main.map((m) => m.box)], most: 2 },
   );
   return (
     <svg
@@ -98,12 +103,10 @@ function Plot({ players, current, select }) {
           </text>
         </g>
       ))}
-      {from < to && (
-        <path
-          className="reference"
-          d={`M${x(from)} ${y(from)}L${x(to)} ${y(to)}`}
-        />
-      )}
+      <path
+        className="reference"
+        d={`M${x(from)} ${y(from)}L${x(to)} ${y(to)}`}
+      />
       <text
         transform={`translate(11 ${(height - bottom) / 2}) rotate(-90)`}
         textAnchor="middle"

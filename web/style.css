@@ -271,7 +271,7 @@ td input {
   white-space: normal;
 }
 .squad select {
-  width: 8.2em;
+  width: 9.8em;
 }
 td input {
   width: 3.2em;
@@ -431,14 +431,16 @@ summary {
   stroke-width: 1.5;
   outline: none;
 }
-.plot circle:focus-visible {
-  stroke: var(--ink);
-}
 .plot circle[aria-pressed="true"] {
   fill: var(--pick);
   fill-opacity: 1;
   stroke: #fff;
   stroke-width: 2;
+}
+.plot circle:focus-visible,
+.plot circle[aria-pressed="true"]:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 2.5;
 }
 .halo {
   fill: var(--pick);
@@ -661,7 +663,7 @@ footer {
 .leg select,
 .leg input {
   padding-block: 7px;
-  max-width: 15em;
+  max-width: min(18.5em, 100%);
 }
 .leg input {
   width: 5em;
@@ -801,6 +803,9 @@ button.plain {
   padding: 0;
   border: 0;
   margin: 0;
+}
+.asks fieldset select {
+  width: auto;
 }
 .asks fieldset input {
   width: 8em;

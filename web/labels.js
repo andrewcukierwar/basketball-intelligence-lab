@@ -6,9 +6,15 @@ const touch = (a, b) =>
 /**
  * Places for `items` (`{key, name, x, y, r}`), the most important first. `dots` are all `{x, y, r}`,
  * `area` is the plot and `taken` are boxes that already hold text, all as `{x0, y0, x1, y1}`. A name
- * without a free place is left out. `size` is the font size.
+ * without a free place, or that would cover more than `most` dots, is left out. `size` is the font
+ * size.
  */
-export function placeLabels(items, dots, area, { size = 12, taken = [] } = {}) {
+export function placeLabels(
+  items,
+  dots,
+  area,
+  { size = 12, taken = [], most = Infinity } = {},
+) {
   const used = [...taken],
     placed = [];
   for (const item of items) {
@@ -49,7 +55,7 @@ export function placeLabels(items, dots, area, { size = 12, taken = [] } = {}) {
       if (!best || covered < best.covered)
         best = { ...item, covered, box, at: { x, y: y + size * 0.35, anchor } };
     }
-    if (!best) continue;
+    if (!best || best.covered > most) continue;
     used.push(best.box);
     placed.push(best);
   }

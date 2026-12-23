@@ -6,19 +6,64 @@ const at = (key, x, y) => ({ key, name: "Longer Name", x, y, r: 4 });
 const apart = (a, b) =>
   a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
 
+const round = (d) => ({
+  x0: d.x - d.r,
+  x1: d.x + d.r,
+  y0: d.y - d.r,
+  y1: d.y + d.r,
+});
+
 test("names stay inside the plot and off each other and the dots", () => {
-  const items = [at("a", 295, 100), at("b", 285, 104), at("c", 4, 196)];
+  const items = [
+    at("a", 295, 100),
+    at("b", 285, 114),
+    at("c", 4, 196),
+    at("d", 150, 4),
+  ];
   const placed = placeLabels(items, items, area);
-  expect(placed.map((p) => p.key)).toEqual(["a", "b", "c"]);
-  for (const [i, p] of placed.entries()) {
-    expect(p.box.x0).toBeGreaterThanOrEqual(0);
-    expect(p.box.x1).toBeLessThanOrEqual(300);
-    expect(p.box.y1).toBeLessThanOrEqual(200);
-    for (const q of placed.slice(i + 1)) expect(apart(p.box, q.box)).toBe(true);
+  expect(placed.map((p) => p.key)).toEqual(["a", "b", "c", "d"]);
+  for (const [i, { box }] of placed.entries()) {
+    expect(box.x0).toBeGreaterThanOrEqual(area.x0);
+    expect(box.x1).toBeLessThanOrEqual(area.x1);
+    expect(box.y0).toBeGreaterThanOrEqual(area.y0);
+    expect(box.y1).toBeLessThanOrEqual(area.y1);
+    for (const q of placed.slice(i + 1)) expect(apart(box, q.box)).toBe(true);
+    for (const d of items) expect(apart(box, round(d))).toBe(true);
   }
   const dots = [at("a", 100, 100), at("b", 130, 100)]; // right of a is taken by a dot
   expect(placeLabels([dots[0]], dots, area)[0].at.anchor).toBe("end");
   expect(placeLabels([dots[0]], dots, area, { taken: [area] })).toEqual([]);
+});
+
+test("in a crowd only a chosen point gets its name", () => {
+  const crowd = Array.from({ length: 600 }, (_, i) =>
+    at(i, (i % 30) * 10, Math.floor(i / 30) * 10),
+  );
+  const middle = crowd[315];
+  expect(placeLabels([middle], crowd, area, { most: 2 })).toEqual([]);
+  expect(placeLabels([middle], crowd, area)).toHaveLength(1);
+});
+
+test("one player still has the line to compare with, and shows focus", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const names = await page
+    .locator(".plot circle")
+    .evaluateAll((all) => all.map((c) => c.getAttribute("aria-label")));
+  for (const name of names) {
+    await page.getByRole("searchbox").fill(name);
+    await expect(page.locator(".plot circle")).toHaveCount(1);
+    const long = await page
+      .locator(".plot .reference")
+      .evaluate((line) => line.getTotalLength());
+    expect(long, name).toBeGreaterThan(200);
+  }
+  const dot = page.locator('.plot circle[aria-pressed="true"]');
+  await page.getByLabel("Minutes played").focus();
+  while (!(await dot.evaluate((d) => d === document.activeElement)))
+    await page.keyboard.press("Tab");
+  await expect(dot).toHaveCSS("stroke", "rgb(23, 43, 69)");
 });
 
 const pages = [
