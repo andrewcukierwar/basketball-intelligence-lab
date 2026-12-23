@@ -1,7 +1,7 @@
 # Agent run: freeze and evaluate the M12 candidates on 2026-27
 
 - **Date:** 2026-12-22
-- **Status:** Completed, pending final review
+- **Status:** Completed, reviewed by Astra 6.3 (approved)
 - **Related issues:** #864 (follows #861, feeds #865 and M13)
 - **Branch:** `claude/issue-864-season-2026-evaluation`
 
