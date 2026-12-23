@@ -127,6 +127,32 @@ def test_schedule_matches_both_teams_and_gives_the_utc_tip(tmp_path: Path) -> No
     assert live_slate.scheduled(capture, DAY + timedelta(1)) == []
 
 
+@pytest.mark.parametrize("repeated", [False, True])
+def test_a_finished_game_missing_from_the_list_of_espn_numbers_is_matched_on_teams(tmp_path: Path, repeated: bool) -> None:  # noqa: E501  # fmt: skip
+    capture, crosswalk = write_capture(tmp_path / "c"), tmp_path / "x.parquet"
+    rows = "SELECT '1' AS nba_home_team_id, 11 AS home_espn_team_id, '2' AS nba_away_team_id, " \
+           "12 AS away_espn_team_id, '0022600001' AS nba_game_id, '899' AS espn_game_id, " \
+           "'both' AS match_method, 1.0 AS match_confidence UNION ALL " \
+           "SELECT NULL, 11, NULL, 12, NULL, '900', 'espn_only', NULL"  # fmt: skip
+    duckdb.execute(f"COPY ({rows}) TO '{crosswalk}' (FORMAT parquet)")
+    if repeated:  # two ESPN games on one day leave no single match
+        games = capture / "espn_schedule.parquet"
+        twice = (
+            f"SELECT * FROM '{games}' UNION ALL SELECT * REPLACE (901 AS game_id) FROM '{games}'"
+        )
+        duckdb.execute(f"CREATE OR REPLACE TABLE twice AS {twice}")
+        duckdb.execute(f"COPY twice TO '{games}' (FORMAT parquet)")
+    before = crosswalk.read_bytes()
+    assert extension.fill_crosswalk(crosswalk, capture, DAY - timedelta(1)) == []  # not played yet
+    added = extension.fill_crosswalk(crosswalk, capture, DAY)
+    assert added == ([] if repeated else ["0022600002"])
+    assert (crosswalk.read_bytes() == before) is repeated
+    if not repeated:
+        found = duckdb.sql(f"SELECT * FROM '{crosswalk}' WHERE espn_game_id = '900'").fetchall()
+        assert found == [("1", 11, "2", 12, "0022600002", "900", "both", 1.0)]
+        assert extension.fill_crosswalk(crosswalk, capture, DAY) == []
+
+
 def test_an_unfinished_source_is_named_by_table(tmp_path: Path) -> None:
     yesterday = DAY - timedelta(1)
     assert steps.missing_games(write_capture(tmp_path / "a"), yesterday) == {}
