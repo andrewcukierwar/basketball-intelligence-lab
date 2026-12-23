@@ -96,6 +96,11 @@ def what_if(
         raise HTTPException(422, str(error)) from error
 
 
+@app.get("/api/fantasy")
+def fantasy(edition: str | None = None) -> object:
+    return page("fantasy", edition)
+
+
 @app.get("/api/teams")
 def teams(edition: str | None = None) -> object:
     return page("teams", edition)

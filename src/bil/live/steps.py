@@ -30,7 +30,7 @@ from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
-from bil.live import export, heads, joint, whatif
+from bil.live import export, heads, joint, outlook, whatif
 from bil.models import m12_live_ratings
 from bil.models.m12_anchored_sim import Constants
 
@@ -360,6 +360,13 @@ def what_if(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"games": len(made["games"])}
 
 
+def rest_of_season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """Every regular player's expected minutes, games and rates from today on (#799)."""
+    made = outlook.build(enter(a), a.folder / "capture", c.sealed["darko"], a.day)
+    write(a.folder / "outlook.json", {"day": a.day.isoformat(), "players": made})
+    return {"players": len(made)}
+
+
 def played(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     enter(a)
     shared, kept = live.load(a.folder / "shared.pkl"), live.load(a.folder / "kept.pkl")
@@ -388,6 +395,12 @@ def downstream(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     picks = json.loads(c.line_picks.read_text())["stats"]
     found = heads.lines({**rows, "minutes": minutes["played"]}, picks, at)
     means = np.column_stack([f["mean"] for f in found])
+    more = heads.usage({**rows, "minutes": minutes["played"]}, picks, at, found)
+    write(out / "usage.json", {"players": [
+        {"game_id": f"{int(rows['game_id'][i]):010d}", "player_id": int(rows["player_id"][i]),
+         **{k: float(v[j]) for k, v in more.items()}}
+        for j, i in enumerate(at)
+    ]})  # fmt: skip
     skills = heads.day_skills(
         folder / "data", folder / extension.PANEL_CACHE, c.sealed["darko"], a.day, extension.YEAR,
         [int(p) for p in rows["player_id"][at]],
@@ -441,8 +454,9 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     ),
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
-    "downstream": (downstream, ("day.pkl",)),
+    "downstream": (downstream, ("day.pkl", "usage.json")),
     "whatif": (what_if, ("whatif.json",)),
+    "outlook": (rest_of_season, ("outlook.json",)),
     "export": (publish, ()),
 }
 

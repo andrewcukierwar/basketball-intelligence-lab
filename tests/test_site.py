@@ -16,8 +16,8 @@ from test_scenario import invented
 
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
-from bil.live import export
-from bil.site import build, games, library, profiles, record, source, teams
+from bil.live import export, outlook
+from bil.site import build, fantasy, games, library, profiles, record, source, teams
 
 TODAY = date(2026, 10, 24)
 OPENING = date(2026, 10, 20)
@@ -163,6 +163,17 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     kernel = page["whatif"] | {"games": [page["whatif"]["game"] | {"game_id": 22600003}]}
     kernel["games"][0]["forecast"] = {"margin": 9.0, "home_win_probability": 0.8, "total": 220.0}
     (run / "whatif.json").write_text(json.dumps(kernel))
+    stats = (*outlook.study.COUNTS, *outlook.study.SHOTS)
+    row = {"minutes": 30.0, "share": 0.9, "team_games_left": 50, "team_games_week": 3,
+           "missed_in_a_row": 0, "rates": dict.fromkeys(stats, 3.6)}  # fmt: skip
+    (run / "outlook.json").write_text(json.dumps({"day": "2026-10-24", "players": [
+        {"player_id": 7, "team_id": TEAMS[0], **row}, {"player_id": 8, "team_id": None, **row},
+    ]}))  # fmt: skip
+    (run / "usage.json").write_text(
+        json.dumps(
+            {"players": [{"game_id": "0022600003", "player_id": 101, "pts": 1.3, "ast": 0.2}]}
+        )
+    )
     _panel(run / "season")
     _library(root / "library")
     pool = [SimpleNamespace(game_id=22500001 + n, season=2025, day=date(2025, 11, 1 + n),
@@ -175,7 +186,8 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     made = {str(g.game_id): [2.0, 0.6] for g in pool}
     (run / "joint.json").write_text(json.dumps({"joint_context": made}))
     for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
-                       ("attribution", "attribution.parquet"), ("whatif", "whatif.json")):  # fmt: skip
+                       ("attribution", "attribution.parquet"), ("whatif", "whatif.json"),
+                       ("outlook", "outlook.json"), ("downstream", "usage.json")):  # fmt: skip
         listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
@@ -190,7 +202,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
         "games": [{
             "game_id": "0022600003", "margin": 9.0, "home_win_probability": 0.8, "total": 220.0,
             "model": "joint_context", "tip_utc": "2026-10-25T00:00:00+00:00", "home": "T3",
-            "away": "T4", "home_team_id": TEAMS[3], "neutral": False, "home_points": 114.5,
+            "away": "T4", "home_team_id": TEAMS[3], "away_team_id": TEAMS[4], "neutral": False, "home_points": 114.5,
             "away_points": 105.5, "blowout_probability": 0.2, "pace": 99.0,
             "report_published_utc": None, "report_cutoff_utc": "2026-10-24T23:30:00+00:00",
             "home_report_in": True, "away_report_in": True, "reports_current": False,
@@ -235,6 +247,50 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
 
 def _page(folder: Path, name: str) -> Any:
     return json.loads((folder / f"{name}.json").read_text())
+
+
+def test_fantasy_page(tmp_path: Path) -> None:
+    run = _live(tmp_path)
+    held = json.loads((run / "whatif.json").read_text())
+    held["games"][0]["home"]["players"][0]["status"] = "out"
+    (run / "whatif.json").write_text(json.dumps(held))
+    e = source.Edition.open(tmp_path)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(source.Edition, "file", lambda _, step, name: run / name)
+        listed = [
+            {"id": 7, "name": "Vet", "position": "G"},
+            {"id": 8, "name": "R", "position": "C"},
+        ]
+        [one] = fantasy.rows(e, listed, {TEAMS[0]: "T0"})  # the rookie is on no team
+        assert (one["team"], one["left"], one["rates"]["pts"]) == ("T0", 50, 3.6)
+        assert one["today"]["minutes"] == 30.0 and one["today"]["pts"] == 2.0
+        [alert] = fantasy.alerts(e, [])
+    assert alert["team"] == "T3" and alert["out"][0]["id"] == 100
+    assert 100 not in [g["id"] for g in alert["gains"]]
+    # A star's 34 minutes all go to teammates, and small gains are not listed.
+    assert 0 < sum(g["more"] for g in alert["gains"]) <= 40
+    assert all(g["more"] >= fantasy.GAIN or g["id"] == 101 for g in alert["gains"])
+    assert next(g for g in alert["gains"] if g["id"] == 101)["role"] == {"pts": 1.3, "ast": 0.2}
+
+
+def test_todays_game_is_not_counted_twice(tmp_path: Path) -> None:
+    _live(tmp_path)
+    e = source.Edition.open(tmp_path)
+    listed = [{"id": 7, "name": "Vet", "position": "G"}, {"id": 9, "name": "U", "position": "C"}]
+    row = {"minutes": 30.0, "share": 0.5, "team_games_left": 50, "team_games_week": 3,
+           "missed_in_a_row": 0, "rates": {}}  # fmt: skip
+    held = tmp_path / "outlook.json"
+    names = {TEAMS[3]: "T3", TEAMS[4]: "T4", TEAMS[0]: "T0"}
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(source.Edition, "file", lambda *_: held)
+        for player, team, left in ((7, TEAMS[3], 49), (9, TEAMS[4], 49), (9, TEAMS[0], 50),
+                                   (9, TEAMS[3], 49)):  # fmt: skip
+            held.write_text(
+                json.dumps({"players": [{"player_id": player, "team_id": team, **row}]})
+            )
+            [one] = fantasy.rows(e, listed, names)
+            assert one["left"] == left, (player, team)
+            assert (one["today"] is None) == (player == 9)  # listed out, so nothing today
 
 
 def test_build(tmp_path: Path) -> None:

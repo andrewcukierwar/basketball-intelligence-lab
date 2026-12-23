@@ -4,6 +4,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
+import { Fantasy } from "./fantasy.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
 import { Record } from "./record.jsx";
@@ -23,7 +24,36 @@ const section = path.startsWith("/players/")
     ? "/teams"
     : path.startsWith("/forecasts/")
       ? "/forecasts"
-      : path;
+      : path.startsWith("/research/")
+        ? "/research"
+        : path;
+
+const tools = [
+  [
+    "/research/fantasy",
+    "Fantasy",
+    "Rest-of-season and daily stats, nine-category values with punting, points leagues, and who gains from injuries.",
+  ],
+];
+
+function Hub() {
+  return (
+    <>
+      <small>JALEN · Research</small>
+      <h1>Tools</h1>
+      <div className="cards">
+        {tools.map(([url, name, about]) => (
+          <article key={url}>
+            <h2>
+              <a href={url}>{name}</a>
+            </h2>
+            <p>{about}</p>
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
 
 function Page() {
   const profile = path.match(/^\/players\/(\d+)$/);
@@ -55,6 +85,9 @@ function Page() {
     return (
       <Load url={"/api/games/" + game[1]}>{(data) => <Game g={data} />}</Load>
     );
+  if (path === "/research") return <Hub />;
+  if (path === "/research/fantasy")
+    return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
   if (path === "/track-record")
     return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;
   return (

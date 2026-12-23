@@ -21,12 +21,12 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
+from bil.site import fantasy, profiles, record, teams
 from bil.site import library as lib
-from bil.site import profiles, record, teams
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts
 
-SCHEMA = "1.2"
+SCHEMA = "1.3"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -303,6 +303,7 @@ def build(root: Path, now: datetime) -> Path:
             g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
     explain_players(e, s, capture, listed, people, results, minutes)
     slate, today = forecasts(e)
+    stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
     pages: dict[str, Any] = {
         "edition": meta,
         "players": {
@@ -313,6 +314,7 @@ def build(root: Path, now: datetime) -> Path:
         "record": track_record(e, s, capture),
         "teams": team_pages(e, s, listed, results, minutes),
         "games": slate,
+        "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
         **{f"games/{i}": g for i, g in today.items()},
         **{f"players/{i}": p for i, p in people.items()},
     }
