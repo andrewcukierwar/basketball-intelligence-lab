@@ -42,7 +42,7 @@ test("an address keeps every choice, and drops what it does not know", async ({
   };
   expect(read(write(odd), tables)).toEqual(odd);
   const old = read(
-    "?table=gone&view=pie&x=gone&filter=gone:ge:1&filter=age:near:3&sort=gone:up",
+    "?table=gone&view=constructor&x=gone&filter=gone:ge:1&filter=age:near:3&filter=team:constructor:NYK&filter=minutes:has:.0&sort=gone:up",
     tables,
   );
   expect(old).toEqual({
@@ -193,6 +193,20 @@ test("the builder and its SQL give the same rows", async ({
     timeout: 30_000,
   });
   expect(await cells(page, 2)).toEqual(built);
+  // The result sorts like any other table, and keeps its own id column.
+  await ask(
+    page,
+    "SELECT i AS id, 10 - i AS id, 'a' AS id_2 FROM range(3) t(i)",
+  );
+  expect(await page.locator("thead th").allTextContents()).toEqual([
+    "id",
+    "id 2",
+    "id 2 2",
+  ]);
+  expect(await cells(page, 1)).toEqual(["0", "1", "2"]);
+  await page.getByRole("button", { name: "id 2", exact: true }).click();
+  await page.getByRole("button", { name: /^id 2 ↓/ }).click();
+  expect(await cells(page, 2)).toEqual(["8", "9", "10"]);
   // Every table arrives whole, with the columns that the copied text names.
   const { tables } = await (await request.get("/api/explore")).json();
   for (const t of tables) {
@@ -240,6 +254,14 @@ test("SQL is read-only, single and bounded, and says what went wrong", async ({
   await expect(page.locator("tbody tr")).toHaveCount(1);
   await ask(page, "SELECT count(*) AS n FROM players;");
   expect(await cells(page, 1)).toEqual(["12"]);
+  for (const sql of [
+    "SELECT * FROM query_table('hind' || 'sight')",
+    "SUMMARIZE hindsight",
+  ]) {
+    await ask(page, sql);
+    await expect(page.locator("tbody tr").first()).toBeVisible();
+    await expect(page.getByText("Hindsight.")).toBeVisible();
+  }
   await ask(page, "SELECT i FROM range(20000) t(i)");
   await expect(page.getByText("Only the first 5,000 rows")).toBeVisible();
   await ask(page, "SELECT count(*) AS n FROM teams");
@@ -267,4 +289,36 @@ test("the text for an AI holds the current schema", async ({
   expect(sqlOf(PRESETS[0].state, tables[0].columns)).toContain(
     "WHERE minutes >= 300",
   );
+});
+
+test("a runaway query and a table that never arrives both end, and the next query works", async ({
+  page,
+}) => {
+  await page.clock.install();
+  let held = true;
+  await page.route("**/api/explore/history*", (route) =>
+    held ? null : route.continue(),
+  );
+  await page.goto("/explore?view=table&sql=SELECT+1+AS+a");
+  await expect(page.getByText("Running…")).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole("alert")).toContainText(
+    "did not send this table",
+  );
+  held = false;
+  await ask(page, "SELECT 2 AS a");
+  expect(await cells(page, 1)).toEqual(["2"]);
+  const endless =
+    "SELECT sum(a.i * b.i) AS s FROM range(10000000) a(i), range(10000000) b(i)";
+  await page.getByLabel(/^SQL/).fill(endless);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByText("Running…")).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.clock.fastForward(16_000);
+  await expect(page.getByRole("alert")).toContainText(
+    "Stopped after 15 seconds",
+  );
+  await ask(page, "SELECT 3 AS a");
+  expect(await cells(page, 1)).toEqual(["3"]);
 });

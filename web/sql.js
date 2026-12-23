@@ -5,9 +5,24 @@ import script from "@duckdb/duckdb-wasm/dist/duckdb-browser-eh.worker.js?url";
 import { asks, create, csv } from "./explore.js";
 
 const MOST = 5000,
-  LIMIT = 15_000; // rows, milliseconds
+  LIMIT = 15_000,
+  LOADING = 60_000; // rows, milliseconds, milliseconds
 let open = null,
   last = Promise.resolve();
+
+/** `work`, or an error once the time is up. */
+async function within(time, message, work) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Late(message)), time);
+  });
+  try {
+    return await Promise.race([late, work]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+class Late extends Error {}
 
 async function start(tables, fetchTable) {
   const worker = new Worker(script);
@@ -17,7 +32,11 @@ async function start(tables, fetchTable) {
     );
   });
   try {
-    return await Promise.race([failed, load(worker, tables, fetchTable)]);
+    return await within(
+      LOADING,
+      "DuckDB took more than a minute to load. Run the query to try again.",
+      Promise.race([failed, load(worker, tables, fetchTable)]),
+    );
   } catch (error) {
     worker.terminate();
     throw error;
@@ -44,6 +63,7 @@ async function load(worker, tables, fetchTable) {
     );
     await db.dropFile(file);
   }
+  await link.query("SET explain_output = 'all'");
   await link.query("SET enable_external_access = false");
   await link.query("SET lock_configuration = true");
   return { db, link, worker };
@@ -63,13 +83,31 @@ function plain(value, type) {
   return String(value);
 }
 
+/** The query's plan as text without its drawing: it names every table, however the SQL does. */
+async function planOf(link, sql) {
+  try {
+    const plan = await link.prepare(`EXPLAIN ${sql}`);
+    try {
+      return (await plan.query())
+        .toArray()
+        .map((r) => Object.values(r.toJSON()).join(" "))
+        .join(" ")
+        .replace(/[^\w.]/g, "");
+    } finally {
+      await plan.close();
+    }
+  } catch {
+    return ""; // not every statement has a plan, and a wrong one says why when it runs
+  }
+}
+
 async function ask({ link }, sql) {
   await link.query("BEGIN TRANSACTION READ ONLY");
   try {
+    const rows = [];
+    let fields = [];
     const statement = await link.prepare(sql); // takes a single statement
     try {
-      const rows = [];
-      let fields = [];
       const batches = await statement.send();
       const describe = (schema) =>
         (fields = schema.fields.map((f) => [f.name, String(f.type)]));
@@ -84,10 +122,10 @@ async function ask({ link }, sql) {
           break;
         }
       }
-      return { fields, rows };
     } finally {
       await statement.close();
     }
+    return { fields, rows, plan: await planOf(link, sql) };
   } finally {
     await link.query("ROLLBACK").catch(() => {});
   }
@@ -100,7 +138,7 @@ export function run(...question) {
   return mine;
 }
 
-/** One read-only query: `{columns, rows, cut}`. `key` is the edition; `fetchTable` gets a table. */
+/** One read-only query: `{columns, rows, cut, reads}`. `key` is the edition; `fetchTable` gets a table. */
 async function answer(sql, key, tables, fetchTable) {
   if (!asks(sql))
     throw Error("This page only answers questions. Start with SELECT or WITH.");
@@ -111,40 +149,40 @@ async function answer(sql, key, tables, fetchTable) {
     open = mine;
   }
   const engine = await open.engine;
-  let timer;
-  const late = new Promise((_, reject) => {
-    timer = setTimeout(() => {
+  let found;
+  try {
+    found = await within(
+      LIMIT,
+      `Stopped after ${LIMIT / 1000} seconds. Ask for less.`,
+      ask(engine, sql.trim().replace(/;\s*$/, "")),
+    );
+  } catch (error) {
+    if (error instanceof Late) {
       engine.worker.terminate();
       open = null;
-      reject(Error(`Stopped after ${LIMIT / 1000} seconds. Ask for less.`));
-    }, LIMIT);
-  });
-  try {
-    const { fields, rows } = await Promise.race([
-      late,
-      ask(engine, sql.trim().replace(/;\s*$/, "")),
-    ]);
-    const seen = new Map();
-    const names = fields.map(([n]) => {
-      const times = (seen.get(n) ?? 0) + 1;
-      seen.set(n, times);
-      return times > 1 ? `${n}_${times}` : n;
-    });
-    const kept = rows.slice(0, MOST);
-    return {
-      cut: rows.length > MOST,
-      columns: names.map((name, k) => ({
-        name,
-        type: /^Date/.test(fields[k][1])
-          ? "date"
-          : kept.some((r) => r[k] != null) &&
-              kept.every((r) => r[k] == null || typeof r[k] === "number")
-            ? "number"
-            : "text",
-      })),
-      rows: kept.map((r) => Object.fromEntries(names.map((n, k) => [n, r[k]]))),
-    };
-  } finally {
-    clearTimeout(timer);
+    }
+    throw error;
   }
+  const { fields, rows, plan } = found;
+  const names = [];
+  for (const [n] of fields) {
+    let name = n;
+    for (let k = 2; names.includes(name); k++) name = `${n}_${k}`;
+    names.push(name);
+  }
+  const kept = rows.slice(0, MOST);
+  return {
+    cut: rows.length > MOST,
+    reads: tables.filter((x) => plan.includes(x.name)).map((x) => x.name),
+    columns: names.map((name, k) => ({
+      name,
+      type: /^Date/.test(fields[k][1])
+        ? "date"
+        : kept.some((r) => r[k] != null) &&
+            kept.every((r) => r[k] == null || typeof r[k] === "number")
+          ? "number"
+          : "text",
+    })),
+    rows: kept.map((r) => Object.fromEntries(names.map((n, k) => [n, r[k]]))),
+  };
 }

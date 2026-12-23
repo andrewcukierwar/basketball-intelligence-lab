@@ -1,11 +1,12 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
 import { Bars } from "./profile.jsx";
-import { Edition, shortDay, Table } from "./lib.jsx";
+import { Edition, shortDay, sorted, Table } from "./lib.jsx";
 import {
   axis,
   BARS,
   groups,
   OPS,
+  opsOf,
   POINTS,
   PRESETS,
   read,
@@ -40,15 +41,20 @@ function show(value, type, digits) {
 }
 
 const fetched = new Map();
+const PATIENCE = 30_000; // milliseconds for one table
 const getTable = (id) => (name) => {
   const key = `${id}/${name}`;
   if (!fetched.has(key)) {
-    const asked = fetch(`/api/explore/${name}?edition=${id}`).then(
-      async (r) => {
-        if (!r.ok) throw Error("The BILL API did not send this table.");
-        return r.json();
-      },
-    );
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), PATIENCE);
+    const asked = fetch(`/api/explore/${name}?edition=${id}`, {
+      signal: stop.signal,
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .catch(() => {
+        throw Error("The BILL API did not send this table.");
+      })
+      .finally(() => clearTimeout(timer));
     asked.catch(() => fetched.delete(key));
     fetched.set(key, asked);
   }
@@ -323,7 +329,7 @@ function Scatter({ rows, columns, state, whole }) {
               )}
             </>
           ) : (
-            `${dots.length.toLocaleString("en-US")} points${state.size ? `; bigger dots have more ${label(state.size)}` : ""}. Point at one to see it.`
+            `${dots.length.toLocaleString("en-US")} points${state.size ? `; bigger dots have ${dots.some((r) => r[state.size] < 0) ? `a ${label(state.size)} farther from 0` : `more ${label(state.size)}`}` : ""}. Point at one to see it.`
           )}
           {all.length > dots.length &&
             ` Only the first ${POINTS.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} rows are drawn: add a filter.`}
@@ -394,16 +400,16 @@ function Results({ rows, columns, state, change, whole }) {
             title: label(n),
             text: by[n].type !== "number",
             help: by[n].about,
-            show: (r) =>
+            show: ({ r }) =>
               n === "name" && Number.isInteger(r.player_id) ? (
                 <a href={`/players/${r.player_id}`}>{r.name}</a>
               ) : (
                 show(r[n], by[n].type, digits[n])
               ),
           }))}
-          rows={shown.map((r, i) => ({ ...r, id: i }))}
+          rows={shown.map((r, i) => ({ id: i, r }))}
           sort={state.sort ?? {}}
-          setSort={state.sql == null ? (sort) => change({ sort }) : undefined}
+          setSort={(sort) => change({ sort })}
         />
       )}
     </>
@@ -477,7 +483,11 @@ function Filters({ state, columns, change }) {
             <select
               aria-label="Column"
               value={f.column}
-              onChange={(e) => set(i, { column: e.target.value, value: "" })}
+              onChange={(e) => {
+                const to = columns.find((c) => c.name === e.target.value);
+                const op = opsOf(to.type).includes(f.op) ? f.op : "ge";
+                set(i, { column: to.name, op, value: "" });
+              }}
             >
               {columns.map((c) => (
                 <option key={c.name} value={c.name}>
@@ -490,9 +500,9 @@ function Filters({ state, columns, change }) {
               value={f.op}
               onChange={(e) => set(i, { op: e.target.value })}
             >
-              {Object.entries(OPS).map(([key, text]) => (
+              {opsOf(type).map((key) => (
                 <option key={key} value={key}>
-                  {text}
+                  {OPS[key]}
                 </option>
               ))}
             </select>
@@ -553,7 +563,7 @@ function Copy({ children, text }) {
   );
 }
 
-function Sql({ tables, state, change, draft, setDraft }) {
+function Sql({ tables, state, change, draft, setDraft, setReads }) {
   const id = useContext(Edition);
   const [answer, setAnswer] = useState({});
   const [again, setAgain] = useState(0);
@@ -564,7 +574,11 @@ function Sql({ tables, state, change, draft, setDraft }) {
     const asked = state.sql;
     import("./sql.js")
       .then(({ run }) => run(state.sql, id, tables, getTable(id)))
-      .then((found) => current && setAnswer({ asked, found }))
+      .then((found) => {
+        if (!current) return;
+        setReads(found.reads);
+        setAnswer({ asked, found });
+      })
       .catch((e) => current && setAnswer({ asked, error: e.message }));
     return () => {
       current = false;
@@ -607,7 +621,11 @@ function Sql({ tables, state, change, draft, setDraft }) {
             <p className="warn">Only the first 5,000 rows are kept.</p>
           )}
           <Results
-            rows={found.rows}
+            rows={
+              found.columns.some((c) => c.name === state.sort?.key)
+                ? sorted(found.rows, state.sort)
+                : found.rows
+            }
             columns={found.columns}
             state={state}
             change={change}
@@ -716,11 +734,15 @@ export function Explore({ data, edition }) {
       location.pathname + write(next),
     );
   };
+  const [reads, setReads] = useState([]); // tables that the last query used
   const past = tables.filter((t) => t.hindsight).map((t) => t.name);
   const looksBack =
     state.sql == null
       ? past.includes(state.table)
-      : past.some((n) => new RegExp(`\\b${n}\\b`, "i").test(state.sql));
+      : past.some(
+          (n) =>
+            reads.includes(n) || new RegExp(`\\b${n}\\b`, "i").test(state.sql),
+        );
   const table = tables.find((t) => t.name === state.table);
   return (
     <>
@@ -784,7 +806,7 @@ export function Explore({ data, edition }) {
       {state.sql == null ? (
         <Builder {...{ tables, state, change }} />
       ) : (
-        <Sql {...{ tables, state, change, draft, setDraft }} />
+        <Sql {...{ tables, state, change, draft, setDraft, setReads }} />
       )}
       <p className="note">
         Ratings are JALEN’s estimates in points per 100 possessions. A link

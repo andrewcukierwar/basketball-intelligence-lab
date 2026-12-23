@@ -132,7 +132,9 @@ def _skills(people: Mapping[int, Made]) -> tuple[Table, list[str]]:
         )
     ]  # fmt: skip
     minutes = ("minutes", "number", "Minutes played this regular season")
-    about = "One row per player with enough minutes: this season's raw rates and percentiles"
+    about = (
+        "One row per player with minutes this season: raw rates and percentiles. Filter on minutes"
+    )
     return Table("skills", about, (*WHO, minutes, *columns)), names
 
 

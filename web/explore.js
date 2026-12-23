@@ -9,6 +9,9 @@ export const OPS = {
   has: "contains",
 };
 const SYMBOL = { ge: ">=", le: "<=", is: "=", not: "<>" };
+/** Tests that a column can take. Numbers have no "contains": 900 is 900.0 to a database. */
+export const opsOf = (type) =>
+  Object.keys(OPS).filter((op) => type !== "number" || op !== "has");
 export const POINTS = 3000;
 export const BARS = 30;
 export const ROWS = 300;
@@ -24,7 +27,7 @@ export function read(search, tables) {
   return {
     table: table.name,
     sql,
-    view: q.get("view") in VIEWS ? q.get("view") : "table",
+    view: Object.hasOwn(VIEWS, q.get("view")) ? q.get("view") : "table",
     x: known(q.get("x")) || "",
     y: known(q.get("y")) || "",
     color: known(q.get("color")) || "",
@@ -35,7 +38,8 @@ export function read(search, tables) {
         ? []
         : q.getAll("filter").flatMap((f) => {
             const [column, op, ...value] = f.split(":");
-            return known(column) && op in OPS
+            const found = table.columns.find((c) => c.name === column);
+            return found && opsOf(found.type).includes(op)
               ? [{ column, op, value: value.join(":") }]
               : [];
           }),
@@ -58,7 +62,12 @@ export function write(state) {
 /** A filter without a value, or with letters where a number belongs, is not used yet. */
 export const ready = (f, column) =>
   f.value.trim() !== "" &&
-  (column.type !== "number" || f.op === "has" || !isNaN(Number(f.value)));
+  (column.type === "number"
+    ? Number.isFinite(Number(f.value))
+    : column.type !== "date" ||
+      f.op === "has" ||
+      (!Number.isNaN(Date.parse(f.value.trim())) &&
+        /^\d{4}-\d\d-\d\d$/.test(f.value.trim())));
 
 function passes(value, { op, value: wanted }, type) {
   if (value == null) return false;
