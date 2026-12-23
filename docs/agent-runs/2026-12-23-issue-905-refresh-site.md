@@ -20,7 +20,7 @@ the refresh names. The runner is unchanged, so refreshes published before the fi
 
 "14 days ago" matched no rating when that day had no games (December 9, for the edition of the 23rd),
 so the movers list and the 14-day column on the explore page were empty. Both now use the next game day.
-Its ratings are also from before that day's games, and nothing was played in between.
+Its ratings are also from before that day's games, and no game that the model uses was played in between.
 
 ## Verification
 

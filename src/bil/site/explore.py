@@ -49,8 +49,8 @@ PLAYERS = Table(
         ("on_court", "number", "Part of impact from results with the player on court, beyond the box score"),
         ("preseason", "number", "Impact before opening night, or before the first game of a later starter"),
         ("change", "number", "Impact minus preseason"),
-        ("change_14", "number", "Impact minus impact 14 days ago"),
-        ("change_30", "number", "Impact minus impact 30 days ago"),
+        ("change_14", "number", "Impact minus impact 14 days ago, or on the next game day"),
+        ("change_30", "number", "Impact minus impact 30 days ago, or on the next game day"),
         ("war", "number", "Projected wins above replacement over a full 82 games"),
         ("minutes_ahead", "number", "Expected minutes in a game the player plays"),
         ("share_ahead", "number", "Expected share of games played, 0 to 1"),
@@ -142,7 +142,7 @@ def day_ago(people: Mapping[int, Made], today: str, days: int) -> str:
     """The day whose ratings stand for "so many days ago".
 
     A day without games has no ratings of its own. The next game day's stand in: they too are from
-    before that day's games, and nothing was played in between. A day before the season's first
+    before that day's games, and no game that the model uses was played in between. A day before the season's first
     ratings is given back as it is, and matches none.
     """
     then = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
