@@ -22,55 +22,75 @@ class Impossible(ValueError):
     """The changes leave no forecast, such as fewer than five players."""
 
 
-def _shares(weights: Mapping[int, float], limits: Mapping[int, float]) -> dict[int, float]:
-    """The model's water filling to 240 minutes, each player at most at the limit."""
+def _shares(weights: Mapping[int, float], room: float) -> dict[int, float]:
+    """The model's water filling to ``room`` minutes, nobody above 40 unless too few are left."""
     left = {p: w for p, w in weights.items() if w > 0}
-    if len(left) < 5:
-        raise Impossible("fewer than five players are left")
-    ceiling = {p: limits.get(p, max(CAP, TEAM_MINUTES / len(left) + 1e-6)) for p in left}
-    if math.fsum(min(48.0, limits.get(p, 48.0)) for p in left) < TEAM_MINUTES:
-        raise Impossible("the players left cannot fill 240 minutes")
-    if math.fsum(ceiling.values()) < TEAM_MINUTES:  # so the others must play more than usual
-        ceiling = {p: limits.get(p, 48.0) for p in left}
+    ceiling = max(CAP, room / len(left) + 1e-6)
     done: dict[int, float] = {}
     while left:
-        scale = (TEAM_MINUTES - math.fsum(done.values())) / math.fsum(left.values())
-        full = [p for p, w in left.items() if w * scale > ceiling[p]]
+        scale = (room - math.fsum(done.values())) / math.fsum(left.values())
+        full = [p for p, w in left.items() if w * scale > ceiling]
         if not full:
             return done | {p: w * scale for p, w in left.items()}
         for p in full:
-            done[p] = ceiling[p]
+            done[p] = ceiling
             del left[p]
     return done
+
+
+def _allocate(
+    weights: Mapping[int, float], missing: Mapping[int, float], height: Mapping[int, float | None],
+    room: float,
+) -> dict[int, float]:  # fmt: skip
+    """Return-EB-v6: missing minutes go to players with room and a similar height."""
+    total = math.fsum(weights.values())
+    gone: dict[int, float] = {q: m for q, m in missing.items() if m > 0} or {-1: 1.0}
+    if total >= room:
+        return _shares(weights, room)
+    bonus = dict.fromkeys(weights, 0.0)
+    for q, m in gone.items():
+        tall = height.get(q)
+        score = {}
+        for p, w in weights.items():
+            mine, alike = height.get(p), 1.0
+            if tall is not None and mine is not None:
+                alike = (
+                    1 - HEIGHT_BETA + HEIGHT_BETA * math.exp(-(((mine - tall) / HEIGHT_SIGMA) ** 2))
+                )
+            score[p] = w * max(0.0, CAP - w) * alike
+        whole = math.fsum(score.values())
+        if whole > 0:
+            part = (room - total) * m / math.fsum(gone.values())
+            for p, s in score.items():
+                bonus[p] += part * s / whole
+    return _shares({p: w + bonus[p] for p, w in weights.items()}, room)
 
 
 def minutes(
     weights: Mapping[int, float], missing: Mapping[int, float], height: Mapping[int, float | None],
     limits: Mapping[int, float],
 ) -> dict[int, float]:  # fmt: skip
-    """Return-EB-v6: missing minutes go to players with room and a similar height."""
-    pos = {p: w for p, w in weights.items() if w > 0}
-    total = math.fsum(pos.values())
-    gone: dict[int, float] = {q: m for q, m in missing.items() if m > 0} or {-1: 1.0}
-    if total >= TEAM_MINUTES or not pos:
-        return _shares(pos, limits)
-    bonus = dict.fromkeys(pos, 0.0)
-    for q, m in gone.items():
-        tall = height.get(q)
-        score = {}
-        for p, w in pos.items():
-            mine, alike = height.get(p), 1.0
-            if tall is not None and mine is not None:
-                alike = (
-                    1 - HEIGHT_BETA + HEIGHT_BETA * math.exp(-(((mine - tall) / HEIGHT_SIGMA) ** 2))
-                )
-            score[p] = w * max(0.0, limits.get(p, CAP) - w) * alike
-        whole = math.fsum(score.values())
-        if whole > 0:
-            part = (TEAM_MINUTES - total) * m / math.fsum(gone.values())
-            for p, s in score.items():
-                bonus[p] += part * s / whole
-    return _shares({p: pos[p] + bonus[p] for p in pos}, limits)
+    """The model's minutes. A player whose limit is lower gets the limit, and the others the rest.
+
+    A limit above the model's minutes changes nothing.
+    """
+    left = {p: w for p, w in weights.items() if w > 0}
+    if sum(limits.get(p, 48.0) > 0 for p in left) < 5:
+        raise Impossible("fewer than five players are left")
+    gone, held = dict(missing), dict[int, float]()
+    while True:
+        room = TEAM_MINUTES - math.fsum(held.values())
+        if len(left) * 48.0 < room:
+            raise Impossible("the players left cannot fill 240 minutes")
+        made = _allocate(left, gone, height, room)
+        over = [p for p in limits if made.get(p, 0.0) > limits[p] + 1e-9]
+        if not over:
+            return made | held
+        for p in over:
+            held[p] = limits[p]
+            gone[p] = gone.get(p, 0.0) + max(0.0, left.pop(p) - held[p])
+        if not left:
+            raise Impossible("the players left cannot fill 240 minutes")
 
 
 def _side(team: Mapping[str, Any], changes: Changes) -> dict[str, Any]:
@@ -91,7 +111,6 @@ def _side(team: Mapping[str, Any], changes: Changes) -> dict[str, Any]:
             if not 0 <= cap <= 48:  # also refuses NaN
                 raise Impossible("a minute limit is between 0 and 48")
             limits[i] = float(cap)
-            m, w = m + max(0.0, w - cap), min(w, float(cap))
         weights[i], missing[i] = w, m
         if status == "out":
             lost += p["usual"]
@@ -139,16 +158,24 @@ def _chance(g: Mapping[str, Any], margin: float, gone: float) -> float:
     return min(1 - 1e-6, max(1e-6, 1 / (1 + math.exp(-logit))))
 
 
-def _total(g: Mapping[str, Any], h: Mapping[str, Any], a: Mapping[str, Any]) -> float:
+def _total_inputs(
+    g: Mapping[str, Any], h: Mapping[str, Any], a: Mapping[str, Any]
+) -> dict[str, float]:
+    """The columns of the totals head that injuries and minutes move."""
     t = g["total"]
     speed = t["pace"] / 100
     net = h["weekly_offense"] + h["weekly_defense"] - a["weekly_offense"] - a["weekly_defense"]
-    moving = {
+    return {
         "offence": (h["weekly_offense"] + a["weekly_offense"]) * speed,
         "defence": -(h["weekly_defense"] + a["weekly_defense"]) * speed,
         "mismatch": abs(net * speed + t["home_edge"]),
         "missing_minutes": h["absent"] + a["absent"],
     }  # fmt: skip
+
+
+def _total(g: Mapping[str, Any], h: Mapping[str, Any], a: Mapping[str, Any]) -> float:
+    t = g["total"]
+    moving = _total_inputs(g, h, a)
     return float(t["rest"] + math.fsum(t["slopes"][k] * v for k, v in moving.items()))
 
 

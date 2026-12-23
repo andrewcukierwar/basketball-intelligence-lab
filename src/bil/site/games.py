@@ -47,8 +47,10 @@ def forecasts(e: Edition) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
                 "home_in": r["home_report_in"], "away_in": r["away_report_in"],
                 "current": r["reports_current"],
             },
-            "before_tip": datetime.fromisoformat(e.manifest["written_at"])
-            < datetime.fromisoformat(r["tip_utc"]) and not e.manifest["clock_given"],
+            # A run with a clock set by hand proves nothing about when it was made.
+            "made": "unproven" if e.manifest["clock_given"] else "before"
+            if datetime.fromisoformat(e.manifest["written_at"])
+            < datetime.fromisoformat(r["tip_utc"]) else "after",
         }  # fmt: skip
         listed.append(row)
         kernel = kernels.pop(i, None)

@@ -34,8 +34,12 @@ CHANGED = 3  # players per team and round
 def pick(rng: np.random.Generator, team: Mapping[str, Any]) -> dict[int, str]:
     """New statuses for some of the players most likely to play."""
     order = sorted(team["players"], key=lambda p: -p["options"]["none"][0])[:10]
+    # Someone listed out now, or missing from recent games, takes another path in the model.
+    order += [
+        p for p in team["players"] if p not in order and (p["status"] != "none" or not p["usual"])
+    ]
     chosen = rng.choice(len(order), CHANGED, replace=False)
-    return {order[i]["id"]: str(rng.choice(["out", "questionable", "probable", "doubtful"]))
+    return {order[i]["id"]: str(rng.choice(["out", "questionable", "probable", "doubtful", "available", "none"]))
             for i in chosen}  # fmt: skip
 
 
@@ -94,8 +98,9 @@ def main() -> None:
                     for p, s in said[i, str(g[side]["id"])].items()}  # fmt: skip
             got = scenario.forecast(g, held["margin_errors"], mine)
             apart = max(
-                abs(got[s]["minutes"].get(p, 0.0) - m)
-                for s in ("home", "away") for p, m in minutes[i, str(g[s]["id"])].items()
+                abs(got[s]["minutes"].get(p, 0.0) - minutes[i, str(g[s]["id"])].get(p, 0.0))
+                for s in ("home", "away")
+                for p in {*got[s]["minutes"], *minutes[i, str(g[s]["id"])]}
             )  # fmt: skip
             rows.append({
                 "round": number, "game_id": i, "statuses": sorted(s["status"] for s in mine.values()),
@@ -108,6 +113,8 @@ def main() -> None:
     largest = {k: max(r[k] for r in rows) for k in rows[0] if k.startswith("gap_")}
     write(a.output, {"rounds": a.rounds, "largest": largest, "rows": rows})
     print(largest)
+    if max(largest.values()) > 1e-6:
+        raise SystemExit("the what-if tool does not give the model's forecasts")
 
 
 if __name__ == "__main__":

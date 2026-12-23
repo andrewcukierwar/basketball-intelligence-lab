@@ -261,7 +261,7 @@ def test_build(tmp_path: Path) -> None:
     assert d["matchups"]["positions"]["C"] == 1.0
     game = d["happened"]["credit"]["log"][0]
     assert (game["where"], game["opponent"], game["margin"]) == ("home", "T2", 5)
-    assert _page(made, "games")["games"][0]["before_tip"] is True
+    assert _page(made, "games")["games"][0]["made"] == "before"
     today = _page(made, "games/0022600003")
     assert (today["players"][0]["team"], today["reports"][0]["team"]) == ("home", "away")
     assert today["players"][0]["combined"]["pra"] == {"mean": 30.0, "p50": 29.0}
