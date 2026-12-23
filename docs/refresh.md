@@ -399,6 +399,8 @@ python -m bil.live.run replay  --config FILE --folder RUN --output NEW
 
 `season` (download, build, checks, today's games, reports) → `ratings` (#684) → `shared` (minutes and context) →
 `prepare` (BIL-Joint's ratings), `v10`, `minutes`, `played` → `joint`, `totals`, `impact` → `downstream` (lines, simulator) → `export`.
+`prepare` continues the rating filter from the last night's `filter.pkl`. If an old game was corrected it goes back to the start of the season, and if
+the code, settings or an earlier season changed it starts over, which takes about half an hour. `continued_after` in `steps/prepare.json` says which.
 A refresh clones the night's season folder, swaps in the new reports and repeats all but `season`, `ratings`, `prepare` and `impact`.
 
 ## When it stops itself
@@ -433,7 +435,7 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 
 - **Runs never overwrite each other.** Each has its own time-stamped folder, and a half-written export stays in a folder whose name starts with a dot.
 - **Going back.** To serve an earlier export, point `latest.json` at it with its manifest hash. The next good run moves it forward.
-- **Disk.** Nothing is deleted automatically. A run folder can be removed once a newer nightly build has finished; keep `exports/`.
+- **Disk.** Nothing is deleted automatically. A run folder takes about 1 GB and can be removed once a newer nightly build has finished; keep the newest one and `exports/`.
 
 ## Replay
 

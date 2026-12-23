@@ -22,6 +22,8 @@ then only that folder.
 | `reports` | Injury report captures used, newest report time, teams that had not submitted |
 | `files` | Rows and SHA-256 of every file |
 
+If outside timestamps are on, `manifest.tsr` is a signed receipt (RFC 3161) for the hash of `manifest.json`. A missing receipt does not affect the data.
+
 Each table comes as JSON (a list of rows) and Parquet with the same rows. Ids: `game_id` is the NBA's ten characters; team and player ids are
 the NBA's numbers. Percentile fields end in `_p05` to `_p95`; `_p10` to `_p90` is the 80% range.
 
