@@ -479,7 +479,7 @@ def synthetic() -> dict[str, object]:
             dict(
                 id=i, name=name, team=team, position=position, games=28, minutes=900 - 60 * i,
                 offense=offense, defense=defense, net=net, net_sd=1.5, projection=projection,
-                spark=spark,
+                spark=spark[-30:],
                 debut=None if i else "2026-11-02", type=TYPES[i % 2]["name"],
             )
         )  # fmt: skip
@@ -516,7 +516,7 @@ def synthetic() -> dict[str, object]:
             sources="None. Every name and number is made up.",
             signed=None, receipt_sha256=None,
         ),
-        "players": dict(days=days, players=players, last="2025–26"),
+        "players": dict(days=days[-30:], players=players, last="2025–26"),
         "teams": grouped,
         "fantasy": fantasy(players),
         "season": season(),

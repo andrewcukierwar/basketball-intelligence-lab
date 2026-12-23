@@ -25,6 +25,17 @@ def test_synthetic_pages_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.post("/api/edition").status_code == 405
 
 
+def test_explore_tables(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BILL_LIVE", "synthetic")
+    tables = client.get("/api/explore").json()["tables"]
+    for t in tables:
+        held = client.get(f"/api/explore/{t['name']}").json()
+        assert held["columns"] == [c["name"] for c in t["columns"]]
+        assert {len(v) for v in held["values"]} == {t["rows"]}
+    for bad in ("nothing", "..%2Fedition", "PLAYERS"):
+        assert client.get(f"/api/explore/{bad}").status_code == 404
+
+
 def test_what_if(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BILL_LIVE", "synthetic")
     games = client.get("/api/games").json()["games"]
