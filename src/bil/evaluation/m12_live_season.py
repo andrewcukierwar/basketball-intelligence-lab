@@ -14,7 +14,8 @@ import json
 import pickle
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -36,11 +37,12 @@ from bil.evaluation import m12_strength as st
 from bil.evaluation import m12_totals as tot
 from bil.evaluation import m12_totals_v2 as totals
 from bil.evaluation import sub13_baseline as baseline
+from bil.evaluation.bil_xrapm_daily import known_events
 from bil.evaluation.sub13_baseline import Forecast
 from bil.evaluation.sub13_development import write
 from bil.models import bil_joint_context as context
 from bil.models import m12_direct_margin_v2 as v2
-from bil.models import sub13_xrapm
+from bil.models import sub13_v8, sub13_xrapm
 from bil.models.plus2 import data as plus2
 
 YEAR = extension.YEAR
@@ -200,14 +202,51 @@ def without_core(
     }
 
 
+@contextmanager
+def dated_box_scores(dropped: list[Any]) -> Iterator[None]:
+    """Leave out this season's box scores from before a player's first usable possession.
+
+    v10 admits a box score once the player is in any loaded possession file, so a later game could
+    add an earlier box score. #862 fixed this for the daily models with the same rule. Earlier
+    seasons keep v10's own behaviour, because its sealed forecasts were made with it.
+    """
+    panels, events = sub13_v8._load_panel_blocks_v8, sub13_xrapm._load_player_events
+    seen: dict[int, int] = {}
+
+    def blocks(*args: Any, **more: Any) -> Any:
+        found = panels(*args, **more)
+        seen.update(found[2])
+        return found
+
+    def load_events(*args: Any, **more: Any) -> Any:
+        found = events(*args, **more)
+        new = [e for e in found if e[0] >= YEAR]
+        kept = known_events(new, seen)
+        dropped.extend(e for e in new if e not in kept)
+        return [e for e in found if e[0] < YEAR] + kept
+
+    vars(sub13_v8)["_load_panel_blocks_v8"] = blocks
+    vars(sub13_xrapm)["_load_player_events"] = load_events
+    try:
+        yield
+    finally:
+        vars(sub13_v8)["_load_panel_blocks_v8"] = panels
+        vars(sub13_xrapm)["_load_player_events"] = events
+
+
 def run_v10(a: argparse.Namespace) -> dict[str, Any]:
     shared = load(a.output / "shared.pkl")
-    suite = pure.build_suite(shared, a.data, a.ratings, a.panel)
+    dropped: list[Any] = []
+    with dated_box_scores(dropped):
+        suite = pure.build_suite(shared, a.data, a.ratings, a.panel)
     save(a.output / "suite.pkl", suite)
     made = without_core(shared, suite, load(a.sealed_core))
     made["plain"] = baseline.score_b(shared.pool)
     forecasts(a.output / "v10.json", made)
-    return {"gap": gap(made["v10"], a.sealed_v10, "v10")}
+    return {
+        "gap": gap(made["v10"], a.sealed_v10, "v10"),
+        "early_box_scores_left_out": len(dropped),
+    }
 
 
 def adjusted(

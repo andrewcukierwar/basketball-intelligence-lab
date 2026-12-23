@@ -79,6 +79,19 @@ def test_reduced_v10_keeps_the_full_signal_for_earlier_seasons(monkeypatch: Any)
         live.without_core(shared, suite, {"epm": np.zeros(0)})  # type: ignore[arg-type]
 
 
+def test_v10_ignores_box_scores_from_before_a_players_first_possession(monkeypatch: Any) -> None:
+    # season, day known, game, player, stats. Player 7's first usable possession is known on day 20.
+    events = [(2025, 5, 1, 7, ()), (2026, 15, 2, 7, ()), (2026, 20, 3, 7, ()), (2026, 15, 2, 8, ())]
+    monkeypatch.setattr(live.sub13_v8, "_load_panel_blocks_v8", lambda: ([], {}, {7: 20, 8: 9}))
+    monkeypatch.setattr(live.sub13_xrapm, "_load_player_events", lambda: events)
+    dropped: list[Any] = []
+    with live.dated_box_scores(dropped):
+        live.sub13_v8._load_panel_blocks_v8()  # type: ignore[call-arg]
+        kept = live.sub13_xrapm._load_player_events()  # type: ignore[call-arg]
+    assert kept == [events[0], events[2], events[3]] and len(dropped) == 1
+    assert live.sub13_xrapm._load_player_events() == events  # type: ignore[call-arg]
+
+
 def test_isolated_folder_hides_outside_ratings(tmp_path: Path) -> None:
     data = tmp_path / "data"
     for name in (*weekly.OUTSIDE, "raw/box", "processed/rows"):
