@@ -38,6 +38,7 @@ AT_ONCE = 3
 THREADS = "2"
 REPORT_AGE = timedelta(hours=2)  # the store adds a report every hour from 9:05 to 22:05
 MOVEMENT_AGE = timedelta(hours=36)
+FIRST_TRY = 9  # New York hour; the job does nothing earlier
 SOURCE_DUE = 14  # New York hour; the sources have updated between 7:30 and 13:50
 
 NIGHTLY: dict[str, tuple[str, ...]] = {
@@ -216,7 +217,7 @@ def due(c: Config, day: date, now: datetime) -> str | None:
     """The run that is needed now, if any."""
     nights = finished(c.output, day, "nightly")
     if not nights:
-        return "nightly"
+        return "nightly" if now.astimezone(ET).hour >= FIRST_TRY else None
     if json.loads((nights[-1] / "done.json").read_text())["no_games"]:
         return None
     slate = json.loads((nights[-1] / "season/extension.json").read_text())["slate"]["games"]

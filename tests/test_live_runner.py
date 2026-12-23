@@ -1,0 +1,321 @@
+"""The 2026-27 nightly runner (#865). Small made-up inputs; the full replay is run by hand."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import duckdb
+import numpy as np
+import pytest
+
+from bil.data import live_reports, live_slate
+from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
+from bil.data.season_extension import ExtensionError
+from bil.live import export, run, steps
+
+DAY = date(2026, 12, 21)
+CLOCK = datetime(2026, 12, 21, 23, 0, tzinfo=UTC)
+GAMES = {(DAY, "AAA@BBB"): ("0022600001", "1", "2")}
+TEAMS = {"Aces": "1", "Bears": "2"}
+
+
+def submission(team: str, players: Any = (), status: str = "reported", issues: Any = ()) -> TeamSubmission:  # noqa: E501  # fmt: skip
+    listed = tuple(PlayerStatus(n, s, 0, 0.0, r) for n, s, r in players)
+    return TeamSubmission(DAY, "AAA@BBB", team, status, listed, tuple(issues))
+
+
+def report(*teams: TeamSubmission) -> Report:
+    return Report("0" * 64, CLOCK + timedelta(minutes=5), CLOCK, teams)
+
+
+# --- injury reports --------------------------------------------------------------
+
+
+def test_names_match_across_order_accents_and_punctuation() -> None:
+    assert live_reports.key("Dončić, Luka") == live_reports.key("Luka Doncic")
+    assert live_reports.key("Brown Jr., Mikel") == live_reports.key("Mikel Brown Jr.")
+    assert live_reports.key("Fox, De'Aaron") == live_reports.key("De’Aaron Fox".replace("’", "'"))
+    assert live_reports.key("Smith, John") != live_reports.key("Smith, Jon")
+
+
+def test_two_players_with_one_name_are_left_unmatched() -> None:
+    found = live_reports._unique([("1", "A B", 7), ("1", "A B", 8), ("2", "A B", 9)])
+    assert found == {("2", "a b"): 9}
+
+
+def test_report_rows_keep_the_eastern_clock_and_every_player() -> None:
+    made, missing = live_reports.rows(
+        report(
+            submission("Aces", [("Doe, Jo", "out", "G League - Two- Way"), ("Roe, Al", "available", "-")]),  # noqa: E501
+            submission("Bears", status="not_submitted"),
+        ), GAMES, TEAMS, {("1", "doe jo"): 5}, 2027,
+    )  # fmt: skip
+    table = [dict(zip(live_reports.COLUMNS, r, strict=True)) for r in made]
+    assert table[0]["report_datetime"] == datetime(2026, 12, 21, 18, 0)
+    assert (table[0]["person_id"], table[0]["current_status"]) == (5, "Out")
+    assert table[0]["reason"] == "G League - Two-Way"
+    assert (table[1]["person_id"], table[1]["match_method"]) == (None, None)
+    assert table[2]["reason"] == live_reports.NOT_SUBMITTED
+    assert missing == ["Roe, Al"]
+
+
+def test_a_broken_team_report_is_refused_but_loose_reason_text_is_not() -> None:
+    good = submission("Aces", [("Doe, Jo", "out", "")], issues=["unattributed_reason_row"])
+    assert len(live_reports.rows(report(good), GAMES, TEAMS, {}, 2027)[0]) == 1
+    bad = submission("Aces", [("Doe, Jo", "out", "")], issues=["invalid_player_status"])
+    with pytest.raises(live_reports.ReportError, match="invalid_player_status"):
+        live_reports.rows(report(bad), GAMES, TEAMS, {}, 2027)
+    with pytest.raises(live_reports.ReportError, match="does not play"):
+        live_reports.rows(report(submission("Cats")), GAMES, {**TEAMS, "Cats": "3"}, {}, 2027)
+
+
+def test_only_verified_captures_made_by_now_are_used(tmp_path: Path) -> None:
+    def capture(name: str, at: str, quality: str = "verified") -> None:
+        folder = tmp_path / "2026-12-21" / name
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({
+            "quality": quality, "availability_basis": "capture_bound", "available_at": at,
+        }))  # fmt: skip
+
+    capture("1800", "2026-12-21T23:05:00+00:00")
+    capture("1900", "2026-12-22T00:05:00+00:00")
+    capture("1700", "2026-12-21T22:05:00+00:00", "failed")
+    now = datetime(2026, 12, 22, 0, 0, tzinfo=UTC)
+    assert [p.name for p in live_reports.captures(tmp_path, DAY, now)] == ["1800"]
+
+
+# --- slate -------------------------------------------------------------------------
+
+
+def write_capture(folder: Path, scores: str = "100, 90", logs: int = 2) -> Path:
+    folder.mkdir()
+    with duckdb.connect() as db:
+        for name, query in {
+            "schedule": f"SELECT '0022600001' AS game_id, DATE '2026-12-20' AS game_date, "
+            f"1 AS home_team_id, 2 AS away_team_id, * FROM (VALUES ({scores})) t(home_pts, away_pts) "  # noqa: E501
+            "UNION ALL SELECT '0022600002', DATE '2026-12-21', 1, 2, NULL, NULL",
+            "schedule_crosswalk": "SELECT '1' AS nba_home_team_id, 11 AS home_espn_team_id, "
+            "'2' AS nba_away_team_id, 12 AS away_espn_team_id",
+            "espn_schedule": "SELECT 900 AS game_id, 11 AS home_id, 12 AS away_id, "
+            "DATE '2026-12-21' AS game_date, false AS neutral_site, "
+            "TIMESTAMPTZ '2026-12-22 00:30:00+00' AS game_date_time",
+            "team_logs": f"SELECT '0022600001' AS game_id, i AS team_id FROM range({logs}) t(i)",
+            "player_logs": "SELECT '0022600001' AS game_id, i AS player_id FROM range(16) t(i)",
+            "pbp": "SELECT '0022600001' AS game_id",
+        }.items():
+            db.execute(f"COPY ({query}) TO '{folder / name}.parquet' (FORMAT parquet)")
+    return folder
+
+
+def test_schedule_matches_both_teams_and_gives_the_utc_tip(tmp_path: Path) -> None:
+    capture = write_capture(tmp_path / "c")
+    (game,) = live_slate.scheduled(capture, DAY)
+    assert (game.game_id, game.home, game.away, game.espn_id) == ("0022600002", "1", "2", "900")
+    assert game.tip == "2026-12-22T00:30:00+00:00"
+    with pytest.raises(ExtensionError, match="no single ESPN match"):
+        live_slate.scheduled(capture, DAY - timedelta(1))
+    assert live_slate.scheduled(capture, DAY + timedelta(1)) == []
+
+
+def test_an_unfinished_source_is_named_by_table(tmp_path: Path) -> None:
+    yesterday = DAY - timedelta(1)
+    assert steps.missing_games(write_capture(tmp_path / "a"), yesterday) == {}
+    late = write_capture(tmp_path / "b", scores="NULL, NULL", logs=1)
+    assert steps.missing_games(late, yesterday) == {
+        "schedule": ["0022600001"], "team_logs": ["0022600001"],
+    }  # fmt: skip
+
+
+# --- running steps --------------------------------------------------------------------
+
+
+def fake_python(folder: Path, body: str) -> str:
+    """Stands in for ``python -m bil.live.steps STEP ...``; the step is argument 3."""
+    script, path = folder / "fake.py", folder / "fake"
+    script.write_text(f"import sys, time, pathlib\nstep = sys.argv[3]\n{body}\n")
+    path.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_steps_run_after_what_they_need(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    order = tmp_path / "order"
+    monkeypatch.setattr(sys, "executable", fake_python(tmp_path, f"open({str(order)!r}, 'a').write(step + ' ')"))  # noqa: E501  # fmt: skip
+    made = run.run_steps({"c": ("a", "b"), "a": (), "b": ("a",)}, tmp_path / "f", [])
+    assert order.read_text().split() == ["a", "b", "c"]
+    assert set(made.timings) == {"a", "b", "c"}
+
+
+def test_a_failure_stops_the_others_and_everything_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    body = f"""
+if step == "slow":
+    time.sleep(3); pathlib.Path({str(tmp_path / "slow")!r}).touch()
+if step == "after": pathlib.Path({str(tmp_path / "after")!r}).touch()
+if step == "bad": print("broken input"); sys.exit(1)"""
+    monkeypatch.setattr(sys, "executable", fake_python(tmp_path, body))
+    with pytest.raises(run.RunError, match="bad failed.*broken input"):
+        run.run_steps({"slow": (), "bad": (), "after": ("bad",)}, tmp_path / "f", [])
+    assert not (tmp_path / "slow").exists() and not (tmp_path / "after").exists()
+
+
+def test_late_sources_wait_and_empty_days_finish(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    codes = f"sys.exit({steps.NOT_READY} if step == 'late' else {steps.NO_GAMES})"
+    monkeypatch.setattr(sys, "executable", fake_python(tmp_path, codes))
+    with pytest.raises(run.Waiting):
+        run.run_steps({"late": ()}, tmp_path / "a", [])
+    assert run.run_steps({"off": (), "next": ("off",)}, tmp_path / "b", []).no_games
+
+
+def test_every_graph_ends_in_an_export_of_known_steps() -> None:
+    for graph in (run.NIGHTLY, run.REFRESH):
+        assert list(graph)[-1] == "export"
+        assert set(graph) <= set(steps.STEPS)
+        assert all(set(needs) <= set(graph) for needs in graph.values())
+
+
+def test_one_run_at_a_time(tmp_path: Path) -> None:
+    with run.only_one(tmp_path), pytest.raises(run.Waiting), run.only_one(tmp_path):
+        pass
+
+
+# --- what is due --------------------------------------------------------------------------
+
+
+def settings(root: Path) -> Any:
+    return SimpleNamespace(output=root / "out", reports=root / "reports", model="joint")
+
+
+def night(root: Path, day: date = DAY, no_games: bool = False, now: str = "2026-12-21T17:00:00+00:00") -> Path:  # noqa: E501  # fmt: skip
+    folder = root / "out/runs" / day.isoformat() / "nightly-1"
+    (folder / "season").mkdir(parents=True)
+    (folder / "done.json").write_text(json.dumps({"no_games": no_games}))
+    (folder / "run.json").write_text(json.dumps({"now": now, "capture": None}))
+    (folder / "season/extension.json").write_text(
+        json.dumps({"slate": {"games": [{"tip": "2026-12-22T00:00:00+00:00"}]}})
+    )
+    return folder
+
+
+def stored_report(root: Path, at: str) -> None:
+    folder = root / "reports/2026-12-21" / at.replace(":", "")
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text(json.dumps({
+        "quality": "verified", "availability_basis": "capture_bound", "available_at": at,
+    }))  # fmt: skip
+
+
+def test_due_builds_once_then_follows_new_reports_until_the_last_tip(tmp_path: Path) -> None:
+    c = settings(tmp_path)
+    at = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
+    assert run.due(c, DAY, at) == "nightly"
+    early = datetime(2026, 12, 21, 13, 38, tzinfo=UTC)
+    assert run.due(c, DAY, early) is None  # 8:38 in New York
+    night(tmp_path)
+    assert run.due(c, DAY, at) is None  # no report since the build
+    stored_report(tmp_path, "2026-12-21T23:05:00+00:00")
+    assert run.due(c, DAY, at) == "refresh"
+    assert run.due(c, DAY, at + timedelta(hours=1)) is None  # every game has started
+
+
+def test_nothing_is_due_on_a_day_without_games(tmp_path: Path) -> None:
+    night(tmp_path, no_games=True)
+    stored_report(tmp_path, "2026-12-21T23:05:00+00:00")
+    assert run.due(settings(tmp_path), DAY, CLOCK + timedelta(minutes=10)) is None
+
+
+# --- exports --------------------------------------------------------------------------------
+
+
+def published(root: Path, name: str, as_of: str) -> tuple[Path, dict[str, Any]]:
+    folder = root / "exports" / name
+    folder.mkdir(parents=True)
+    files = export.save(folder, {"games": [{"game_id": "1", "margin": 1.5}]})
+    manifest = {"files": files, "as_of": as_of, "day": "2026-12-21"}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    return folder, manifest
+
+
+def test_changed_or_extra_export_files_are_refused(tmp_path: Path) -> None:
+    folder, _ = published(tmp_path, "a", "2026-12-21T20:00:00+00:00")
+    export.verify(folder)
+    (folder / "extra.json").write_text("{}")
+    with pytest.raises(export.ExportError, match="exactly the listed files"):
+        export.verify(folder)
+    (folder / "extra.json").unlink()
+    (folder / "games.json").write_text("[]")
+    with pytest.raises(export.ExportError, match="changed after"):
+        export.verify(folder)
+
+
+def test_latest_never_moves_back(tmp_path: Path) -> None:
+    new, old = (published(tmp_path, n, f"2026-12-21T{h}:00:00+00:00") for n, h in (("b", 21), ("a", 20)))  # noqa: E501  # fmt: skip
+    assert export.point(tmp_path, *new)
+    assert not export.point(tmp_path, *old)
+    assert json.loads((tmp_path / "latest.json").read_text())["folder"] == "exports/b"
+    found = run.last_export(tmp_path)
+    assert found is not None and found["day"] == "2026-12-21"
+
+
+def test_same_rows_give_the_same_files(tmp_path: Path) -> None:
+    a, b = (published(tmp_path, n, "2026-12-21T20:00:00+00:00")[0] for n in "ab")
+    assert run.differences(a, b) == []
+
+
+def day_forecast(margin: float = 4.0, total: float = 230.0) -> dict[str, Any]:
+    wide = np.linspace(-20, 20, 7)[None]
+    return {
+        "games": [{"id": 22600002, "home": "1", "away": "2", "neutral": False}],
+        "pace": np.array([100.0]), "total": np.array([total]), "blowout": np.array([0.2]),
+        "quantiles": {k: v + wide for k, v in
+                      (("margin", margin), ("total", total), ("home", 117.0), ("away", 113.0))},
+    }  # fmt: skip
+
+
+def slate_record() -> dict[str, Any]:
+    return {
+        "day": "2026-12-21",
+        "games": [{"game_id": "0022600002", "tip": "2026-12-22T00:00:00+00:00"}],
+    }  # noqa: E501
+
+
+def export_games(day: dict[str, Any], margin: float, chance: float, now: datetime) -> list[dict[str, Any]]:  # noqa: E501  # fmt: skip
+    made = {"joint": {"22600002": [margin, chance]}, "v10": {"22600002": [3.0, 0.6]}}
+    return export.games(day, slate_record(), {"1": "AAA", "2": "BBB"}, made, "joint", {}, now)
+
+
+def test_game_rows_add_up_and_say_when_they_were_made() -> None:
+    (row,) = export_games(day_forecast(), 4.0, 0.64, datetime(2026, 12, 21, 23, 40, tzinfo=UTC))
+    assert row["home_points"] - row["away_points"] == pytest.approx(row["margin"])
+    assert row["home_points"] + row["away_points"] == pytest.approx(row["total"])
+    assert (row["cutoff_passed"], row["made_before_tip"]) == (True, True)
+    assert (row["home_report_in"], row["report_published_utc"]) == (False, None)
+    assert row["shadow_v10_margin"] == 3.0
+
+
+@pytest.mark.parametrize(
+    ("margin", "chance", "total"),
+    [(60.0, 0.9, 230.0), (4.0, 1.0, 230.0), (4.0, 0.6, 20.0), (float("nan"), 0.6, 230.0)],
+)
+def test_impossible_forecasts_stop_the_export(margin: float, chance: float, total: float) -> None:
+    with pytest.raises(export.ExportError):
+        export_games(day_forecast(total=total), margin, chance, CLOCK)
+
+
+def test_a_missing_game_stops_the_export() -> None:
+    day = day_forecast()
+    day["games"][0]["id"] = 22600009
+    with pytest.raises(export.ExportError, match="exactly the day's games"):
+        export_games(day, 4.0, 0.6, CLOCK)
+
+
+# --- health ------------------------------------------------------------------------------------
+
+
+def test_status_reports_a_missing_build_and_a_missing_export(tmp_path: Path) -> None:
+    found, _ = run.problems(settings(tmp_path), CLOCK)
+    assert found == ["today's nightly build has not finished", "nothing has been published"]

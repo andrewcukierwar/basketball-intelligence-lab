@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -361,6 +362,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(reason)
         return NO_GAMES
     except NotReady as reason:
+        if a.capture is None:  # the next try downloads its own
+            shutil.rmtree(a.folder / "capture")
         print(reason)
         return NOT_READY
     receipts = a.folder / "steps"
