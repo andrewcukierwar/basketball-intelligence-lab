@@ -172,7 +172,7 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
     own, rates = horizons.rate_seasons(d), season_rates(d)
     ours = replace(own, value={**own.value, **season_ends(night, d, last)})
     cells: dict[tuple[int, int], dict[str, FloatArray]] = {}
-    spread: dict[int, list[tuple[FloatArray, FloatArray]]] = {}
+    spread: dict[int, list[tuple[int, tuple[FloatArray, FloatArray]]]] = {}
     inside: dict[int, list[NDArray[np.bool_]]] = {}
     level: dict[int, list[FloatArray]] = {}
     for h in horizons.HORIZONS:
@@ -190,15 +190,15 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
             two, played = forecast.reshape(2, -1), t.possessions.reshape(2, -1)
             level.setdefault(h, []).append((two * played).sum(1) / played.sum(1))
             group = horizons.group_of(ours, target - h, t)
-            past = spread.setdefault(h, [])
-            if past:  # the range that earlier targets would have given
-                total = sum(v * c for v, c in past) / np.maximum(sum(c for _, c in past), 1)
+            known = [v for y, v in spread.setdefault(h, []) if y <= target - h]
+            if known:  # the range from seasons finished before the forecast was made
+                total = sum(v * c for v, c in known) / np.maximum(sum(c for _, c in known), 1)
                 noise = t.square / t.rows
                 mean, left = horizons.deviations(t, forecast, np.maximum(total, 0.01)[group], noise)
                 sd = np.sqrt(np.maximum(total[group] - left, 1e-9))
                 enough = (t.possessions >= 1000) & (group % 3 != 2)
                 inside.setdefault(h, []).append(np.abs(mean[enough]) <= 1.2816 * sd[enough])
-            past.append(horizons.spreads(t, forecast, group))
+            spread[h].append((target, horizons.spreads(t, forecast, group)))
     out: dict[str, Any] = {"horizons": {}}
     settings: dict[str, Any] = {}
     for h in horizons.HORIZONS:
@@ -214,9 +214,12 @@ def run(inputs: Path, night: Path, output: Path) -> dict[str, Any]:
                 "changed_minus_carried": mean_difference(err["changed"] ** 2 - err["carried"] ** 2, week),
                 "changed_minus_793": mean_difference(err["changed"] ** 2 - err["#793"] ** 2, week),
             }  # fmt: skip
-        total = sum(v * c for v, c in spread[h]) / np.maximum(sum(c for _, c in spread[h]), 1)
+        total = sum(v * c for _, (v, c) in spread[h]) / np.maximum(
+            sum(c for _, (_, c) in spread[h]), 1
+        )
         out["horizons"][h] = found | {"inside_80": float(np.concatenate(inside[h]).mean())
-                                      if h in inside else None}  # fmt: skip
+                                      if h in inside else None,
+                                      "ranges_scored": len(inside.get(h, []))}  # fmt: skip
         settings[str(h)] = {"beta": coefficients(d, own, rates, last + h, h, last).tolist(),
                             "sd": np.sqrt(total).tolist(),
                             # the league's average forecast, newcomers included: a zero to count from

@@ -5,6 +5,19 @@ import { useQuestion } from "./props.jsx";
 const MOST = 12;
 const money = (v) => `$${v.toFixed(1)}M`;
 const swing = (v) => `${v < 0 ? "−" : "+"}$${Math.abs(v).toFixed(1)}M`;
+const RULES = {
+  "more salary back":
+    "Not allowed: a team over the first apron cannot take back more salary than it sends",
+  "salaries combined":
+    "Not allowed: a team over the second apron cannot combine salaries for a dearer player",
+};
+const BROKEN = {
+  maximum: "The first salary is above the largest a new contract may start at",
+  raises:
+    "Raises above 8% of the first salary are not allowed in a new contract",
+  second_apron:
+    "The team would be over the second apron, which closes the usual ways to sign other teams’ players",
+};
 const LINES = {
   cap: "over the salary cap",
   tax: "over the luxury tax",
@@ -59,6 +72,9 @@ function Trade({ data }) {
     { who: first.id, to: other.team },
     { who: other.id, to: first.team },
   ]);
+  const [newcomers, setNewcomers] = useState([]);
+  const sign = (i, change) =>
+    setNewcomers(newcomers.map((x, j) => (i === j ? { ...x, ...change } : x)));
   const from = (who) => players.find((p) => p.id === who).team;
   const set = (i, m) => setMoves(moves.map((x, j) => (i === j ? m : x)));
   const taken = moves.map((m) => m.who);
@@ -108,10 +124,68 @@ function Trade({ data }) {
           Move another player
         </button>
       )}
-      {moves.length > 0 && (
+      {newcomers.map((s, i) => (
+        <div className="leg" key={i}>
+          <span>Player on no team, rated</span>
+          <input
+            aria-label="Rating per 100 possessions"
+            type="number"
+            step="0.5"
+            min="-15"
+            max="15"
+            value={s.net}
+            onChange={(e) => sign(i, { net: e.target.value })}
+          />
+          <span>for</span>
+          <input
+            aria-label="Minutes a game"
+            type="number"
+            min="1"
+            max="44"
+            value={s.minutes}
+            onChange={(e) => sign(i, { minutes: e.target.value })}
+          />
+          <span>minutes, to</span>
+          <select
+            aria-label="Signing team"
+            value={s.to}
+            onChange={(e) => sign(i, { to: e.target.value })}
+          >
+            {teams.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+          <button
+            aria-label="Remove signing"
+            onClick={() => setNewcomers(newcomers.filter((_, j) => j !== i))}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {moves.length + newcomers.length < MOST && (
+        <button
+          className="more"
+          onClick={() =>
+            setNewcomers([
+              ...newcomers,
+              { net: 0, minutes: 20, to: first.team },
+            ])
+          }
+        >
+          Sign a free agent
+        </button>
+      )}
+      {moves.length + newcomers.length > 0 && (
         <Answer
           url="/api/roster/trade"
-          parts={moves.map((m) => ["move", `${m.who}:${m.to}`])}
+          parts={[
+            ...moves.map((m) => ["move", `${m.who}:${m.to}`]),
+            ...newcomers.map((s) => [
+              "sign",
+              `${s.to}:${Number(s.net) || 0}:${Math.round(s.minutes) || 0}`,
+            ]),
+          ]}
         >
           {(made) => (
             <>
@@ -174,6 +248,7 @@ function Trade({ data }) {
                 <p key={p.team}>
                   {p.team} payroll: {money(p.before)} to {money(p.after)}
                   {p.over ? `, ${LINES[p.over]}` : ""}.
+                  {p.rule && ` ${RULES[p.rule]}.`}
                 </p>
               ))}
             </>
@@ -181,18 +256,20 @@ function Trade({ data }) {
         </Answer>
       )}
       <p className="note">
-        Ranges cover about eight cases in ten. In real mid-season moves since
-        2016, teams changed by about two-thirds of what the players’ ratings and
-        minutes say, so the numbers are cut by a third. In the last three
-        seasons it was less, and the evidence was weak. Players keep their
-        minutes, and replacements fill the rest. To sign someone for next
-        season, move them and read the second table.
+        The ranges are the model’s own estimate of eight cases in ten. They have
+        not been tested on trades. In real mid-season moves since 2016, teams
+        changed by about two-thirds of what the players’ ratings and minutes
+        say, so the numbers are cut by a third. In the last three seasons it was
+        less, and the evidence was weak. Players keep their minutes, and
+        replacements fill the rest.
       </p>
     </>
   );
 }
 
-function Contract({ data, who, change }) {
+function Contract({ data }) {
+  const [who, change] = useState(data.players[0].id);
+  const [others, setOthers] = useState("");
   const p = data.players.find((x) => x.id === who);
   const start = (x) =>
     (x.pay.length
@@ -242,6 +319,42 @@ function Contract({ data, who, change }) {
           <button onClick={() => setPay(pay.slice(0, -1))}>Drop a year</button>
         )}
       </div>
+      <div className="leg">
+        <label>
+          All teams together spend{" "}
+          <input
+            aria-label="Spending, percent of the cap"
+            type="number"
+            min="50"
+            max="200"
+            value={spend}
+            onChange={(e) => setSpend(e.target.value)}
+          />
+          % of the cap
+        </label>
+        <label>
+          growing{" "}
+          <input
+            aria-label="Growth, percent a year"
+            type="number"
+            min="0"
+            max="10"
+            value={growth}
+            onChange={(e) => setGrowth(e.target.value)}
+          />
+          % a year
+        </label>
+        <label>
+          Team’s other salaries, $M{" "}
+          <input
+            aria-label="Other salaries, millions"
+            type="number"
+            min="0"
+            value={others}
+            onChange={(e) => setOthers(e.target.value)}
+          />
+        </label>
+      </div>
       <Answer
         url="/api/roster/deal"
         parts={[
@@ -249,6 +362,7 @@ function Contract({ data, who, change }) {
           ...pay.map((v) => ["pay", v || 0]),
           ["spend", (spend || 0) / 100],
           ["growth", (growth || 0) / 100],
+          ...(others === "" ? [] : [["others", others]]),
         ]}
       >
         {(made) => (
@@ -304,45 +418,36 @@ function Contract({ data, who, change }) {
                 ...r,
               }))}
             />
+            {made.over && (
+              <p>With the other salaries, the team is {LINES[made.over]}.</p>
+            )}
+            {made.broken.map((b) => (
+              <p key={b}>{BROKEN[b]}.</p>
+            ))}
             <p className="note">
-              A win costs {money(made.market)} this season if all teams together
-              spend{" "}
-              <input
-                aria-label="Spending, percent of the cap"
-                type="number"
-                min="50"
-                max="200"
-                value={spend}
-                onChange={(e) => setSpend(e.target.value)}
-              />
-              % of the cap, growing{" "}
-              <input
-                aria-label="Growth, percent a year"
-                type="number"
-                min="0"
-                max="10"
-                value={growth}
-                onChange={(e) => setGrowth(e.target.value)}
-              />
-              % a year. Both are assumptions you can change.{" "}
-              {data.salaries
-                ? "Salaries come from your own file."
-                : "BILL has no salary data: it starts from what the player is worth, up to the largest contract allowed. Type the real salaries."}{" "}
-              Wins added are taken from the ratings in full, without the cut
-              used for trades. A new contract for {p.name} could start at{" "}
-              {money(made.largest)} at most at today’s cap, without award
-              bonuses.
+              A win costs {money(made.market)} this season. A new contract for{" "}
+              {p.name} could start at {money(made.largest)} at most at today’s
+              cap, without award bonuses.
             </p>
           </>
         )}
       </Answer>
+      <p className="note">
+        Spending and growth are assumptions.{" "}
+        {data.salaries
+          ? "Salaries come from your own file."
+          : "BILL has no salary data: this starts from what the player is worth, up to the largest contract allowed. Type the real salaries."}{" "}
+        Wins added are taken from the ratings in full, without the cut used for
+        trades.
+      </p>
     </>
   );
 }
 
-function Rest({ data, who, change }) {
+function Rest({ data }) {
+  const [who, change] = useState(data.players[0].id);
   const [days, setDays] = useState(5),
-    [pairs, setPairs] = useState(false),
+    [begin, setBegin] = useState(""),
     [all, setAll] = useState(false);
   return (
     <>
@@ -365,21 +470,22 @@ function Rest({ data, who, change }) {
             onChange={(e) => setDays(e.target.value)}
           />
         </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={pairs}
-            onChange={(e) => setPairs(e.target.checked)}
-          />{" "}
-          One night of every back-to-back
-        </label>
+        <select
+          aria-label="Begin with"
+          value={begin}
+          onChange={(e) => setBegin(e.target.value)}
+        >
+          <option value="">any games</option>
+          <option value="pairs">one night of every back-to-back</option>
+          <option value="dense">one of every four games in six days</option>
+        </select>
       </div>
       <Answer
         url="/api/roster/rest"
         parts={[
           ["player", who],
           ["days", days || 0],
-          ["one_night", pairs],
+          ["first", begin],
         ]}
       >
         {(made) => (
@@ -434,17 +540,17 @@ function Rest({ data, who, change }) {
                 .map((g) => ({ id: g.game, ...g }))}
             />
             <button className="more" onClick={() => setAll(!all)}>
-              {all
-                ? "Show only the rest days"
-                : `Show all ${made.games.length} games`}
+              {all ? "Show only the rest days" : "Show the whole schedule"}
             </button>
           </>
         )}
       </Answer>
       <p className="note">
         The plan picks the games where the player’s absence changes the chance
-        to win least. It does not count any gain in health, because we have not
-        measured one. The 65-game rule for awards is not considered.
+        to win least. Plans that begin with back-to-backs or busy weeks can take
+        more games than you ask for. It does not count any gain in health,
+        because we have not measured one. The 65-game rule for awards is not
+        considered.
       </p>
     </>
   );
@@ -452,11 +558,7 @@ function Rest({ data, who, change }) {
 
 function Picks({ data }) {
   const [all, setAll] = useState(false);
-  const rows = data.picks.map((v, i) => ({
-    id: i + 1,
-    v,
-    sum: v.reduce((a, b) => a + b, 0),
-  }));
+  const rows = data.picks.map((r) => ({ id: r.pick, ...r }));
   return (
     <>
       <h2>First-round picks</h2>
@@ -466,9 +568,15 @@ function Picks({ data }) {
           ...[0, 1, 2, 3].map((y) => ({
             key: `y${y}`,
             title: `Year ${y + 1}`,
-            show: (r) => r.v[y].toFixed(1),
+            show: (r) => r.wins[y].toFixed(1),
           })),
-          { key: "sum", title: "Four years", show: (r) => r.sum.toFixed(1) },
+          { key: "worth", title: "Worth", show: (r) => money(r.worth) },
+          { key: "salary", title: "Rookie pay", show: (r) => money(r.salary) },
+          {
+            key: "surplus",
+            title: "Difference",
+            show: (r) => swing(r.surplus),
+          },
         ]}
         rows={rows.filter((_, i) => all || i < 5 || i % 5 === 4)}
       />
@@ -486,7 +594,6 @@ function Picks({ data }) {
 }
 
 export function Roster({ data }) {
-  const [who, setWho] = useState(data.players[0].id);
   return (
     <>
       <small>Research · Trades, contracts and rest</small>
@@ -496,8 +603,8 @@ export function Roster({ data }) {
         years ahead.
       </p>
       <Trade data={data} />
-      <Contract key="contract" data={data} who={who} change={setWho} />
-      <Rest data={data} who={who} change={setWho} />
+      <Contract data={data} />
+      <Rest data={data} />
       <Picks data={data} />
     </>
   );

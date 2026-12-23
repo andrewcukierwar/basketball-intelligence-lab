@@ -121,7 +121,9 @@ for (const width of [390, 1280])
     const first = page.locator("tbody tr").first();
     const before = await first.innerText();
     for (const name of ["Points", "Steals", "FG%"])
-      await page.getByLabel(name, { exact: true }).selectOption("0");
+      await page
+        .getByLabel(name, { exact: true })
+        .selectOption({ label: "Ellis Cole (NYK)" });
     await expect(first).not.toHaveText(before);
     await page.getByLabel("Stats for").selectOption("today");
     const some = await page.locator("tbody tr").count();
@@ -243,9 +245,20 @@ for (const width of [390, 1280])
     await expect(page.getByText("BILL has no salary data")).toBeVisible();
     await page.getByRole("button", { name: "Drop a year" }).click();
     await expect(page.getByText("over 2 seasons")).toBeVisible();
+    await page.getByLabel("Growth").fill("");
+    await expect(page.getByLabel("Growth")).toBeFocused();
+    await page.getByLabel("Growth").fill("5");
+    await page.getByLabel("Salary 2026–27").fill("99");
+    await expect(page.getByText("first salary is above")).toBeVisible();
+    await page.getByLabel("Player to rest").selectOption({ index: 0 });
+    await expect(page.getByLabel("Salary 2026–27")).toHaveValue("99");
+    await page.getByLabel("Player to rest").selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Sign a free agent" }).click();
+    await page.getByLabel("Signing team").selectOption("BOS");
+    await expect(tables.first().locator("tbody tr")).toHaveCount(2);
     await page.getByLabel("Games off").fill("1");
     await expect(page.getByText("Resting 1 game costs")).toBeVisible();
-    await page.getByRole("button", { name: "Show all 4 games" }).click();
+    await page.getByRole("button", { name: "Show the whole schedule" }).click();
     await expect(page.getByText("second night")).toBeVisible();
     await page.getByRole("button", { name: "Show all 30" }).click();
     await expect(tables.last().locator("tbody tr")).toHaveCount(30);
@@ -255,7 +268,9 @@ for (const width of [390, 1280])
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Minutes played").selectOption("0");
+  await page
+    .getByLabel("Minutes played")
+    .selectOption({ label: "Ellis Cole (NYK)" });
   await page.getByRole("searchbox").fill("Sam Lane");
   await expect(page.locator(".plot")).toHaveCount(0);
   await expect(page.locator("aside")).toContainText("No projection");

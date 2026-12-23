@@ -200,6 +200,25 @@ def test_cup_games_are_unknown_before_the_group_stage_ends() -> None:
     assert study.hidden(g, 2023, date(2023, 12, 1)).tolist() == [False, True, True]
     assert not study.hidden(g, 2023, date(2023, 12, 22)).any()
     assert not study.hidden(g, 2022, date(2022, 12, 1)).any()
+    # A known game's rest edge cannot depend on who plays in an unknown one the night before.
+    pair = {"day": np.array(["2023-12-12", "2023-12-13"], dtype="datetime64[D]"),
+            "home": np.array([0, 0]), "away": np.array([1, 2])}  # fmt: skip
+    assert study.tired(pair).tolist() == [0, -1]
+    assert study.rested(pair, np.array([True, False])).tolist() == [0, 0]
+
+
+def test_only_those_who_played_the_cup_final_get_a_game_for_it() -> None:
+    db = duckdb.connect()
+    lines = "CREATE TABLE {} AS SELECT * FROM (VALUES {}) t(season, day, player_id, m)"
+    rows = ", ".join(f"(2026, DATE '2026-11-0{d}', {p}, {m})"
+                     for d, m in ((1, 30), (2, 16), (3, 17), (4, 18)) for p in (1, 2, 3))  # fmt: skip
+    db.execute(lines.format("logs", rows))
+    db.execute(
+        lines.format("finals", "(2026, DATE '2026-12-11', 1, 25), (2026, DATE '2026-12-11', 2, 9)")
+    )
+    f = {"player_id": np.array([1.0, 2.0, 3.0]), "team_id": np.array([5.0, 5.0, 5.0])}
+    assert study.full_games(db, f, 2026, date(2026, 12, 22)).tolist() == [4, 3, 3]
+    assert study.full_games(db, f, 2026, date(2026, 12, 11)).tolist() == [3, 3, 3]
 
 
 def test_scores() -> None:

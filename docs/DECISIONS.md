@@ -1833,8 +1833,8 @@ V2 remains the event source of record.
 
 - **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
 - **Context.** The site needs win totals, playoff and title chances, lottery and award races. The model forecasts single games.
-- **Decision.** Simulate the remaining schedule and the playoffs 10,000 times from ratings, expected minutes and week-by-week absences that can last into the playoffs, with team-level error and drift fitted by likelihood. The team's own margin so far gets a weight; it was best by a hair. Awards are a small voting model on ten winners.
-- **Consequences.** The nightly run gains a `playout` step. In the last three seasons win totals and playoff chances were no better than from team margins alone; title chances were. The page says so. Lottery details that no source states are assumptions, named on the page.
+- **Decision.** Simulate the remaining schedule and the playoffs 10,000 times from ratings, expected minutes and week-by-week absences that can last into the playoffs, with team-level error and drift fitted by likelihood. The team's own margin so far gets a weight; ratings alone did as well. Awards are a small voting model on ten winners.
+- **Consequences.** The nightly run gains a `playout` step. In the last three seasons win totals and playoff chances were no better than from team margins alone; title chances were. The page says so. Lottery details that no source states are assumptions, named in the results.
 - **Links:** [guide](site.md), [results](research/m13-season.md), [#801](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/801)
 
 ## ADR-0109 — Value trades and contracts from JALEN and #793, with trades cut to what past moves were worth (#802)
@@ -1842,5 +1842,5 @@ V2 remains the event source of record.
 - **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
 - **Context.** #802 asks for trade, contract and rest tools. JALEN's ratings are too young to learn five-year changes from, and nothing had tested whether a rating moves with a player.
 - **Decision.** Add #793's yearly changes to JALEN's ratings; they beat carrying ratings forward at one to five years. Multiply what a trade moves by 0.66, the slope found in 2,037 mid-season moves, and add its error to the range. Ship no salaries: readers type them or name a file in `BILL_CONTRACTS`. Plan rest by win chance only.
-- **Consequences.** In the last three seasons the worth of a move could not be told from zero, and the page says that the evidence is weak. Salary files from public repositories need their own source decision. Trade rules, exceptions and the health benefit of rest are not modelled.
+- **Consequences.** In the last three seasons the worth of a move could not be told from zero, and the page says that the evidence is weak. Salary files from public repositories need their own source decision. A few cap rules are checked; exceptions, salary matching and the health benefit of rest are not.
 - **Links:** [guide](site.md), [results](research/m13-values.md), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)

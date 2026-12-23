@@ -70,7 +70,7 @@ LEFT = "SELECT team_id, count(DISTINCT game_id) FROM logs WHERE season = $season
 
 
 def load(data: Path, last: int, first: int = FIRST - 1) -> duckdb.DuckDBPyConnection:
-    """Every regular-season line of ``first`` to ``last``."""
+    """Every regular-season line of ``first`` to ``last``, and Cup finals in ``finals``."""
     db = duckdb.connect()
     parts, files = [], []
     for season in range(first, last + 1):
@@ -81,9 +81,12 @@ def load(data: Path, last: int, first: int = FIRST - 1) -> duckdb.DuckDBPyConnec
             "CAST(game_date AS DATE) AS day, CAST(team_id AS BIGINT) AS team_id, "
             "CAST(player_id AS BIGINT) AS player_id, CAST(min AS DOUBLE) AS m, "
             f"{', '.join((*COUNTS, *SHOTS))} FROM read_parquet(?) "
-            "WHERE CAST(game_id AS VARCHAR) LIKE '002%' AND min > 0"
+            "WHERE substr(CAST(game_id AS VARCHAR), 1, 3) IN ('002', '006') AND min > 0"
         )
-    db.execute(f"CREATE TABLE logs AS {' UNION ALL '.join(parts)}", files)
+    db.execute(f"CREATE TABLE lines AS {' UNION ALL '.join(parts)}", files)
+    for name, kind in (("logs", "002"), ("finals", "006")):
+        db.execute(f"CREATE TABLE {name} AS SELECT * FROM lines WHERE game_id LIKE '{kind}%'")
+    db.execute("DROP TABLE lines")
     return db
 
 
