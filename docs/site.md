@@ -211,6 +211,17 @@ picks gave.
 - **Copy schema for your AI** copies the tables, column meanings, sample rows and rules of the current edition, for use in any assistant. The site calls no language model.
 - A text color gets three colors for its most common values and grey for the rest; more could not be told apart. A chart draws at most 3,000 points or 30 bars.
 
+## Evidence cards (#893)
+
+**Save or cite** under the main charts makes a picture that still says where it came from: player scatter, rating by day, parts of the rating, "What actually happened", game forecasts, track record, style map and Explore.
+
+- PNG or SVG, drawn in the browser from what the page shows, with the fonts inside. Nothing is sent anywhere.
+- A colored strip says what kind of numbers these are: looking ahead, **hindsight only**, track record, history, playing styles, or model numbers from Explore. The footer has the edition, cutoff, model and code version, the range of the numbers, and whether forecasts were made before tip-off or are replays.
+- Invented test data has a red watermark across the picture.
+- **Copy citation** gives one line of text. **Copy receipt** gives JSON with the edition's hashes, the page address and the numbers in the chart. The same receipt is in the SVG's `<metadata>`.
+- Explore offers no card, as it offers no copy, when a query may put hindsight next to estimates.
+- `web/card.js` turns page elements into SVG. It reads boxes, borders and text, not CSS pseudo-elements, gradients or images, so a chart that needs those must draw them as elements.
+
 ## For AI assistants (#891)
 
 BILL calls no language model. Readers can hand its numbers to their own:

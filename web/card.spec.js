@@ -1,0 +1,163 @@
+import fs from "node:fs";
+import { expect, test } from "@playwright/test";
+import { card, citation, fileName, footer, KINDS, receipt } from "./card.js";
+
+const edition = {
+  id: "20261223T000000Z",
+  day: "2026-12-23",
+  as_of: "2026-12-23T15:23:00+00:00",
+  model: "JALEN",
+  version: "21b607e8",
+  label: "Experimental",
+  synthetic: false,
+  signed: { at: "2026-12-23T16:00:00+00:00", by: "FreeTSA" },
+  manifest_sha256: "ab12",
+  sources: "NBA.com",
+};
+
+test("the footer, citation and receipt name the edition and what the numbers are", () => {
+  const about = {
+    title: "Jokić’s “rating”",
+    kind: "hindsight",
+    range: "95% range",
+    made: "REPLAY: made later.",
+    path: "/x",
+    data: [1],
+  };
+  const under = footer(edition, about).join("\n");
+  for (const part of [
+    "December 23, 2026 edition, 20261223T000000Z",
+    "version 21b607e8",
+    "10:23 AM ET",
+    "Timestamped by FreeTSA",
+    "REPLAY",
+    "95% range",
+    "Experimental",
+  ])
+    expect(under).toContain(part);
+  const cited = citation(edition, about);
+  expect(cited).toContain("HINDSIGHT ONLY");
+  expect(cited).toContain("SHA-256 ab12");
+  expect(cited).not.toContain("INVENTED");
+  expect(citation({ ...edition, synthetic: true }, about)).toMatch(/^INVENTED/);
+  expect(receipt(edition, about)).toMatchObject({
+    kind: "HINDSIGHT ONLY: What happened. Not a rating, not a forecast",
+    edition: { id: edition.id, manifest_sha256: "ab12", files_sha256: null },
+    data: [1],
+  });
+  expect(fileName(about.title, edition)).toBe(
+    "bill-jokics-rating-20261223T000000Z",
+  );
+  expect(typeof card).toBe("function");
+});
+
+async function saved(page, held, type) {
+  if (!(await held.evaluate((d) => d.open)))
+    await held.locator("summary").click();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    held.getByRole("button", { name: type }).click(),
+  ]);
+  const data = fs.readFileSync(await file.path());
+  return { name: file.suggestedFilename(), data };
+}
+
+const CARDS = {
+  "/": ["estimate"],
+  "/players/0": ["estimate", "estimate", "hindsight"],
+  "/forecasts/0022600500": ["estimate"],
+  "/track-record": ["record", "record", "record"],
+  "/research/styles": ["style", "history"],
+  "/explore": ["explore"],
+};
+
+for (const [address, kinds] of Object.entries(CARDS))
+  test(`cards of ${address}`, async ({ page, request }) => {
+    const about = await (await request.get("/api/edition")).json();
+    const outside = [];
+    await page.goto(address);
+    const all = page.locator("details.save");
+    await expect(all).toHaveCount(kinds.length);
+    page.on(
+      "request",
+      (r) =>
+        /^(blob|data):/.test(r.url()) ||
+        r.url().includes(".woff2") ||
+        outside.push(r.url()),
+    );
+    for (const [i, kind] of kinds.entries()) {
+      const { name, data } = await saved(page, all.nth(i), "SVG");
+      expect(name).toMatch(/^bill-[a-z0-9-]+-invented\.svg$/);
+      const svg = data.toString();
+      const parsed = await page.evaluate((text) => {
+        const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+        return {
+          broken: !!doc.querySelector("parsererror, foreignObject, image"),
+          receipt: doc.querySelector("metadata").textContent,
+          marks: doc.querySelectorAll(".watermark").length,
+          text: [...doc.querySelectorAll("text")]
+            .map((t) => t.textContent)
+            .join("\n"),
+        };
+      }, svg);
+      expect(parsed.broken).toBe(false);
+      expect(parsed.marks).toBeGreaterThan(1);
+      expect(parsed.text).toContain("INVENTED TEST DATA");
+      expect(parsed.text).toContain(KINDS[kind][0]);
+      expect(parsed.text).toContain(KINDS[kind][1]);
+      expect(parsed.text).toContain(`version ${about.version}`);
+      expect(parsed.text).not.toContain("Save or cite");
+      expect(parsed.text).not.toMatch(/undefined|NaN/);
+      const held = JSON.parse(parsed.receipt);
+      expect(held.edition).toMatchObject({ day: about.day, synthetic: true });
+      expect(held.page).toContain(address);
+      expect(held.data).toBeTruthy();
+      expect(svg).toContain("@font-face");
+      expect(svg).not.toMatch(/(href|src)="http|var\(--/);
+    }
+    const { data } = await saved(page, all.first(), "PNG");
+    expect(data.subarray(1, 4).toString()).toBe("PNG");
+    expect(data.readUInt32BE(16)).toBeGreaterThan(900); // twice the size on screen
+    expect(outside).toEqual([]);
+  });
+
+test("a game card says whether it was made before tip-off", async ({
+  page,
+}) => {
+  await page.route("**/api/games/0022600500*", async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      json: { ...(await answer.json()), made: "after" },
+    });
+  });
+  await page.goto("/forecasts/0022600500");
+  const { data } = await saved(page, page.locator("details.save"), "SVG");
+  expect(data.toString()).toContain("REPLAY: made after tip-off");
+});
+
+test("citation and receipt can be copied", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/players/0");
+  const held = page.locator("details.save").last();
+  await held.locator("summary").click();
+  await held.getByRole("button", { name: "Copy citation" }).click();
+  const read = () => page.evaluate(() => navigator.clipboard.readText());
+  await expect.poll(read).toMatch(/^INVENTED TEST DATA.*HINDSIGHT ONLY/);
+  await held.getByRole("button", { name: "Copy receipt" }).click();
+  await expect.poll(read).toContain('"synthetic": true');
+  expect(JSON.parse(await read()).data.credit.games).toBe(2);
+});
+
+test("a query that may mix hindsight and estimates makes no card", async ({
+  page,
+}) => {
+  await page.goto(
+    "/explore?view=scatter&x=a&y=b&sql=" +
+      encodeURIComponent(
+        "SELECT p.war AS a, h.war_so_far AS b FROM players p JOIN hindsight h USING (player_id)",
+      ),
+  );
+  await expect(page.locator(".explored svg")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("details.save")).toHaveCount(0);
+});

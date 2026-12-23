@@ -319,9 +319,11 @@ h3 {
   height: 12px;
   border-left: 1px solid transparent;
 }
-.bars:not(.ranks) i {
-  background: linear-gradient(currentColor, currentColor) center / 1px 100%
-    no-repeat;
+.bars i u {
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1px;
+  background: currentColor;
 }
 .bars i b {
   position: absolute;
@@ -792,4 +794,17 @@ pre.warn {
   fill: none;
   stroke: transparent;
   stroke-width: 12;
+}
+.card {
+  min-width: 0;
+}
+.save {
+  font-size: 0.85rem;
+  padding: 6px 0;
+}
+.save button {
+  margin-right: 14px;
+}
+.save [role="status"] {
+  margin-right: 14px;
 }

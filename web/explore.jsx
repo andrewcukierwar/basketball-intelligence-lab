@@ -1,4 +1,5 @@
 import React, { useContext, useEffect, useMemo, useState } from "react";
+import { Card } from "./card.jsx";
 import { Bars } from "./profile.jsx";
 import { Copy, Edition, shortDay, sorted, Table } from "./lib.jsx";
 import {
@@ -330,8 +331,9 @@ function Scatter({ rows, columns, state, whole }) {
               )}
             </>
           ) : (
-            `${dots.length.toLocaleString("en-US")} points${state.size ? `; bigger dots have ${dots.some((r) => r[state.size] < 0) ? `a ${label(state.size)} farther from 0` : `more ${label(state.size)}`}` : ""}. Point at one to see it.`
+            `${dots.length.toLocaleString("en-US")} points${state.size ? `; bigger dots have ${dots.some((r) => r[state.size] < 0) ? `a ${label(state.size)} farther from 0` : `more ${label(state.size)}`}` : ""}.`
           )}
+          {!chosen && <span data-no-card=""> Point at one to see it.</span>}
           {all.length > dots.length &&
             ` Only the first ${POINTS.toLocaleString("en-US")} of ${all.length.toLocaleString("en-US")} rows are drawn: add a filter.`}
         </p>
@@ -339,6 +341,11 @@ function Scatter({ rows, columns, state, whole }) {
     </figure>
   );
 }
+
+const titled = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** A chart that can be saved, unless it may put hindsight next to estimates. */
+const Framed = ({ off, children, ...about }) =>
+  off ? children : <Card {...about}>{children}</Card>;
 
 function Results({ rows, columns, state, change, whole, back, mixed }) {
   const by = Object.fromEntries(columns.map((c) => [c.name, c]));
@@ -355,38 +362,70 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
   const drawn = axes(["number"], state.y)
     ? rows.filter((r) => r[state.y] != null)
     : [];
+  const numbers = ["number", "date"];
+  const pictured =
+    state.view === "bar"
+      ? axes(["number"], state.y)
+      : state.view === "scatter" &&
+        axes(numbers, state.x) &&
+        axes(numbers, state.y);
+  const asked = [state.x, state.y, state.color, state.size];
   return (
     <>
-      {state.view === "scatter" &&
-        (axes(["number", "date"], state.x) &&
-        axes(["number", "date"], state.y) ? (
-          <Scatter {...{ rows, columns, state, whole }} />
-        ) : (
-          <p>Choose number columns for X and Y.</p>
-        ))}
-      {state.view === "bar" &&
-        (axes(["number"], state.y) ? (
-          <figure className="explored">
-            <figcaption>
-              <b>{label(state.y)}</b>
-              {drawn.length > BARS &&
-                `, first ${BARS} of ${drawn.length.toLocaleString("en-US")} rows`}
-            </figcaption>
-            <Bars
-              label={label(state.y)}
-              format={(v) =>
-                show(v, "number", digitsOf(drawn.slice(0, BARS), state.y))
-              }
-              rows={drawn.slice(0, BARS).map((r, i) => ({
-                id: i,
-                name: text ? String(r[text.name] ?? "—") : `Row ${i + 1}`,
-                value: r[state.y],
-              }))}
-            />
-          </figure>
-        ) : (
-          <p>Choose a number column for the bars.</p>
-        ))}
+      <Framed
+        off={mixed || !pictured || !rows.length}
+        title={titled(
+          state.view === "bar"
+            ? label(state.y)
+            : `${label(state.y ?? "")} against ${label(state.x ?? "")}`,
+        )}
+        kind={back ? "hindsight" : "explore"}
+        range="This chart shows no ranges. Columns that end in “sd” hold the uncertainty."
+        data={{
+          ...(state.sql != null && { sql: state.sql }),
+          rows: rows.length,
+          first: rows
+            .slice(0, 500)
+            .map((r) =>
+              Object.fromEntries(
+                ["name", "team", ...asked]
+                  .filter((n) => n && by[n])
+                  .map((n) => [n, r[n]]),
+              ),
+            ),
+        }}
+      >
+        {state.view === "scatter" &&
+          (axes(["number", "date"], state.x) &&
+          axes(["number", "date"], state.y) ? (
+            <Scatter {...{ rows, columns, state, whole }} />
+          ) : (
+            <p>Choose number columns for X and Y.</p>
+          ))}
+        {state.view === "bar" &&
+          (axes(["number"], state.y) ? (
+            <figure className="explored">
+              <figcaption>
+                <b>{label(state.y)}</b>
+                {drawn.length > BARS &&
+                  `, first ${BARS} of ${drawn.length.toLocaleString("en-US")} rows`}
+              </figcaption>
+              <Bars
+                label={label(state.y)}
+                format={(v) =>
+                  show(v, "number", digitsOf(drawn.slice(0, BARS), state.y))
+                }
+                rows={drawn.slice(0, BARS).map((r, i) => ({
+                  id: i,
+                  name: text ? String(r[text.name] ?? "—") : `Row ${i + 1}`,
+                  value: r[state.y],
+                }))}
+              />
+            </figure>
+          ) : (
+            <p>Choose a number column for the bars.</p>
+          ))}
+      </Framed>
       <p className="note">
         {rows.length.toLocaleString("en-US")}{" "}
         {rows.length === 1 ? "row" : "rows"}
@@ -421,8 +460,8 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
       )}
       {mixed && (
         <p className="note">
-          “Copy for AI” is off, because this query may put hindsight and
-          estimates in one table. Ask for them in two queries to copy both.
+          “Copy for AI” and saving are off, because this query may put hindsight
+          and estimates in one table. Ask for them in two queries to copy both.
         </p>
       )}
     </>

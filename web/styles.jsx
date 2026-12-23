@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { Card } from "./card.jsx";
 import { ticks } from "./charts.jsx";
 import { signed, Table } from "./lib.jsx";
 import {
@@ -339,8 +340,14 @@ function Later({ comps }) {
         </b>
         <span className="main">
           {best.later
-            .filter((v) => v !== undefined)
-            .map((v) => signed(v))
+            .map((v, n) =>
+              v == null && best.played[n]
+                ? "no rating"
+                : v === undefined
+                  ? null
+                  : signed(v),
+            )
+            .filter(Boolean)
             .join(" → ")}
         </span>
       </figcaption>
@@ -579,10 +586,23 @@ export function Styles({ data }) {
         </p>
       )}
       <div className="linked">
-        <StyleMap
-          {...{ data, every, shown, target, near, choose, by }}
-          color={colorOf(data, by)}
-        />
+        <Card
+          title={`Map of playing styles, ${season(year)}`}
+          kind="style"
+          range={`${shown.length} players. The map keeps ${explained}% of the differences in style. It says how someone plays, not how well.`}
+          data={shown.map((r) => ({
+            id: r.id,
+            name: r.name,
+            type: r.type.name,
+            x: r.x,
+            y: r.y,
+          }))}
+        >
+          <StyleMap
+            {...{ data, every, shown, target, near, choose, by }}
+            color={colorOf(data, by)}
+          />
+        </Card>
         <aside aria-live="polite">
           {from && (
             <small>
@@ -676,7 +696,20 @@ export function Styles({ data }) {
             <h2>How players like this aged</h2>
             {comps.length ? (
               <>
-                <Later comps={comps} />
+                <Card
+                  title={`How players like ${from ? title : "this"} aged`}
+                  kind="history"
+                  range="Ten players are few, and those who dropped out are missing: no range is given."
+                  data={comps.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    season: c.season,
+                    similarity: c.similarity,
+                    ratings: c.later.filter((v) => v !== undefined),
+                  }))}
+                >
+                  <Later comps={comps} />
+                </Card>
                 <Table
                   columns={[
                     {

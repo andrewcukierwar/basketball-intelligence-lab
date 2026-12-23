@@ -1,5 +1,6 @@
 import React, { useContext, useMemo, useState } from "react";
 import { game, games } from "./ai.js";
+import { Card } from "./card.jsx";
 import {
   About,
   Copy,
@@ -52,6 +53,17 @@ const MADE = {
   after: " · Made after tip-off",
   unproven: " · Made by hand, so not proven to be from before tip-off",
 };
+
+const PROVEN = {
+  before: "Forecast made before tip-off.",
+  after: "REPLAY: made after tip-off, from information dated before it.",
+  unproven: "Made by hand, so not proven to be from before tip-off.",
+};
+const gameDay = (iso) =>
+  new Date(iso).toLocaleDateString("en-US", {
+    dateStyle: "medium",
+    timeZone: "America/New_York",
+  });
 
 function reportLine(g) {
   const missing = [
@@ -316,21 +328,29 @@ export function Game({ g }) {
       <h1>
         {g.away} {g.neutral ? "vs" : "at"} {g.home}
       </h1>
-      <Chance g={g} />
-      <dl className="tiles">
-        {[
-          ["Margin", edge(g)],
-          ["Score", `${whole(g.away_points)}–${whole(g.home_points)}`],
-          ["Total", g.total.toFixed(1)],
-          ["Decided by 20+", percent(g.blowout)],
-          ["Overtime", percent(g.overtime)],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Card
+        title={`${g.away} ${g.neutral ? "vs" : "at"} ${g.home}, ${gameDay(g.tip)}`}
+        kind="estimate"
+        made={PROVEN[g.made]}
+        range={`Eight games in ten should end between ${edge(g, g.ranges.margin.p10)} and ${edge(g, g.ranges.margin.p90)}, with a total from ${whole(g.ranges.total.p10)} to ${whole(g.ranges.total.p90)}.`}
+        data={{ ...g, squads: undefined, players: undefined }}
+      >
+        <Chance g={g} />
+        <dl className="tiles">
+          {[
+            ["Margin", edge(g)],
+            ["Score", `${whole(g.away_points)}–${whole(g.home_points)}`],
+            ["Total", g.total.toFixed(1)],
+            ["Decided by 20+", percent(g.blowout)],
+            ["Overtime", percent(g.overtime)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
       <p className="note">
         {reportLine(g)} The forecast uses nothing after {clock(g.report.cutoff)}
         , 30 minutes before tip-off, and no betting data.

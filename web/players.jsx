@@ -1,5 +1,6 @@
 import React, { useContext, useState } from "react";
 import { Lines, Spark, ticks } from "./charts.jsx";
+import { Card } from "./card.jsx";
 import { Explained } from "./profile.jsx";
 import { profile } from "./ai.js";
 import {
@@ -179,6 +180,13 @@ const columns = [
 const FLOORS = [0, 100, 300];
 const PAGE = 50;
 
+/** The middle 95% range of these ratings. */
+const typical = (players) =>
+  (
+    1.96 *
+    players.map((p) => p.net_sd).sort((a, b) => a - b)[players.length >> 1]
+  ).toFixed(1);
+
 export function Players({ data }) {
   const [id, setId] = useState(null),
     [query, filter] = useState(""),
@@ -251,7 +259,20 @@ export function Players({ data }) {
         <>
           <section className="linked">
             {plotted.length ? (
-              <Plot players={plotted} current={current} select={setId} />
+              <Card
+                title="Season impact against preseason projection"
+                kind="estimate"
+                range={`${plotted.length} players, points per 100 possessions. One player’s rating is typically within ±${typical(plotted)} (95% range).`}
+                data={plotted.map(({ id, name, net, net_sd, projection }) => ({
+                  id,
+                  name,
+                  net,
+                  net_sd,
+                  projection,
+                }))}
+              >
+                <Plot players={plotted} current={current} select={setId} />
+              </Card>
             ) : (
               <p>None of these players had a rating before opening night.</p>
             )}
@@ -352,34 +373,41 @@ export function Profile({ id, data }) {
                 </p>
               )}
               <h2>Impact this season</h2>
-              <Lines
-                label={`${p.name}’s rating by day`}
-                days={column((r) => r.day)}
-                format={(v, digits) => signed(v, digits)}
-                reference={0}
-                series={[
-                  {
-                    key: "net",
-                    name: "Impact",
-                    className: "pick",
-                    values: column((r) => r.net),
-                    low: column((r) => r.net - 1.96 * r.net_sd),
-                    high: column((r) => r.net + 1.96 * r.net_sd),
-                  },
-                  {
-                    key: "offense",
-                    name: "Offense",
-                    className: "main",
-                    values: column((r) => r.offense),
-                  },
-                  {
-                    key: "defense",
-                    name: "Defense",
-                    className: "quiet",
-                    values: column((r) => r.defense),
-                  },
-                ]}
-              />
+              <Card
+                title={`${p.name}: rating by day`}
+                kind="estimate"
+                range="Points per 100 possessions, before each day’s games. The shaded band is the 95% range for impact."
+                data={h}
+              >
+                <Lines
+                  label={`${p.name}’s rating by day`}
+                  days={column((r) => r.day)}
+                  format={(v, digits) => signed(v, digits)}
+                  reference={0}
+                  series={[
+                    {
+                      key: "net",
+                      name: "Impact",
+                      className: "pick",
+                      values: column((r) => r.net),
+                      low: column((r) => r.net - 1.96 * r.net_sd),
+                      high: column((r) => r.net + 1.96 * r.net_sd),
+                    },
+                    {
+                      key: "offense",
+                      name: "Offense",
+                      className: "main",
+                      values: column((r) => r.offense),
+                    },
+                    {
+                      key: "defense",
+                      name: "Defense",
+                      className: "quiet",
+                      values: column((r) => r.defense),
+                    },
+                  ]}
+                />
+              </Card>
               <p className="note">
                 Points per 100 possessions, before each day’s games. The shaded
                 band is the 95% range for impact.
