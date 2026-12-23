@@ -78,6 +78,7 @@ for (const [address, kinds] of Object.entries(CARDS))
     await page.goto(address);
     const all = page.locator("details.save");
     await expect(all).toHaveCount(kinds.length);
+    await page.waitForLoadState("networkidle"); // the page's own requests are done
     page.on(
       "request",
       (r) =>
