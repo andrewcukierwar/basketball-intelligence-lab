@@ -128,7 +128,7 @@ Left out: players under 12 minutes a game, players who have not played this seas
 - The nightly `playout` step plays the rest of the season and the playoffs 10,000 times from the current rosters. Method, scores on past
   seasons and assumptions about the 2027 lottery: [m13-season.md](research/m13-season.md).
 - The build stops if its records disagree with the standings.
-- Picks are the team's own, whoever owns them now. Awards show the ten likeliest with at least 0.5%.
+- Picks are the team's own, whoever owns them now. Awards show the six likeliest.
 
 ## Track Record
 
