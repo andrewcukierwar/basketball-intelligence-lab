@@ -11,6 +11,7 @@ import re
 from datetime import date, timedelta
 from math import sin
 from pathlib import Path
+from typing import Any
 
 SCHEMA = "1.1"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
@@ -112,7 +113,7 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
     )  # fmt: skip
 
 
-def teams(players: list[dict], days: list[str]) -> dict[str, object]:
+def teams(players: list[dict[str, Any]], days: list[str]) -> dict[str, object]:
     out = []
     for n, (short, name) in enumerate((("NYK", "New York"), ("DEN", "Denver"), ("BOS", "Boston"))):
         squad = [p for p in players if p["team"] == short] or players[:2]
