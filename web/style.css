@@ -180,6 +180,55 @@ figcaption span {
   border-left: 4px solid var(--series);
   padding-left: 6px;
 }
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 24px 32px;
+}
+.cards article {
+  border-top: 5px solid var(--blue);
+  padding-top: 10px;
+}
+.chance {
+  display: flex;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+}
+.chance span {
+  background: #6b6250;
+  padding: 5px 10px;
+  flex-basis: 0;
+  min-width: max-content;
+}
+.chance span + span {
+  background: var(--blue);
+  text-align: right;
+}
+.answer {
+  background: var(--stone);
+  border-top: 5px solid var(--pick);
+  padding: 16px 24px;
+}
+.answer .tiles dd {
+  font-size: 1.4rem;
+}
+td em {
+  font-style: normal;
+  font-size: 0.85em;
+  color: #46566b;
+}
+td select,
+td input {
+  padding: 4px;
+}
+td input {
+  width: 4em;
+}
+button:disabled {
+  color: #6b6250;
+  cursor: default;
+}
 .halves {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));

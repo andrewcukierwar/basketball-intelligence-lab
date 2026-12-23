@@ -1,8 +1,17 @@
 """BILL's read-only API. Every answer is a file made by ``python -m bil.site.build``."""
 
-from fastapi import FastAPI, HTTPException, Request
+import re
+import sys
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from loader import NoData, page
+
+# The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
+sys.path.append(str(Path(__file__).parents[1] / "src"))
+from bil.site import scenario  # noqa: E402
 
 app = FastAPI(title="BILL")
 
@@ -28,6 +37,61 @@ def player(player_id: int, edition: str | None = None) -> object:
         return page(f"players/{player_id}", edition)
     except KeyError as error:
         raise HTTPException(404, "No rating for this player") from error
+
+
+@app.get("/api/games")
+def games(edition: str | None = None) -> object:
+    return page("games", edition)
+
+
+@app.get("/api/games/{game}")
+def game(game: str, edition: str | None = None) -> object:
+    found = _game(game, edition)
+    return {k: v for k, v in found.items() if k != "whatif"} | {
+        "squads": {s: _squad(found["whatif"]["game"][s]) for s in ("home", "away")}
+    }
+
+
+def _game(game: str, edition: str | None) -> dict[str, Any]:
+    if not re.fullmatch(r"\d{10}", game):
+        raise HTTPException(404, "No such game today")
+    try:
+        found = page(f"games/{game}", edition)
+    except KeyError as error:
+        raise HTTPException(404, "No such game today") from error
+    assert isinstance(found, dict)
+    return found
+
+
+def _squad(team: dict[str, Any]) -> list[dict[str, Any]]:
+    keep = ("id", "name", "status", "offense", "defense")
+    return [{k: p[k] for k in keep} for p in team["players"]]
+
+
+@app.get("/api/games/{game}/whatif")
+def what_if(
+    game: str,
+    edition: str | None = None,
+    status: Annotated[list[str] | None, Query(max_length=40)] = None,
+    cap: Annotated[list[str] | None, Query(max_length=40)] = None,
+) -> object:
+    """The forecast before and after changes such as ``status=2544:out&cap=203999:24``."""
+    held = _game(game, edition)["whatif"]
+    changes: dict[int, dict[str, Any]] = {}
+    try:
+        for name, given in (("status", status), ("cap", cap)):
+            for one in given or []:
+                player, _, value = one.partition(":")
+                changes.setdefault(int(player), {})[name] = (
+                    value if name == "status" else float(value)
+                )
+        errors = held["margin_errors"]
+        return {
+            "before": scenario.forecast(held["game"], errors),
+            "after": scenario.forecast(held["game"], errors, changes),
+        }
+    except (scenario.Impossible, ValueError) as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.get("/api/teams")

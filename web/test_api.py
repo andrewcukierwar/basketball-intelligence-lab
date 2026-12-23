@@ -18,7 +18,28 @@ def test_synthetic_pages_say_so(monkeypatch: pytest.MonkeyPatch) -> None:
     assert client.get("/api/players/3").json()["history"][-1]["net"] == 3.4
     assert client.get("/api/players/99").status_code == 404
     assert client.get("/api/record").json()["games"] == 42
+    assert len(client.get("/api/teams").json()["teams"]) == 3
     assert client.post("/api/edition").status_code == 405
+
+
+def test_what_if(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BILL_LIVE", "synthetic")
+    games = client.get("/api/games").json()["games"]
+    url = f"/api/games/{games[0]['id']}"
+    page = client.get(url).json()
+    assert "whatif" not in page and len(page["squads"]["home"]) == 9
+    same = client.get(url + "/whatif").json()
+    assert same["before"] == same["after"]
+    made = client.get(url + "/whatif?status=100:out&cap=101:20").json()
+    assert made["after"]["margin"] < made["before"]["margin"]
+    assert "100" not in made["after"]["home"]["minutes"]
+    assert made["after"]["home"]["minutes"]["101"] == 20
+    assert sum(made["after"]["home"]["minutes"].values()) == pytest.approx(240)
+    everyone = "&".join(f"status={100 + k}:out" for k in range(5))
+    for bad in ("status=999:out", "status=100:asleep", "cap=100:x", "cap=100:60", everyone):
+        assert client.get(f"{url}/whatif?{bad}").status_code == 422
+    assert client.get("/api/games/0022600999").status_code == 404
+    assert client.get("/api/games/..%2Fedition").status_code == 404
 
 
 def test_missing_data_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

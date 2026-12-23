@@ -12,11 +12,12 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
+from test_scenario import invented
 
 from bil.data import sdv_live
 from bil.data.pilot_sources import sha256_file
 from bil.live import export
-from bil.site import build, library, profiles, record, source, teams
+from bil.site import build, games, library, profiles, record, source, teams
 
 TODAY = date(2026, 10, 24)
 OPENING = date(2026, 10, 20)
@@ -157,6 +158,11 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
                        for k in ("total", *profiles.COMPONENTS))  # fmt: skip
     _parquet(run / "attribution.parquet",
              f"SELECT 7 AS player_id, '0022600001' AS game_id, {values}")  # fmt: skip
+    slate: Any = invented.slate()
+    page = slate["games/0022600500"]
+    kernel = page["whatif"] | {"games": [page["whatif"]["game"] | {"game_id": 22600003}]}
+    kernel["games"][0]["forecast"] = {"margin": 9.0, "home_win_probability": 0.8, "total": 220.0}
+    (run / "whatif.json").write_text(json.dumps(kernel))
     _panel(run / "season")
     _library(root / "library")
     pool = [SimpleNamespace(game_id=22500001 + n, season=2025, day=date(2025, 11, 1 + n),
@@ -169,7 +175,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     made = {str(g.game_id): [2.0, 0.6] for g in pool}
     (run / "joint.json").write_text(json.dumps({"joint_context": made}))
     for step, file in (("prepare", "ratings.parquet"), ("shared", "shared.pkl"), ("joint", "joint.json"),
-                       ("attribution", "attribution.parquet")):  # fmt: skip
+                       ("attribution", "attribution.parquet"), ("whatif", "whatif.json")):  # fmt: skip
         listed = [file, "parts.parquet", "debuts.parquet"] if step == "prepare" else [file]
         (run / f"steps/{step}.json").write_text(
             json.dumps({"files": {f: sha256_file(run / f) for f in listed}})
@@ -181,8 +187,27 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     folder.mkdir(parents=True)
     rating = {"offense": 5.0, "defense": 0.5, "net": 5.5, "net_sd": 1.0, "rated": True}
     files = export.save(folder, {
-        "games": [{"game_id": "0022600003", "margin": 9.0, "home_win_probability": 0.8,
-                   "model": "joint_context"}],
+        "games": [{
+            "game_id": "0022600003", "margin": 9.0, "home_win_probability": 0.8, "total": 220.0,
+            "model": "joint_context", "tip_utc": "2026-10-25T00:00:00+00:00", "home": "T3",
+            "away": "T4", "home_team_id": TEAMS[3], "neutral": False, "home_points": 114.5,
+            "away_points": 105.5, "blowout_probability": 0.2, "pace": 99.0,
+            "report_published_utc": None, "report_cutoff_utc": "2026-10-24T23:30:00+00:00",
+            "home_report_in": True, "away_report_in": True, "reports_current": False,
+            **{f"{k}_{q}": 1.0 for k in ("margin", "total", "home_points", "away_points")
+               for q in games.LEVELS},
+        }],
+        "simulation_games": [{"game_id": "0022600003", "overtime_probability": 0.06}],
+        "simulation_players": [{"game_id": "0022600003", "player_id": 7, "stat": "pra",
+                                "sum_mean": 30.0, "sum_p50": 29.0}],
+        "players": [{
+            "game_id": "0022600003", "player_id": 7, "player": "Vet", "team_id": TEAMS[3],
+            "report_status": None, "minutes": 30.0, "minutes_if_active": 31.0,
+            "active_probability": 1.0,
+            **{f"{s}_{q}": 2.0 for s in games.STATS for q in ("mean", "p10", "p50", "p90")},
+        }],
+        "availability": [{"game_id": "0022600003", "player_id": 9, "player": "Unrated",
+                          "team_id": TEAMS[4], "status": "out"}],
         "ratings": [{"player_id": 7, "player": "Vet", "team_id": TEAMS[0], **rating},
                     {"player_id": 8, "player": "Rookie", "team_id": None, **rating},
                     {"player_id": 9, "player": "Unrated", "team_id": TEAMS[0], **rating,
@@ -236,6 +261,10 @@ def test_build(tmp_path: Path) -> None:
     assert d["matchups"]["positions"]["C"] == 1.0
     game = d["happened"]["credit"]["log"][0]
     assert (game["where"], game["opponent"], game["margin"]) == ("home", "T2", 5)
+    assert _page(made, "games")["games"][0]["before_tip"] is True
+    today = _page(made, "games/0022600003")
+    assert (today["players"][0]["team"], today["reports"][0]["team"]) == ("home", "away")
+    assert today["players"][0]["combined"]["pra"] == {"mean": 30.0, "p50": 29.0}
     squads = _page(made, "teams")
     assert (squads["games"], squads["possession_games"]) == (4, 1)
     one = next(t for t in squads["teams"] if t["abbreviation"] == "T1")
@@ -297,6 +326,18 @@ def test_another_models_later_forecast_does_not_hide_the_saved_one(tmp_path: Pat
     assert source.sealed_forecasts(tmp_path, "joint_context").keys() == {"0022600003"}
     assert source.sealed_forecasts(tmp_path, "v10").keys() == {"0022600003"}
     assert source.sealed_forecasts(tmp_path, "joint") == {}
+
+
+def test_refuses_a_what_if_file_for_another_forecast(tmp_path: Path) -> None:
+    run = _live(tmp_path)
+    held = json.loads((run / "whatif.json").read_text())
+    held["games"][0]["forecast"]["margin"] = 8.9
+    edition = source.Edition.open(tmp_path)
+    (run / "whatif.json").write_text(json.dumps(held))
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(source.Edition, "file", lambda *_: run / "whatif.json")
+        with pytest.raises(source.SourceError, match="does not match the export"):
+            games.forecasts(edition)
 
 
 def test_refuses_an_export_no_run_made(tmp_path: Path) -> None:

@@ -85,6 +85,33 @@ for (const width of [390, 1280])
     await expect(page.locator("main")).toContainText("No five has played");
   });
 
+for (const width of [390, 1280])
+  test(`forecasts and what-if at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/forecasts");
+    await expect(page.locator("article")).toHaveCount(2);
+    await expect(page.locator("article").nth(1)).toContainText(
+      "OKC had not reported",
+    );
+    await noOverflow(page, width);
+    await page.getByRole("link", { name: "BOS at NYK" }).click();
+    const answer = page.locator(".answer");
+    await expect(answer).toContainText("NYK by");
+    await expect(answer).not.toContainText("was");
+    await page.getByLabel("Status of Ash North").selectOption("out");
+    await expect(answer).toContainText("was NYK by");
+    await page.getByLabel("Minute limit of Bo North").fill("20");
+    await expect(
+      page.locator("tr", { hasText: "Bo North" }).first(),
+    ).toContainText("20.0");
+    for (const who of ["Cy", "Dee", "Eli", "Fox"])
+      await page.getByLabel(`Status of ${who} North`).selectOption("out");
+    await expect(page.getByRole("alert")).toContainText("fewer than five");
+    await page.getByRole("button", { name: "Undo all" }).click();
+    await expect(answer).not.toContainText("was");
+    await noOverflow(page, width);
+  });
+
 // A player without a preseason rating stays in the table but has no dot.
 test("missing projection", async ({ page }) => {
   await page.goto("/");

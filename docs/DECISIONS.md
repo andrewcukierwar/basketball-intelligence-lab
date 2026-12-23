@@ -1804,3 +1804,11 @@ V2 remains the event source of record.
 - **Play types** are shown for last season only, because #673 has no dated files for this season. Types and similar seasons describe style, not quality.
 - **Consequences.** Exports made before this change cannot feed the new pages; the next nightly build can. Parts are shares of an estimate, not causal values of a skill.
 - **Links:** [guide](site.md), [#797](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/797)
+
+## ADR-0105 — Answer what-if questions with the night's own arithmetic (#798)
+
+- **Status.** Accepted 2026-12-23. **Evidence class:** Inferred (exact repeat of a frozen model); minute limits are Original and untested.
+- **Context.** A full rebuild for a changed injury report takes minutes. A separate approximate model would disagree with the published forecast.
+- **Decision.** The nightly run saves each player's Return-EB-v6 weight under every status and the week's fitted coefficients. One standard-library module, used by the run's own check and by the web server, repeats the rest. The run fails if that does not give back the night's forecasts.
+- **Consequences.** Answers are instant and equal the model's. A change to the model's head or minutes needs the same change in `bil.site.scenario`; the nightly check catches a miss. Runs take about two minutes longer.
+- **Links:** [guide](site.md), [results](research/m13-whatif.md), [#798](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/798)

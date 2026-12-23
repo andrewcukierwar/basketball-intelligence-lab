@@ -33,7 +33,7 @@ If the API runs on another port, set `BILL_API=http://127.0.0.1:<port>` for `npm
 
 ```sh
 .venv/bin/python -m pytest -q test_api.py
-.venv/bin/mypy --strict api.py loader.py
+.venv/bin/mypy --strict api.py loader.py invented.py
 npx prettier --check "*.jsx" "*.js" style.css
 npx playwright install chromium --only-shell
 npm test

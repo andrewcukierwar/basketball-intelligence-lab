@@ -1,0 +1,295 @@
+"""Invented players, teams and games in the shape of the real files, for tests and design work."""
+
+from datetime import date, timedelta
+from math import sin
+from typing import Any
+
+PEOPLE = (
+    ("Ellis Cole", "NYK", "G", 4.3, 1.1, 2.1),
+    ("Miles Wells", "BOS", "F", 3.2, 1.7, 5.5),
+    ("Leon West", "DEN", "C", 1.3, 2.8, 0.4),
+    ("Kai Reid", "OKC", "G", 3.9, -0.5, 4.6),
+    ("Jules Price", "DET", "F", 1.2, 1.5, 3.2),
+    ("Jesse Gray", "SAS", "C", -1.5, 3.2, -1.3),
+    ("Riley Nash", "NYK", "G", 2.4, -1.1, 0.9),
+    ("Nico Hill", "MIA", "F", -0.4, 0.7, 2.6),
+    ("Ari Parks", "PHX", "G", 0.6, -1.4, -2.2),
+    ("Max Wade", "DAL", "F", -1.4, 0.2, 1.7),
+    ("Toby Moss", "BOS", "C", -2.4, 0.6, -0.7),
+    ("Sam Lane", "DEN", "G", -0.8, -1.7, None),
+)
+
+
+TYPES = (
+    dict(name="Lead guard", about="Runs the offense and shoots off the dribble", share=0.7),
+    dict(name="Stretch big", about="Spaces the floor from the frontcourt", share=0.3),
+)
+
+
+def explained(i: int, offense: float, defense: float) -> dict[str, object]:
+    """The rest of a profile. Player 4 has too few minutes for most of it."""
+    parts = {
+        side: dict(
+            scoring=round(v * 0.6, 2), threes=0.3, playmaking=-0.4, on_court=round(v * 0.4 + 0.1, 2)
+        )
+        for side, v in (("offense", offense), ("defense", defense))
+    }
+    thin = dict(parts=parts, skills=[], regular_minutes=300, types=[], similar=[], play_types={},
+                matchups=None, happened=None)  # fmt: skip
+    if i == 4:
+        return thin
+    sides = {
+        s: round(v * 1.2, 2)
+        for s, v in dict(offense=offense, defense=defense, net=offense + defense).items()
+    }
+    plays = [
+        dict(name="Isolation", share=0.4, possessions=120, points=0.98, percentile=71),
+        dict(name="Cut", share=0.05, possessions=15, points=1.2, percentile=None),
+    ]
+    return thin | dict(
+        skills=[dict(name="Points per 75", value=24.1, percentile=88),
+                dict(name="Turnovers per 75", value=2.2, percentile=40)],
+        types=[*TYPES],
+        similar=[dict(id=100 + n, name=f"Past Player {n}", season=2018 + n, age=25, similarity=90 - 4 * n,
+                      net=2.0 - n) for n in range(5)],
+        play_types=dict(offense=plays, defense=plays[:1]),
+        matchups=dict(possessions=800, faced=1.2, percentile=80, positions=dict(G=0.5, F=0.3, C=0.2),
+                      most=[dict(id=1, possessions=60, points=14), dict(id=999, possessions=41, points=9)]),
+        happened=dict(
+            possessions=1500, sd=1.4, points=40.0, over_replacement=70.0, raw=sides,
+            luck=dict(offense=0.2, defense=-0.1, net=0.1),
+            adjusted={s: round(v - 0.1, 2) for s, v in sides.items()},
+            credit=dict(games=2, wpa=0.31, points=12.5,
+                        parts=[dict(name="Shot quality", points=9.0, wpa=0.2),
+                               dict(name="Turnovers", points=-3.5, wpa=-0.1)],
+                        log=[dict(game_id=str(n), date=f"2026-12-{18 + n}", opponent="DEN", where=w,
+                                  margin=m, points=6.2, wpa=0.15)
+                             for n, (w, m) in enumerate((("home", 7), ("away", -4)))]),
+        ),
+    )  # fmt: skip
+
+
+def teams(players: list[dict[str, Any]], days: list[str]) -> dict[str, object]:
+    out = []
+    for n, (short, name) in enumerate((("NYK", "New York"), ("DEN", "Denver"), ("BOS", "Boston"))):
+        squad = [p for p in players if p["team"] == short] or players[:2]
+        out.append(dict(
+            id=n, abbreviation=short, name=name, wins=18 - 3 * n, losses=10 + 3 * n,
+            margin=5.1 - 4 * n, strength=6.0 - 3 * n, rotation=9.1, rotation_recent=9.6,
+            order_cost=1.2, order_cost_recent=1.0 + 0.3 * n,
+            players=[dict(id=p["id"], name=p["name"], net=p["net"], games=28, minutes=31.5, recent=29.0)
+                     for p in squad] + [dict(id=999, name=None, net=None, games=2, minutes=3.0, recent=0.6)],
+            lineups=[dict(players=[1, 2, 3, 4, 5], names=[p["name"] for p in players[:5]], possessions=310,
+                          offense=118.2, defense=109.9, net=8.3, expected=4.4)] if n < 2 else [],
+            games=[dict(game_id=str(k), date=days[-2 - k], opponent="DEN", where="home", margin=7 - 3 * k)
+                   for k in range(4)],
+        ))  # fmt: skip
+    return dict(teams=out, possession_games=373, games=435)
+
+
+def slate() -> dict[str, object]:
+    """Two games. Player 100 + n plays for the home team, 200 + n for the away team."""
+    first = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
+    pages: dict[str, object] = {}
+    listed = []
+    for n, (home, away) in enumerate((("NYK", "BOS"), ("DEN", "OKC"))):
+        i = f"002260050{n}"
+        squads: dict[str, Any] = {}
+        for side, start, name in (("home", 100, "North"), ("away", 200, "South")):
+            squad = []
+            for k, who in enumerate(first):
+                weight = 34.0 - 3 * k
+                hurt = k == 8
+                squad.append(
+                    dict(
+                        id=start + k,
+                        name=f"{who} {name}",
+                        status="out" if hurt else "none",
+                        options=dict(
+                            none=[weight, 0.0],
+                            available=[weight, 0.0],
+                            probable=[weight * 0.9, weight * 0.1],
+                            questionable=[weight * 0.5, weight * 0.5],
+                            doubtful=[weight * 0.1, weight * 0.9],
+                            out=[0.0, weight],
+                        ),
+                        usual=weight,
+                        long_out=0.0,
+                        height=75.0 + k,
+                        new=False,
+                        offense=2.5 - 0.6 * k,
+                        defense=0.8 - 0.2 * k,
+                        rated=True,
+                        weekly_offense=2.0 - 0.5 * k,
+                        weekly_defense=0.5,
+                        net_sd=1.5,
+                        typical=weight,
+                        recent=weight,
+                    )
+                )
+            squads[side] = dict(
+                id=start,
+                reported=side == "home" or not n,
+                offense=0.4 * (side == "home"),
+                defense=0.0,
+                absent_others=0.0,
+                players=squad,
+            )
+        slopes = dict(
+            net=0.9,
+            net_pace=0.0,
+            net_reported=0.0,
+            lost=0.5,
+            largest=0.2,
+            tilt=0.0,
+            long_out=0.1,
+            home_lost=0.0,
+            tired_lost=0.0,
+            new=0.0,
+            net_early=0.0,
+            home_dog=0.0,
+            product=0.0,
+        )
+        kernel = dict(
+            game_id=int(i),
+            **squads,
+            slopes=slopes,
+            rest=2.0,
+            stakes=0.0,
+            fixed=dict(
+                scale=1.0,
+                home=1.0,
+                pace=0.0,
+                early=0.1,
+                b2b_home=0.0,
+                b2b_away=0.0,
+                home_lost_center=55.0,
+            ),
+            chance=dict(start=0.0, slope=0.14, lost=0.0, other=0.0, clip=0.5),
+            total=dict(
+                pace=99.0,
+                home_edge=2.5,
+                rest=226.0,
+                slopes=dict(offence=0.6, defence=0.5, mismatch=0.0, missing_minutes=-1.0),
+            ),
+        )
+        row: dict[str, Any] = dict(
+            id=i,
+            tip=f"2026-12-22T0{n}:30:00+00:00",
+            home=home,
+            away=away,
+            neutral=False,
+            margin=2.4,
+            chance=0.58,
+            total=226.4,
+            home_points=114.4,
+            away_points=112.0,
+            blowout=0.12,
+            overtime=0.05,
+            pace=99.0,
+            before_tip=True,
+            report=dict(
+                published="2026-12-21T22:00:00+00:00",
+                cutoff=f"2026-12-22T0{n}:00:00+00:00",
+                home_in=True,
+                away_in=not n,
+                current=True,
+            ),
+        )
+        spread = {
+            k: 4.0 * j for j, k in enumerate(("p05", "p10", "p25", "p50", "p75", "p90", "p95"), -3)
+        }
+        stat = dict(mean=12.3, p10=5, p25=8, p50=12, p75=16, p90=21)
+        listed.append(row)
+        pages[f"games/{i}"] = row | dict(
+            ranges={
+                k: {q: round(row[k] + v, 1) for q, v in spread.items()}
+                for k in ("margin", "total", "home_points", "away_points")
+            },
+            reports=[],
+            players=[
+                dict(
+                    id=p["id"],
+                    name=p["name"],
+                    team=s,
+                    status=None,
+                    minutes=p["usual"],
+                    if_active=p["usual"],
+                    active=1.0,
+                    combined={},
+                    stats=dict.fromkeys(
+                        ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "pf"), stat
+                    ),
+                )
+                for s, t in squads.items()
+                for p in t["players"]
+                if p["status"] != "out"
+            ],
+            whatif=dict(margin_errors=[-25.0, -10.0, 0.0, 10.0, 25.0], game=kernel),
+        )
+    return pages | {"games": dict(day="2026-12-21", games=listed)}
+
+
+def synthetic() -> dict[str, object]:
+    """Invented players and results in the real files' shape."""
+    today = date(2026, 12, 21)
+    days = [(today - timedelta(days=d)).isoformat() for d in reversed(range(30))]
+    pages: dict[str, object] = {}
+    players = []
+    for i, (name, team, position, offense, defense, projection) in enumerate(PEOPLE):
+        net = round(offense + defense, 2)
+        start = net if projection is None else projection
+        spark = [
+            round(net + (start - net) * d / 30 + 0.45 * sin(d * (i + 2) / 9), 2)
+            for d in reversed(range(30))
+        ]
+        players.append(
+            dict(
+                id=i, name=name, team=team, position=position, games=28, minutes=900 - 60 * i,
+                offense=offense, defense=defense, net=net, net_sd=1.5, projection=projection,
+                spark=spark,
+                debut=None if i else "2026-11-02", type=TYPES[i % 2]["name"],
+            )
+        )  # fmt: skip
+        pages[f"players/{i}"] = dict(
+            id=i, age=25, height="6-6", experience="3",
+            projection=None if projection is None else dict(
+                offense=round(projection - 0.5, 2), defense=0.5, net=projection
+            ),
+            history=[
+                dict(day=d, offense=round(v - defense, 2), defense=defense, net=v, net_sd=1.5)
+                for d, v in zip(days, spark, strict=True)
+            ],
+            **explained(i, offense, defense),
+        )  # fmt: skip
+    arms = {"jalen": (11.4, 0.61), "elo": (12.2, 0.64), "home": (13.1, 0.69)}
+    pages |= {
+        "edition": dict(
+            id="", schema="1.0", synthetic=True, label="Synthetic", season="2026-27",
+            opening="2026-10-20", day=today.isoformat(), as_of="2026-12-21T17:00:00+00:00",
+            written_at="2026-12-21T17:10:00+00:00", data_through="2026-12-20", clock_given=False,
+            model="Invented numbers", version="none", export="none", manifest_sha256="",
+            sources="None. Every name and number is made up.",
+        ),
+        "players": dict(days=days, players=players, last="2025–26"),
+        "teams": teams(players, days),
+        **slate(),
+        "record": dict(
+            season=2026, games=42, played=42, sealed=0, first=days[0], last=days[-2],
+            rows=[dict(key=k, rmse=r, mae=r - 2, log_loss=p, brier=0.21, winners=0.6)
+                  for k, (r, p) in arms.items()],
+            sealed_rows=[],
+            calibration=[
+                {"from": 0.2, "to": 0.5, "games": 20, "forecast": 0.4, "actual": 0.45,
+                 "low": 0.26, "high": 0.66},
+                {"from": 0.5, "to": 0.8, "games": 22, "forecast": 0.65, "actual": 0.64,
+                 "low": 0.43, "high": 0.8},
+            ],
+            running=[dict(day=d, games=2 * n + 2, rmse={k: r + 6 / (n + 2) for k, (r, _) in arms.items()},
+                          log_loss={k: p for k, (_, p) in arms.items()})
+                     for n, d in enumerate(days[:-1])],
+            log=[dict(game_id="0", date=days[-2], home="NYK", away="DEN", margin=3.5, chance=0.61,
+                      actual=7, sealed=False)],
+        ),
+    }  # fmt: skip
+    return pages

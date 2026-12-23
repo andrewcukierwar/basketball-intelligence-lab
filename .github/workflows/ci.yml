@@ -93,7 +93,7 @@ jobs:
       - name: API tests and types
         run: |
           .venv/bin/python -m pytest -q test_api.py
-          .venv/bin/mypy --strict api.py loader.py
+          .venv/bin/mypy --strict api.py loader.py invented.py
       - name: Page tests
         run: |
           npx prettier --check "*.jsx" "*.js" style.css

@@ -34,6 +34,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `players.json` | One row per rated player, with 30 days of ratings |
 | `players/<id>.json` | One player's rating by day, its parts, skills, type, similar seasons, matchups and hindsight credit |
 | `teams.json` | Every team's results, strength, rotation, lineups |
+| `games.json`, `games/<id>.json` | Today's forecasts, ranges, reports, player lines, and the numbers behind the what-if tool |
 | `record.json` | Track Record |
 
 ## Players
@@ -67,6 +68,26 @@ The profile has two kinds of numbers and keeps them apart. The rating and its pa
 - **Order cost** is how many points per 100 possessions a team gave up by not giving its longest shifts to its highest-rated players. It uses
   the ratings from before each game. Fouls, rest and matchups are ignored, so zero is a bound and not a goal.
 - **Lineups** compare results with the sum of the five ratings. They need 60 possessions on each side.
+
+## Forecasts and the what-if tool (#798)
+
+Each game shows JALEN's margin, win probability, total, team scores, the chance of a 20-point game and of overtime, and ranges from
+earlier misses. It names the injury report it used, the cutoff (30 minutes before tip-off) and any team that had not reported. A forecast
+written after tip-off, or by a run whose clock was set by hand, says so. **No betting data is read by this page or by the model.** A
+market view (#765) would be a separate page.
+
+**What if** changes a player's status or limits minutes, and redoes the forecast in under a millisecond:
+
+1. The nightly `shared` step asks the real Return-EB-v6 code what each player's weight would be under every status.
+2. The `whatif` step saves those weights, the ratings and the night's fitted coefficients. It stops the run unless they give back the
+   night's own minutes, margins, probabilities and totals within 0.000001.
+3. `bil.site.scenario` repeats the arithmetic. The web server imports that one file, so there is no second version of the rules.
+
+`python -m bil.evaluation.m13_whatif_parity` checks changed reports too: it rebuilds everything with the real code after changing three random
+players per team in every game, and compares. Results: [m13-whatif.md](research/m13-whatif.md).
+
+Limits: a minute limit is our own addition that no past data has tested; ranges keep their width after a change; player lines below the tool do not
+change; teams that have not reported are treated as having nobody listed.
 
 ## Track Record
 

@@ -3,6 +3,7 @@ import "@fontsource-variable/source-serif-4";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Edition, Load, shortDay, useApi } from "./lib.jsx";
+import { Forecasts, Game } from "./forecasts.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
 import { Record } from "./record.jsx";
@@ -20,7 +21,9 @@ const section = path.startsWith("/players/")
   ? "/"
   : path.startsWith("/teams/")
     ? "/teams"
-    : path;
+    : path.startsWith("/forecasts/")
+      ? "/forecasts"
+      : path;
 
 function Page() {
   const profile = path.match(/^\/players\/(\d+)$/);
@@ -44,6 +47,13 @@ function Page() {
           team ? <Team data={data} id={team[1]} /> : <Teams data={data} />
         }
       </Load>
+    );
+  const game = path.match(/^\/forecasts\/(\d{10})$/);
+  if (path === "/forecasts")
+    return <Load url="/api/games">{(data) => <Forecasts data={data} />}</Load>;
+  if (game)
+    return (
+      <Load url={"/api/games/" + game[1]}>{(data) => <Game g={data} />}</Load>
     );
   if (path === "/track-record")
     return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;

@@ -30,7 +30,7 @@ from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
-from bil.live import export, heads, joint
+from bil.live import export, heads, joint, whatif
 from bil.models import m12_live_ratings
 from bil.models.m12_anchored_sim import Constants
 
@@ -331,6 +331,33 @@ def joint_games(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"gap": {k: live.gap(f, c.sealed["joint"], k) for k, f in made.items()}}
 
 
+def shared(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """#864's stage, and what each report status would do to the day's minutes (#798)."""
+    found: dict[str, Any] = {}
+    with whatif.recorded(a.day, found):
+        checks: dict[str, Any] = stage("shared")(c, a)
+    live.save(a.folder / "asked.pkl", found)
+    return checks
+
+
+def what_if(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """What the site needs to redo the day's forecasts with other injuries."""
+    enter(a)
+    if c.model != "joint_context":
+        raise ValueError("the what-if tool only knows JALEN's own model")
+    night = a.nightly or a.folder
+    found = {k: live.load(a.folder / f"{k}.pkl") for k in ("shared", "kept", "asked")}
+    names, _ = export._names(night / "capture")
+    made = whatif.build(
+        a.day, found["shared"], live.load(night / "prepared.pkl"), found["kept"], found["asked"],
+        pure.load_suite(a.folder / "suite.pkl").weeks, a.folder / "season/data", names,
+        json.loads((a.folder / "joint.json").read_text())[c.model],
+        json.loads((a.folder / "totals.json").read_text())[c.totals],
+    )  # fmt: skip
+    write(a.folder / "whatif.json", made)
+    return {"games": len(made["games"])}
+
+
 def played(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     enter(a)
     shared, kept = live.load(a.folder / "shared.pkl"), live.load(a.folder / "kept.pkl")
@@ -402,7 +429,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "season": (season, ("season/extension.json",)),
     "ratings": (ratings, ("season/684/ratings.csv",)),
     "reports": (reports, ("season/extension.json",)),
-    "shared": (stage("shared"), live.WRITES["shared"]),
+    "shared": (shared, (*live.WRITES["shared"], "asked.pkl")),
     "v10": (stage("v10"), live.WRITES["v10"]),
     "minutes": (stage("minutes"), live.WRITES["minutes"]),
     "totals": (stage("totals"), live.WRITES["totals"]),
@@ -413,6 +440,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl",)),
+    "whatif": (what_if, ("whatif.json",)),
     "export": (publish, ()),
 }
 
