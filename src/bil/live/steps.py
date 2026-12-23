@@ -30,7 +30,7 @@ from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
-from bil.live import export, heads, joint, whatif
+from bil.live import export, heads, joint, outlook, whatif
 from bil.models import m12_live_ratings
 from bil.models.m12_anchored_sim import Constants
 
@@ -358,6 +358,13 @@ def what_if(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"games": len(made["games"])}
 
 
+def rest_of_season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """Every regular player's expected minutes, games and rates from today on (#799)."""
+    made = outlook.build(enter(a), a.folder / "capture", c.sealed["darko"], a.day)
+    write(a.folder / "outlook.json", {"day": a.day.isoformat(), "players": made})
+    return {"players": len(made)}
+
+
 def played(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     enter(a)
     shared, kept = live.load(a.folder / "shared.pkl"), live.load(a.folder / "kept.pkl")
@@ -441,6 +448,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl",)),
     "whatif": (what_if, ("whatif.json",)),
+    "outlook": (rest_of_season, ("outlook.json",)),
     "export": (publish, ()),
 }
 

@@ -49,7 +49,8 @@ NIGHTLY: dict[str, tuple[str, ...]] = {
     "v10": ("shared",), "minutes": ("shared",), "played": ("shared",), "joint": ("prepare",),
     "totals": ("v10", "minutes"), "downstream": ("joint", "totals", "played"),
     "impact": ("v10",), "attribution": ("joint", "v10"), "whatif": ("joint", "totals"),
-    "export": ("downstream", "impact", "attribution", "whatif"),
+    "outlook": ("ratings",),
+    "export": ("downstream", "impact", "attribution", "whatif", "outlook"),
 }  # fmt: skip
 REFRESH: dict[str, tuple[str, ...]] = {
     "reports": (), "shared": ("reports",), "v10": ("shared",), "minutes": ("shared",),
