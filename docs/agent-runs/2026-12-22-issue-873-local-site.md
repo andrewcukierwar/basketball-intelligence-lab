@@ -1,6 +1,6 @@
 # 2026-12-22: BILL local site on real data (#873)
 
-**Status:** Awaiting review. **Issue:** [#873](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/873). **PR:** #875.
+**Status:** Complete. **Issue:** [#873](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/873). **PR:** #875.
 **Branch:** `feature/bill-873`. An earlier agent built the first preview on invented data. This run finished the issue.
 
 ## Objective
@@ -30,7 +30,7 @@ A local website on #865's exports: linked player chart, card and table, and a Tr
 | Browser tests at 390 and 1280 pixels | 6 passed |
 | Real pages, December 22 export | Players, a profile and Track Record looked at in both sizes |
 | Full suite, lint, types | CI |
-| Independent review | See the pull request |
+| Independent review | Astra 6.3, medium effort: four findings and three suggestions, all fixed, then approved |
 
 ## Blockers and remaining risks
 
