@@ -323,6 +323,17 @@ test("a page opened before tip-off finds the game, then loses its feed", async (
   change = becomes("live");
   await page.clock.runFor(61_000);
   await expect(page.getByRole("status")).toHaveText("Live");
+  // A correction takes away the point under the pointer.
+  await page.locator("article .chart").hover({ position: { x: 300, y: 60 } });
+  change = (g) =>
+    g.now
+      ? {
+          ...g,
+          now: { ...g.now, status: "live", points: g.now.points.slice(0, 5) },
+        }
+      : g;
+  await page.clock.runFor(11_000);
+  await expect(page.locator("article figcaption")).toContainText("Q1");
   change = becomes("quiet", { quiet: 420 });
   await page.clock.runFor(11_000);
   await expect(page.getByRole("status")).toContainText("No new play for 7 min");

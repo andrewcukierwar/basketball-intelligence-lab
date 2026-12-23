@@ -41,15 +41,17 @@ function Chance({ points, home, away, over, small }) {
     right = 14,
     top = 14,
     bottom = 26;
-  const last = points.length - 1;
+  const last = points.length - 1,
+    // A correction can shorten the game under the pointer.
+    shown = Math.min(at ?? last, last);
   const end = Math.max(2880, points[last][0]);
   const x = (t) => left + (t * (width - left - right)) / end,
     y = (p) => top + (1 - p) * (height - top - bottom);
   // Quarters, then overtimes
   const breaks = [0, 720, 1440, 2160];
   for (let t = 2880; t < end; t += 300) breaks.push(t);
-  const done = over && (at ?? last) === last;
-  const [played, us, them, win, margin, total] = points[at ?? last];
+  const done = over && shown === last;
+  const [played, us, them, win, margin, total] = points[shown];
   return (
     <figure>
       <svg
@@ -361,16 +363,17 @@ export function InPlay() {
     let current = true,
       timer;
     const ask = () =>
-      fetch("/api/inplay" + (id ? `?edition=${id}` : ""))
+      fetch("/api/inplay" + (id ? `?edition=${id}` : ""), {
+        signal: AbortSignal.timeout(EVERY),
+      })
         .then(async (r) => {
           const body = await r.json().catch(() => ({}));
           if (!r.ok) throw Error(body.detail ?? "The BILL API did not answer.");
           if (!current) return;
           set({ data: body });
-          // A game can start at any time, so the page keeps asking until all have ended.
+          // A game can start at any time, and a final score can still be corrected.
           const going = body.games.some((g) => g.now && !g.now.over);
-          if (!body.games.every((g) => g.now?.over))
-            timer = setTimeout(ask, going ? EVERY : WAITING);
+          timer = setTimeout(ask, going ? EVERY : WAITING);
         })
         .catch((e) => {
           if (!current) return;

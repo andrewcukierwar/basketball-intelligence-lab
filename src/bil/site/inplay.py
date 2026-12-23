@@ -23,7 +23,7 @@ GAME, QUARTER, OVERTIME = 2880.0, 720.0, 300.0
 #: and in the last two minutes of either
 BONUS, BONUS_OVERTIME, BONUS_LATE = 4, 3, 1
 LATE = 120.0
-MOST_POINTS = 4  # from one event to the next
+MOST_POINTS = 3  # from one event to the next
 CLUTCH_SECONDS, CLUTCH_MARGIN = 300.0, 5
 WIDE = 1.2816  # standard deviations to the edge of an 80% range
 HOME, AWAY = 0, 1
@@ -55,6 +55,7 @@ class Event:
     score: tuple[int, int] | None = None
     team_foul: bool = False  # counts toward the bonus
     keeps_ball: bool = False  # a free throw that is not the last or came with possession; a miss
+    worth: int | None = None  # points this event must add, if the feed says what it was
 
 
 KINDS = ("period_start", "made_shot", "missed_shot", "free_throw", "rebound", "turnover",
@@ -104,7 +105,7 @@ class Tracker:
                 self.ball = self.first if e.period == 4 else 1 - self.first
         self.left, self.number = e.left, e.number
         if e.score is not None:
-            self._points(e.score, e.side)
+            self._points(e.score, e.side, e.worth)
         if e.kind == "foul" and e.team_foul and e.side is not None:
             self.fouls[e.side] += 1
             self.late[e.side] += e.left <= LATE
@@ -120,7 +121,7 @@ class Tracker:
             raise Broken("the game ends in a tie")
         self.over = True
 
-    def _points(self, new: tuple[int, int], side: int | None) -> None:
+    def _points(self, new: tuple[int, int], side: int | None, worth: int | None) -> None:
         """Take a score that one basket can explain. Hold any other until the next one agrees.
 
         So one wrong line changes nothing, while a corrected score is taken one event late.
@@ -130,7 +131,8 @@ class Tracker:
             gain = [b - a for a, b in zip(old, new, strict=True)]
             if side is None:
                 return min(gain) == 0 and max(gain) <= MOST_POINTS
-            return gain[1 - side] == 0 and 1 <= gain[side] <= MOST_POINTS
+            fits = gain[side] == worth if worth else 1 <= gain[side] <= MOST_POINTS
+            return gain[1 - side] == 0 and fits
 
         fits = near(self.score) or (self.doubt is not None and near(self.doubt))
         self.score, self.doubt = (new, None) if fits else (self.score, new)

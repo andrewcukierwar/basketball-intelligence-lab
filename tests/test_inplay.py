@@ -93,8 +93,8 @@ def test_a_wrong_score_is_held_until_confirmed() -> None:
     wrong = shot(2, 690, AWAY, (2, 52))
     t = after(first, wrong)
     assert t.score == (2, 0) and t.doubt == (2, 52)
-    t.add(shot(3, 680, AWAY, (2, 4)))
-    assert t.score == (2, 4) and t.doubt is None
+    t.add(shot(3, 680, AWAY, (2, 3)))
+    assert t.score == (2, 3) and t.doubt is None
     corrected = after(first, shot(2, 690, HOME, (10, 9)), shot(3, 680, AWAY, (10, 11)))
     assert corrected.score == (10, 11)
     with pytest.raises(inplay.Broken):
@@ -135,8 +135,20 @@ def test_a_game_ends_only_on_a_score_that_the_plays_explain() -> None:
 def test_only_the_scoring_team_gains() -> None:
     assert after(shot(1, 700, HOME, (2, 2))).doubt == (2, 2)
     assert after(shot(1, 700, HOME, (0, 2))).doubt == (0, 2)
-    assert after(shot(1, 700, HOME, (4, 0))).score == (4, 0)
-    assert after(shot(1, 700, HOME, (5, 0))).doubt == (5, 0)
+    assert after(shot(1, 700, HOME, (3, 0))).score == (3, 0)
+    assert after(shot(1, 700, HOME, (4, 0))).doubt == (4, 0)
+
+
+def test_a_basket_adds_what_it_is_worth() -> None:
+    def last(kind: str, points: int) -> Tracker:
+        made = action(5, "PT11M42.00S", kind, subType="1 of 1", teamId=US, shotResult="Made", scoreHome=str(points))  # noqa: E501  # fmt: skip
+        return after(*feed.events([*game()[:2], made], US, THEM))
+
+    for kind, points in (("2pt", 2), ("3pt", 3), ("freethrow", 1)):
+        assert last(kind, points).score == (points, 0)
+        for wrong in {1, 2, 3, 4} - {points}:
+            t = last(kind, wrong)
+            assert (t.score, t.doubt) == ((0, 0), (wrong, 0))
 
 
 def test_the_bonus_begins_with_the_right_foul() -> None:
@@ -316,8 +328,7 @@ def test_the_watcher(rig: Rig) -> None:
     for n, bad in enumerate(("{", [*game()[:3], action(14, "PT11M59.00S", "turnover", teamId=US)], game()[:2], [], [3])):  # fmt: skip  # noqa: E501
         held = rig.send(bad, 201 + n)
         assert (held["home"], held["win"]) == (3, row["win"])
-        if bad:
-            assert held["problem"] and inplay.status(held, rig.now, rig.now) == "held"
+        assert held["problem"] and inplay.status(held, rig.now, rig.now) == "held"
     assert rig.send(game()[:3], 210, about=OTHER)["problem"]
     row = rig.send(ended(), 7100)
     assert row["over"] and row["win"] == 1.0 and row["problem"] is None
@@ -361,6 +372,14 @@ def test_a_correction_with_the_same_number_counts(rig: Rig) -> None:
     assert (second["number"], second["home"]) == (first["number"], 2)
     assert second["revision"] != first["revision"] and len(watch.records(rig.log())) == 2
     assert rig.send(game()[:3], 130)["home"] == 2  # the old file again, saved later
+    # The old file again, when a later play is the newest thing in both.
+    late = [a | ({"scoreHome": "2"} if a["scoreHome"] == "3" else {}) for a in game()]
+    late[2] |= {"actionType": "2pt", "edited": "2026-12-22T00:01:50Z"}
+    assert rig.send(late, 140)["home"] == 2
+    back = rig.send(game(), 150)
+    assert back["home"] == 2 and inplay.status(back, rig.now, rig.now) == "held"
+    rig.start()
+    assert rig.send(game(), 160)["problem"] and rig.send(late, 170)["problem"] is None
     # Also after the end.
     assert rig.send(ended(), 7100)["home"] == 3
     last = [
@@ -375,7 +394,7 @@ def test_a_correction_with_the_same_number_counts(rig: Rig) -> None:
 def test_a_restarted_watcher_goes_on(rig: Rig) -> None:
     first = rig.send(game()[:5], 100)
     line = json.loads(rig.log().read_text())
-    line["before"] = {"margin": -20.0, "total": 200.0}
+    line["before"] |= {"margin": -20.0, "total": 200.0}
     rig.log().write_text(json.dumps(line) + "\n" + '{"game": "00226')  # and a crash in a line
     rig.start()
     (rig.w.feed / f"{GAME}.json").rename(rig.root / "away.json")
@@ -398,9 +417,35 @@ def test_one_bad_file_does_not_stop_another_game(rig: Rig) -> None:
         assert GAME not in rig.page()["games"]
 
 
-def test_a_game_that_runs_past_a_new_day_is_followed_to_its_end(rig: Rig) -> None:
+def test_times_need_a_time_zone(rig: Rig) -> None:
+    rig.export(START.date(), [GAME, OTHER])
+    bare = [a | {"timeActual": a["timeActual"].removesuffix("Z")} for a in game()[:3]]
+    rig.save(game()[:3], 100, OTHER)
+    assert rig.send(bare, 100) is None and "time zone" in rig.page()["unread"][GAME]
+    assert rig.page()["games"][OTHER]["home"] == 3
+    assert rig.send(game()[:3], 110)["problem"] is None
+
+
+def test_a_forecast_that_cannot_be_logged_is_tried_again(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_: object) -> None:
+        raise OSError("no space left")
+
+    with monkeypatch.context() as m:
+        m.setattr(watch, "_append", full)
+        assert rig.send(game()[:3], 100) is None
+    rig.w.look()
+    assert rig.page()["games"][GAME]["home"] == 3 and len(watch.records(rig.log())) == 1
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_game_that_runs_past_a_new_day_is_followed_to_its_end(rig: Rig, restart: bool) -> None:
     rig.send(game()[:3], 100)
     rig.export(START.date() + timedelta(days=1), [OTHER])
+    rig.w.look()
+    if restart:
+        rig.start()
     rig.save(ended(), 7100)
     rig.w.look()
     assert rig.page()["day"] == "2026-12-23" and rig.page()["games"] == {}

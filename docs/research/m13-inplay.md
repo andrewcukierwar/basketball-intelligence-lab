@@ -12,7 +12,7 @@ a table of past possessions. Does it still work when the state is read event by 
 - `bil.site.inplay` holds the state and the forecast in plain Python. A replay, the live reader and the web server run the same file, and a test compares it with #796's own columns.
 - `bil.evaluation.m13_inplay` fits #796's selected `possession` arm on all seasons before the one it scores. The served fit (`inplay.json`) uses 2021-22 to 2025-26, so all of 2026-27 is new to it.
 - The rival, also from #796, knows only score and clock.
-- A score that one basket by the scoring team cannot explain waits until the next one agrees. A game ends only at 0:00 of the fourth quarter or an overtime, with a winner and a score that its plays explain.
+- A score that one basket by the scoring team cannot explain waits until the next one agrees: a three-pointer must add three. A game ends only at 0:00 of the fourth quarter or an overtime, with a winner and a score that its plays explain.
 
 Log loss, lower is better. Ranges are 95% intervals from resampling weeks.
 
@@ -42,7 +42,7 @@ By part of the game:
 - The state knew who had the ball after 99% of events and was right in 97%.
 - One finished game is left out, because its events miss points. The page leaves it out too.
 
-These tables take the state at fixed times, one a minute. The page's own check and the watcher's `--score` take the first new state of each minute, so their numbers differ slightly.
+These tables take the state at fixed times, one a minute, except that close finishes and overtimes count every state. The page's own check and the watcher's `--score` take the first new state of each minute, so their numbers differ slightly.
 
 ### Before the game
 
@@ -51,7 +51,7 @@ These tables take the state at fixed times, one a minute. The page's own check a
 | | 2022-23 to 2025-26, by season | 2026-27 |
 | --- | --- | --- |
 | First-quarter margin, in the 80% range | 79%, 79%, 79%, 80% | 78% |
-| First-quarter points, in the 80% range | 83%, 80%, 80%, 80% | 81% |
+| First-quarter points, in the 80% range | 83%, 80%, 80%, 81% | 81% |
 | First-half margin, in the 80% range | 79%, 78%, 81%, 79% | 80% |
 | First-half points, in the 80% range | 82%, 80%, 82%, 80% | 80% |
 | Chance of a close finish, log loss, and with one number | 0.687 / 0.693, 0.684 / 0.689, 0.675 / 0.688, 0.671 / 0.686 | 0.693 / 0.692 |
@@ -66,8 +66,8 @@ by little, and not this season. #796 found no gain from expected starters, stint
 
 - every one ended with the archive's own final score. #796's table has 1,216 of these games, and its final margin agrees in 1,215.
 - Half of the lines were last changed within 6 seconds of the play, three quarters within 22 seconds, and 5% after about 7 minutes or more.
-- To see what this costs, every fourth game was read once a minute. In the bad case, no line was there until its last correction. Then log loss was 0.4025 instead of 0.4002,
-  half of the win chances did not change, and 1% moved by 13 points or more. 2 of 41,766 reads were refused. A real feed is between the two cases, except that it can also show wrong lines, which the archive does not keep.
+- To see what this costs, every fourth game was read once a minute by the same state code, but without the watcher's extra checks. In the bad case, no line was there until its last correction. Then log loss was 0.4031 instead of 0.4002,
+  half of the win chances did not change, and 1% moved by 15 points or more. 2 of 41,766 reads were refused. A real feed is between the two cases, except that it can also show wrong lines, which the archive does not keep.
 
 ## Live use
 
@@ -77,7 +77,7 @@ forecast. `--score` checks the logged games against the schedule's final scores,
 A file sent again without a new play proves only that the collector runs. So a forecast stops being "live" after 5 minutes without a play, 7 in a break and 20 at half-time. In 2025-26 the longest 0.1% of waits during play were above
 3.7 minutes, and the longest 1% of half-times above 16.6. A feed that sticks is therefore noticed only after those minutes.
 
-From a saved file to a forecast, a whole game takes 6 milliseconds (median of 60 readings of one finished game), plus up to 5 seconds until the next look and 10 until the page asks. The feed's own delay is unknown.
+From a saved file to a forecast, a whole game takes 6 milliseconds (median of 60 readings of one finished game), plus up to 5 seconds until the next look and 10 until the page asks (60 before the first game starts). The feed's own delay is unknown.
 
 **No live feed is connected.** Agents may not collect from NBA hosts, and running a collector is the maintainer's decision (ADR-0051). So there are no live delays to report yet and no forecasts saved during a game. Both are needed before any public release.
 
