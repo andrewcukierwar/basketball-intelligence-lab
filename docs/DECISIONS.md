@@ -1825,8 +1825,8 @@ V2 remains the event source of record.
 
 - **Status.** Accepted 2026-12-23. **Evidence class:** Experimental.
 - **Context.** #800 forbids uncalibrated chances. The simulator failed one of #795's own checks, so passing in general could not be assumed.
-- **Decision.** Test each kind of question on past seasons with limits set first, and offer only the kinds that pass. Count the simulator's draws for every answer; mixtures with the stat lines did no better. Save 5,000 draws a game and count them on request.
-- **Consequences.** A player's stat with a team win is refused (3.3 points off, limit 3). Any change to the simulator or the lines needs a new run of `bil.evaluation.m13_props`. No betting data is involved.
+- **Decision.** Ask the shipped code questions about past seasons, with limits set first, and offer only the kinds that pass. Count one player's stats together, and a player with the game's total. Multiply different players, because linking them forecast no better; this leaves #800's teammate links undelivered. Correct blocks and fouls with two numbers each. Save 5,000 draws a game and count them on request.
+- **Consequences.** Refused: a team win as a leg, rebounds + assists, legs under 3% or over 97%, more than five legs. Any change to the simulator, the lines or `bil.site.props` needs a new run of `bil.evaluation.m13_props`. No betting data is involved.
 - **Links:** [guide](site.md), [results](research/m13-props.md), [#800](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/800)
 
 ## ADR-0108 — Forecast the season by playing it out from player ratings and the team's margin (#801)

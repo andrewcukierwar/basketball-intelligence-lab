@@ -26,6 +26,17 @@ def page(name: str, edition: str | None = None) -> object:
     return json.loads(found.read_text()) if isinstance(found, Path) else found
 
 
+def newest() -> str | None:
+    """The newest edition's folder, so that one answer can read two files of the same edition."""
+    source = os.environ.get("BILL_LIVE")
+    if not source or source == "synthetic":
+        return None
+    try:
+        return str(json.loads((Path(source) / "site/latest.json").read_text())["folder"])
+    except (OSError, ValueError, KeyError) as error:
+        raise NoData("No site data yet: run python -m bil.site.build") from error
+
+
 def draws(game: str, edition: str | None = None) -> bytes:
     """A game's simulated draws, as ``bil.site.props`` reads them."""
     found = _find(f"props/{game}.bin", edition)

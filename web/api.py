@@ -7,7 +7,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from loader import NoData, draws, page
+from loader import NoData, draws, newest, page
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
@@ -113,11 +113,17 @@ def _props(game: str, edition: str | None) -> dict[str, Any]:
 
 
 def _draws(game: str, edition: str | None, players: list[int]) -> props.Draws:
+    edition = edition or newest()  # the list and the draws must be from one edition
     held = _props(game, edition)
     shown = {p["id"] for p in held["players"]}
     if not shown.issuperset(players):
         raise props.Unanswerable("chances are only given for players with 12 or more minutes")
     return props.Draws(draws(game, edition), held["order"], held["draws"])
+
+
+LEG = re.compile(
+    rf"(?:(\d{{1,10}}):({'|'.join(props.ASKED)})|total):(over|under):(\d{{1,3}}(?:\.\d{{1,2}})?)"
+)
 
 
 @app.get("/api/props/{game}/chance")
@@ -130,12 +136,13 @@ def chance(
     try:
         legs: list[dict[str, Any]] = []
         for one in leg:
-            *who, side, at = one.split(":")
-            if side not in ("over", "under") or len(who) != (1 if who == ["total"] else 2):
+            read = LEG.fullmatch(one)
+            if not read:
                 raise props.Unanswerable(f"cannot read {one}")
-            stat = who[-1]
-            legs.append({"stat": stat, "over": side == "over", "at": float(at)}
-                        | ({} if who == ["total"] else {"player": int(who[0])}))  # fmt: skip
+            player, stat, side, at = read.groups()
+            who = {} if player is None else {"player": int(player)}
+            legs.append(who | {"stat": stat or props.TOTAL, "over": side == "over",
+                               "at": float(at)})  # fmt: skip
         named = [x["player"] for x in legs if "player" in x]
         return props.together(_draws(game, edition, named), legs)
     except ValueError as error:

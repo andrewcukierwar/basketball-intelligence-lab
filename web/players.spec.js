@@ -151,14 +151,19 @@ for (const width of [390, 1280])
     const answer = page.locator(".answer");
     await expect(answer).toContainText("chance that all of these happen");
     await page.getByLabel("Number").first().fill("200");
-    await expect(answer).toContainText("0%");
+    await expect(page.getByRole("alert")).toContainText("almost impossible");
     await page.getByLabel("Remove").first().click();
     await expect(answer).not.toContainText("all of these");
+    await expect(answer).toContainText("%");
     await page.getByRole("button", { name: "Add another" }).click();
     await page.getByLabel("Who").nth(1).selectOption("total");
-    await expect(answer).toContainText("nothing to do with each other");
+    await expect(answer).toContainText("all of these");
+    const good = page.locator("tbody").last().locator("td").nth(3);
+    const two = Number(await good.textContent());
     await page.getByLabel("Fantasy player 3").selectOption({ index: 1 });
-    await expect(page.locator("tbody").last()).toContainText("If unrelated");
+    await expect
+      .poll(async () => Number(await good.textContent()))
+      .toBeGreaterThan(two);
     await page.getByLabel("Game").selectOption({ index: 1 });
     await expect(answer).toContainText("chance that all");
     await noOverflow(page, width);

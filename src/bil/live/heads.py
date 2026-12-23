@@ -216,10 +216,39 @@ def simulate(g: anchored.Game, k: sim.Constants, draws: int = anchored.DRAWS) ->
     return sim.simulate(g.sides[0], g.sides[1], g.pace, k, draws, (795, g.game_id))
 
 
-def packed(d: sim.Draws) -> bytes:
+#: Corrected chances of reaching a number: start and slope on the log-odds scale. Only blocks and
+#: fouls missed ``m13_props.GATES`` on 2021-22 and 2022-23, where these were fitted.
+MEND = {"blk": (-0.0458, 0.9483), "pf": (0.0866, 1.0976)}
+
+
+def mended(stat: NDArray[np.int64], active: NDArray[np.bool_], start: float, slope: float,
+           rng: np.random.Generator) -> NDArray[np.int64]:  # fmt: skip
+    """``stat`` (draws x players) with corrected chances. Each player's draws keep their order."""
+    out = stat.copy()
+    for p in range(stat.shape[1]):
+        at = np.flatnonzero(active[:, p])
+        if not at.size:
+            continue
+        reach = np.array([(stat[at, p] >= k).mean() for k in range(1, int(stat[at, p].max()) + 1)])
+        fair = 1 / (1 + np.exp(-(start + slope * np.log(reach / np.maximum(1 - reach, 1e-9)))))
+        order = np.lexsort((rng.random(at.size), stat[at, p]))
+        above = 1 - (np.arange(at.size) + 0.5) / at.size  # the share of draws higher than this one
+        out[at[order], p] = (fair[None, :] > above[:, None]).sum(1)
+    return out
+
+
+def packed(d: sim.Draws, game: int) -> bytes:
     """The draws as ``bil.site.props`` reads them, without a numeric library."""
+    highest = np.concatenate([np.asarray(x, dtype=np.int64).ravel() for x in d.players])
+    if int(np.max(d.points)) >= 256 or int(np.max(highest)) >= props.OUT:
+        raise ValueError("a draw does not fit in a byte")
     parts = [d.points.T]
+    rng = np.random.default_rng((800, game))
     for there, stats in zip(d.active, d.players, strict=True):
-        wide = np.where(there[:, :, None], np.minimum(stats, props.OUT - 1), props.OUT)
+        fixed = stats.copy()
+        for name, (start, slope) in MEND.items():
+            s = sim.STATS.index(name)
+            fixed[:, :, s] = mended(stats[:, :, s], there, start, slope, rng)
+        wide = np.where(there[:, :, None], fixed, props.OUT)
         parts.append(wide.transpose(1, 2, 0).reshape(-1, len(d.points)))
     return bytes(np.concatenate(parts).astype(np.uint8).tobytes())
