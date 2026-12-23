@@ -83,6 +83,6 @@ def alerts(e: Edition, projected: Rows) -> Rows:
                 "game_id": game["game_id"], "team": game[side],
                 "out": [{"id": i, "name": people[i]["name"],
                          "minutes": round(people[i]["recent"], 1)} for i in gone],
-                "gains": sorted(gains, key=lambda x: -x["more"]),
+                "gains": sorted(gains, key=lambda x: -(x["extra"] or x["role"])["pts"] - x["role"]["pts"]),
             })  # fmt: skip
     return out
