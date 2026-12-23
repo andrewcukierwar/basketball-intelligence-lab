@@ -231,11 +231,11 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     few, many = {"games": 19, "rows": []}, {"games": 40, "rows": ["with the close"]}
     own = {k: {"games": 40, "rows": ["own"]} for k in ("week", "season")}
 
-    def pages(edition: str, held: str) -> Any:
+    def pages(edition: str, held: str | None, schema: int = 2) -> Any:
         for name, page in (
-            ("market", {"season": 2026, "edition": edition, "windows": 1,
+            ("market", {"season": 2026, "schema": schema, "edition": edition, "windows": 1,
                         "bench": {"hib_sha256": held, "windows": {"week": few, "season": many}}}),
-            ("impact", {"season": "2026-27", "edition": now, "hib_sha256": "x", "margins": own}),
+            ("impact", {"season": "2026-27", "edition": now, **({"hib_sha256": "x"} if held else {}), "margins": own}),
         ):  # fmt: skip
             (tmp_path / f"benchmarks/{name}.json").write_text(json.dumps(page))
         return build.yardsticks(e, s)
@@ -244,6 +244,8 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     assert board["margins"] == {"week": own["week"], "season": many}  # 19 lines hide no rating
     assert market["windows"] == 1 and "bench" not in market
     assert pages(now, "y")[1]["margins"] == own  # other HIB files
+    assert pages(now, None)[1]["margins"] == own  # a file from before the hash
+    assert pages(now, "x", 1)[0]["windows"] is None
     market, board = pages("old", "x")
     assert board["margins"] == own and market["windows"] is None
 
@@ -300,6 +302,14 @@ def test_windows_score_everyone_on_the_games_with_a_line() -> None:
     lines = {str(i): (0.0, 0.5) for i in range(141, 160)}
     few = track_market.by_window(done, {"jalen": flat}, lines, track_market.Published())
     assert few["week"]["games"] == 19 and few["week"]["rows"] == []
+
+
+def test_scores_are_rounded_once() -> None:
+    done = finals(33)
+    made = {g.game: (g.margin + 1.23457, 0.5) for g in done}  # 1.235 to three places
+    assert record.score(done, made)["rmse"] == 1.235
+    page = track_market.by_window(done, {"jalen": made}, made, track_market.Published())
+    assert page["season"]["rows"][0]["rmse"] == 1.23
 
 
 def test_two_totals_never_differ_by_a_few_games() -> None:

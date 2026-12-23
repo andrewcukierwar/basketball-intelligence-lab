@@ -82,17 +82,22 @@ def _loss(chance: NDArray[np.float64], won: NDArray[np.bool_]) -> NDArray[np.flo
     return -np.log(np.where(won, chance, 1 - chance))
 
 
-def score(games: Sequence[Final], made: Made) -> dict[str, Any]:
+DIGITS = {"rmse": 3, "mae": 3, "log_loss": 4, "brier": 4, "winners": 4}
+
+
+def score(games: Sequence[Final], made: Made, digits: Mapping[str, int] = DIGITS) -> dict[str, Any]:
+    """The scores that ``digits`` names, each rounded once."""
     margin = np.array([g.margin for g in games])
     expected, chance = np.array([made[g.game] for g in games]).T
     won = margin > 0
-    return {
-        "rmse": round(_rmse(expected - margin), 3),
-        "mae": round(float(np.abs(expected - margin).mean()), 3),
-        "log_loss": round(float(_loss(chance, won).mean()), 4),
-        "brier": round(float(((chance - won) ** 2).mean()), 4),
-        "winners": round(float(((chance > 0.5) == won).mean()), 4),
+    found = {
+        "rmse": _rmse(expected - margin),
+        "mae": float(np.abs(expected - margin).mean()),
+        "log_loss": float(_loss(chance, won).mean()),
+        "brier": float(((chance - won) ** 2).mean()),
+        "winners": float(((chance > 0.5) == won).mean()),
     }
+    return {k: round(found[k], n) for k, n in digits.items()}
 
 
 def within(days: Mapping[str, date], name: str) -> list[str]:
@@ -104,7 +109,7 @@ def within(days: Mapping[str, date], name: str) -> list[str]:
     return [game for game, day in days.items() if day > after]
 
 
-def windows(games: Sequence[Final], made: Mapping[str, Made]) -> dict[str, Any]:
+def windows(games: Sequence[Final], made: Mapping[str, Made], digits: Mapping[str, int] = DIGITS) -> dict[str, Any]:  # noqa: E501  # fmt: skip
     """Every forecaster's scores in each window, all on the same games."""
     out = {}
     for name in WINDOWS:
@@ -113,7 +118,7 @@ def windows(games: Sequence[Final], made: Mapping[str, Made]) -> dict[str, Any]:
         rows = []
         for key, forecasts in made.items() if held else ():
             right = sum((forecasts[g.game][1] > 0.5) == (g.margin > 0) for g in held)
-            rows.append({"key": key, **score(held, forecasts), "right": right})
+            rows.append({"key": key, **score(held, forecasts, digits), "right": right})
         out[name] = {
             "games": len(held), "first": min(g.day for g in held).isoformat() if held else None,
             "last": max(g.day for g in held).isoformat() if held else None, "rows": rows,

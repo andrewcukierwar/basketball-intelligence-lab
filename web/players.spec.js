@@ -486,11 +486,13 @@ for (const width of [390, 1280])
 
 test("a game without a line leaves the scores and the list", async ({
   page,
+  context,
 }) => {
   await page.route("**/api/record*", async (route) => {
     const data = await (await route.fetch()).json();
     data.log[1].sealed = true;
     data.market.windows.season.unpriced = [data.log[1].game_id];
+    data.market.windows.season.games = 2;
     data.market.windows.week.rows = [];
     await route.fulfill({ json: data });
   });
@@ -498,6 +500,12 @@ test("a game without a line leaves the scores and the list", async ({
   const log = page.locator("tbody").last();
   await expect(log.locator("tr")).toHaveCount(2);
   await expect(log).not.toContainText("Nov 25");
+  // the only sealed game is the one left out
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy for AI" }).first().click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("2 games, 0 forecast before tip-off");
   await page.locator("select").first().selectOption("week");
   await expect(page.getByText("line is left out here")).toBeVisible();
   await expect(page.locator("tbody").first().locator("tr")).toHaveCount(4);

@@ -366,12 +366,14 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
     market = benchmark(e.root, "market", s.start)
     board = benchmark(e.root, "impact", f"{s.start}-{(s.start + 1) % 100:02d}")
     now = sha256_file(e.export / "manifest.json")
-    if market and market.get("edition") != now:  # its windows may end on another day
+    # Its windows may end on another day, or be from before the overlap rule.
+    if market and (market.get("edition") != now or market.get("schema") != 2):
         market = {**market, "windows": None, "bench": None}
     if board and board.get("edition") != now:
         board = {**board, "margins": None, "margins_why": "it was not made for this update"}
     held = (market or {}).get("bench")
-    if board and board.get("margins") and held and held["hib_sha256"] == board["hib_sha256"]:
+    same = (held or {}).get("hib_sha256")
+    if held and same and board and board.get("margins") and board.get("hib_sha256") == same:
         # a window that may not show the close keeps its other rows, on all their games
         priced = {k: w for k, w in held["windows"].items() if w["rows"]}
         board = {**board, "margins": {**board["margins"], **priced}}

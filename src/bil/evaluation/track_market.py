@@ -124,8 +124,7 @@ def totals(done: Sequence[record.Final], arms: Mapping[str, record.Made], close:
     if len(both) < FEWEST:
         return out
     for name, made in {**arms, "close": close}.items():
-        scores = record.score(both, made)
-        out["rows"].append({"key": name, **{k: round(scores[k], n) for k, n in DIGITS.items()}})
+        out["rows"].append({"key": name, **record.score(both, made, DIGITS)})
     out["gap"] = gap(both, arms["jalen"], close)
     out["calibration"] = [
         {**b, "forecast": round(b["forecast"], 2), "actual": round(b["actual"], 2)}
@@ -158,11 +157,9 @@ def by_window(done: Sequence[record.Final], arms: Mapping[str, record.Made], clo
         held = set(record.within(days, name))
         mine = [g for g in done if g.game in held and g.game in close]
         shown = {**arms, "close": close} if allowed({g.game for g in mine}) else {}
-        made = record.windows(mine, shown)["season"]
-        rows = [{"key": r["key"], "right": r["right"], **{k: round(r[k], n) for k, n in DIGITS.items()}}
-                for r in made["rows"]]  # fmt: skip
+        made = record.windows(mine, shown, DIGITS)["season"]
         unpriced = sorted(held - close.keys())
-        out[name] = {**made, "rows": rows, "without_line": len(unpriced), "unpriced": unpriced}
+        out[name] = {**made, "without_line": len(unpriced), "unpriced": unpriced}
     return {name: out[name] for name in record.WINDOWS}
 
 
@@ -189,7 +186,7 @@ def make(root: Path, now: datetime, get: Callable[..., Any] = stored.capture) ->
     close = closing(stored.lines(folder))
     allowed = Published()
     page = {
-        "edition": sha256_file(e.export / "manifest.json"),
+        "schema": 2, "edition": sha256_file(e.export / "manifest.json"),
         "windows": by_window(done, arms, close, allowed), "bench": bench(e, close, allowed), "season": s.start, "retrieved_at": json.loads((folder / "capture.json").read_text())["retrieved_at"],  # noqa: E501
         "lines_sha256": sha256_file(folder / "betting_lines.parquet"), "fetch_failed": failed,
         **totals(done, arms, close),
