@@ -1777,3 +1777,12 @@ V2 remains the event source of record.
 - **Consequences.** v10 runs without its six outside ratings, which have no 2026-27 feed. No live, prospective or betting claim follows. This season no longer counts as unseen for these models.
 - **Caution.** Against closing lines the model was 0.175 points worse [−0.055, +0.396], the weakest of the seven seasons compared.
 - **Links:** [report](research/m12-season-2026-results.md), [protocol](research/m12-season-2026-protocol.md), [#864](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/864)
+
+## ADR-0102 — Rebuild daily from the frozen stages, and continue the joint filter (#865)
+
+- **Status.** Accepted 2026-12-22. **Evidence class:** Inferred. Installing the job still needs the maintainer.
+- **Context.** Live forecasts must equal what was tested, but the frozen builders only know finished games, and refitting BIL-Joint's filter took about 30 minutes a night.
+- **Decision.** Each night runs #864's stages unchanged on a new season folder, with today's games added as placeholders, and stops if any sealed past forecast is missed. The filter continues from the last night's saved state only if every earlier input still reads the same and the same code wrote it. Injury reports trigger a refresh that leaves the ratings alone.
+- **Alternatives.** Separate live code would be faster but could drift from the tested models. A nightly refit is simpler but slower, and gives the same numbers.
+- **Consequences.** About 8 minutes a night and 6 per refresh, under 6 GB for the largest step. An export appears whole or not at all. Betting data is never read.
+- **Links:** [report](research/m12-live-runner.md), [runbook](refresh.md#nightly-runner-for-2026-27-865), [export fields](live-exports.md), [#865](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/865)
