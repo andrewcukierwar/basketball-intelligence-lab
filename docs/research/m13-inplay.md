@@ -77,7 +77,7 @@ forecast. `--score` checks the logged games against the schedule's final scores,
 A file sent again without a new play proves only that the collector runs. So a forecast stops being "live" after 5 minutes without a play, 7 in a break and 20 at half-time. In 2025-26 the longest 0.1% of waits during play were above
 3.7 minutes, and the longest 1% of half-times above 16.6. A feed that sticks is therefore noticed only after those minutes.
 
-LATENCY
+From a saved file to a forecast, a whole game takes 6 milliseconds (median of 60 readings of one finished game), plus up to 5 seconds until the next look and 10 until the page asks. The feed's own delay is unknown.
 
 **No live feed is connected.** Agents may not collect from NBA hosts, and running a collector is the maintainer's decision (ADR-0051). So there are no live delays to report yet and no forecasts saved during a game. Both are needed before any public release.
 

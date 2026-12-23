@@ -176,7 +176,7 @@ function Now({ g, lost }) {
             <p className="note">
               {n.ball && `Probably ${g[n.ball]} ball. `}
               {free.length > 0 &&
-                `On the next foul, ${free.join(" and ")} would shoot free throws.`}
+                `A foul on ${free.join(" or ")} now means free throws.`}
             </p>
           )}
         </>
