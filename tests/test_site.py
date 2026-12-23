@@ -19,6 +19,7 @@ from bil.data.pilot_sources import sha256_file
 from bil.live import export, outlook
 from bil.site import (
     build,
+    explore,
     fantasy,
     games,
     library,
@@ -811,6 +812,21 @@ def test_movers_leave_out_noise_and_keep_hindsight_apart() -> None:
         "most": [],
         "undecided": [],
     }  # noqa: E501
+
+
+def test_a_change_from_a_day_without_games_uses_the_next_game_day() -> None:
+    def person(*days: str) -> dict[str, Any]:
+        return {"history": [{"day": d, "net": float(d[-2:])} for d in days]}
+
+    # Nobody played on December 9. The second player's first rating is from the 12th.
+    people = {1: person("2026-12-08", "2026-12-10", "2026-12-12"), 2: person("2026-12-12")}
+    then = explore.day_ago(people, "2026-12-23", 14)
+    assert then == "2026-12-10"
+    assert [explore.rating_on(d["history"], then) for d in people.values()] == [10.0, None]
+    assert explore.day_ago(people, "2026-12-22", 14) == "2026-12-08"
+    # Before the season's first ratings there is nothing to compare with.
+    assert explore.day_ago(people, "2026-12-23", 30) == "2026-11-23"
+    assert explore.day_ago({}, "2026-12-23", 14) == "2026-12-09"
 
 
 def test_swings_are_the_what_if_tools_own_numbers(monkeypatch: pytest.MonkeyPatch) -> None:

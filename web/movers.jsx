@@ -121,8 +121,8 @@ export function Movers({ data }) {
         </div>
         {!now.players ? (
           <p>
-            No player who counts had a rating on {shortDay(now.since)}, {days}{" "}
-            days ago.
+            No player who counts had a rating on {shortDay(now.since)}, about{" "}
+            {days} days ago.
           </p>
         ) : (
           <Card

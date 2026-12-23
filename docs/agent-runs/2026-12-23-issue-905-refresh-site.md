@@ -16,6 +16,12 @@ and replays, which only a nightly build makes. The site tests had covered nightl
 against the hash in the night's `done.json`, and refuses a night whose receipts differ from the ones
 the refresh names. The runner is unchanged, so refreshes published before the fix can be shown too.
 
+## Also fixed
+
+"14 days ago" matched no rating when that day had no games (December 9, for the edition of the 23rd),
+so the movers list and the 14-day column on the explore page were empty. Both now use the next game day.
+Its ratings are also from before that day's games, and nothing was played in between.
+
 ## Verification
 
 - `tests/test_site.py`: a refresh builds, with its own forecasts and the night's other files. Five

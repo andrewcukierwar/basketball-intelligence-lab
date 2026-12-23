@@ -59,7 +59,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 `/research/movers` sorts numbers that the edition already has. Nothing is fitted and no language model is used, so the same edition always gives the same lists. **Original** choices.
 
 - **Who counts:** players with a regular's minutes (300 once the season is under way) and a rating whose standard deviation is at most 1.25 times the middle regular's.
-- **Rating moves** compare today's rating with the one 14 and 30 days ago. Players without a rating that day are left out. Most moves are smaller than the doubt about the rating itself, and the page says so.
+- **Rating moves** compare today's rating with the one 14 and 30 days ago. If that day had no games, it uses the next game day: nothing was played in between. Players without a rating then are left out. Most moves are smaller than the doubt about the rating itself, and the page says so.
 - **Better or worse than the box score** is the "Results with this player on court" part of the rating.
 - **Who tonight's games depend on** asks the what-if tool twice for every listed player, once available and once out. The minutes limits above do not apply, because the forecast already weighs expected minutes.
 - **Luck** is #794's hindsight, in its own box and under `hindsight` in `movers.json`.

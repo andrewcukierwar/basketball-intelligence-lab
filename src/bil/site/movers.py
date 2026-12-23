@@ -9,11 +9,11 @@ the day's games. Standard library only, for ``web/invented.py``.
 from __future__ import annotations
 
 from collections.abc import Container, Iterable, Mapping, Sequence
-from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
 from bil.site import scenario
+from bil.site.explore import day_ago, rating_on
 
 Made = dict[str, Any]
 WINDOWS = (14, 30)  # days
@@ -85,10 +85,10 @@ def page(
 
     moves = {}
     for days in WINDOWS:
-        then = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
+        then = day_ago(people, today, days)
         rows = []
         for p in pool:
-            before = next((h["net"] for h in people[p["id"]]["history"] if h["day"] == then), None)
+            before = rating_on(people[p["id"]]["history"], then)
             if before is not None:
                 rows.append(about(p, before=before, change=round(p["net"] - before, 2)))
         up, down = _ends(rows, "change")
