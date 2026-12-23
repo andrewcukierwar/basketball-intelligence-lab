@@ -14,6 +14,28 @@ export const shortDay = (day) =>
     timeZone: "UTC",
   });
 
+/** Rolling windows, by the names that the site data uses. */
+export const WINDOWS = {
+  week: "Last 7 days",
+  month: "Last 30 days",
+  season: "Season to date",
+};
+
+export function WindowPicker({ value, choose }) {
+  return (
+    <label>
+      Games{" "}
+      <select value={value} onChange={(e) => choose(e.target.value)}>
+        {Object.entries(WINDOWS).map(([key, name]) => (
+          <option key={key} value={key}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** The answer of an API address: `{data}`, `{error}`, or neither while it loads. */
 export function useApi(url) {
   const [answer, setAnswer] = useState({});

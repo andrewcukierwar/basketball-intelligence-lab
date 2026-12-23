@@ -7,6 +7,7 @@ an **experimental** model, and are rebuilt every night. Do not republish them.
 - **If `synthetic` is true, every name and number is invented.**
 - **Give the uncertainty.** `net_sd` is a standard deviation: the 95% range is 1.96 times that. `low` and `high` are 80% ranges for wins, WAR and trades, and 95% ranges in `/api/record`. `p10` to `p90` is an 80% range.
 - **Keep hindsight apart.** `happened` in a profile and the `hindsight` table say what finished games were worth. They are not ratings or forecasts, and nothing in a forecast uses them.
+- **Windows.** In `/api/record`, `windows` has the scores of the last 7 days, the last 30 days and the season; every row of one window covers the same games. `market.windows` adds the closing line, on the games that have one. In `/api/impact`, `margins` does the same for player ratings. There, `pregame` and `close` are pregame forecasts; all other rows use the minutes really played and a scale fitted to the season's results, so do not call it a fair race.
 - **Forecasts can be replays.** In `/api/record`, `sealed` counts the forecasts saved before tip-off and `signed` those with an outside timestamp. The others were made later from information dated before each game.
 - What-if answers are hypothetical. Chances of stat lines are model estimates, not betting advice.
 - Salaries, where present, are for private use only.
