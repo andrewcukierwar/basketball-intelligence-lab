@@ -169,9 +169,22 @@ def alert(root: Path, message: str) -> None:
     print(line, file=sys.stderr)
 
 
+def ended(folder: Path) -> bool:
+    """True if the run wrote its whole completion record."""
+    try:
+        return "export" in json.loads((folder / "done.json").read_text())
+    except (OSError, ValueError):
+        return False
+
+
 def finished(root: Path, day: date, kind: str) -> list[Path]:
     """Folders of this kind that ran to the end, oldest first."""
-    return sorted(p.parent for p in (root / "runs" / day.isoformat()).glob(f"{kind}-*/done.json"))
+    return sorted(p for p in (root / "runs" / day.isoformat()).glob(f"{kind}-*") if ended(p))
+
+
+def clock(folder: Path) -> datetime:
+    """The time whose information a run used."""
+    return datetime.fromisoformat(json.loads((folder / "run.json").read_text())["now"])
 
 
 def failures(root: Path, day: date) -> int:
@@ -180,7 +193,7 @@ def failures(root: Path, day: date) -> int:
     A build that is still going counts as well, so ask only while holding the lock.
     """
     return sum(
-        not (p / "done.json").exists() and not (p / "waiting.json").exists()
+        not ended(p) and not (p / "waiting.json").exists()
         for p in (root / "runs" / day.isoformat()).glob("nightly-*")
     )
 
@@ -189,7 +202,7 @@ def last_night(root: Path, before: date) -> Path | None:
     days = sorted((root / "runs").glob("*/nightly-*/season/684/ratings.csv"), reverse=True)
     for ratings in days:
         folder = ratings.parents[2]
-        if date.fromisoformat(folder.parent.name) < before and (folder / "done.json").exists():
+        if date.fromisoformat(folder.parent.name) < before and ended(folder):
             return folder / "season"
     return None
 
@@ -231,13 +244,15 @@ def start(c: Config, config: Path, day: date, now: datetime, kind: str, extra: M
         raise
     receipt = folder / "steps/export.json"  # a day without games has none
     made = json.loads(receipt.read_text())["checks"] if receipt.exists() else None
-    write(folder / "done.json", {
+    half = folder / "done.new"  # renamed when whole, so a crash leaves no false finish
+    write(half, {
         "export": made and {k: made[k] for k in ("folder", "manifest_sha256")},
         "no_games": result.no_games, "seconds": round(time.monotonic() - began, 1),
         "steps": result.timings,
         "peak_gb_of_one_step": max((t["peak_gb"] for t in result.timings.values()), default=0),
         "peak_gb_together": result.peak_gb_together,
     })  # fmt: skip
+    os.replace(half, folder / "done.json")
     serve(c.output, folder)
     return folder
 
@@ -252,7 +267,7 @@ def serve(root: Path, folder: Path) -> None:
 def newest(root: Path, day: date) -> Path | None:
     """The finished run of the day that used the latest information."""
     passes = [*finished(root, day, "nightly"), *finished(root, day, "refresh")]
-    return max(passes, key=lambda p: json.loads((p / "run.json").read_text())["now"], default=None)
+    return max(passes, key=clock, default=None)
 
 
 def nightly(c: Config, config: Path, day: date, now: datetime, extra: Mapping[str, Any]) -> Path:
@@ -294,8 +309,7 @@ def due(c: Config, day: date, now: datetime) -> str | None:
     if not any(datetime.fromisoformat(g["tip"]) > now for g in slate):
         return None
     passes = [*nights, *finished(c.output, day, "refresh")]
-    last = max(json.loads((p / "run.json").read_text())["now"] for p in passes)
-    known = {p for p in live_reports.captures(c.reports, day, datetime.fromisoformat(last))}
+    known = set(live_reports.captures(c.reports, day, max(map(clock, passes))))
     return "refresh" if set(live_reports.captures(c.reports, day, now)) - known else None
 
 
@@ -385,6 +399,10 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     ``fresh``, the rating filter starts from the beginning.
     """
     run = json.loads((folder / "run.json").read_text())
+    sealed = Path(json.loads((folder / "done.json").read_text())["export"]["folder"])
+    manifest = json.loads((sealed / "manifest.json").read_text())
+    if sha256_file(folder / "config.json") != manifest["config_sha256"]:
+        raise RunError(f"the settings of {folder.name} changed after it was made")
     output.mkdir(parents=True)
     config = output / "config.json"
     config.write_text(json.dumps({
@@ -458,8 +476,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if last:  # in case it was cut off just before this
                 try:
                     serve(c.output, last)
-                except (export.ExportError, OSError) as error:
+                except (OSError, ValueError) as error:  # it never stops a new build
                     damaged.append(str(error))
+                    if a.command != "tick":  # a tick reports it with its health check
+                        alert(c.output, damaged[0])
             wanted = due(c, day, now) if a.command == "tick" else a.command
             if wanted is None:
                 print("nothing is due")
@@ -469,7 +489,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else refresh(c, config, day, now, extra["clock_given"])
             )  # fmt: skip
             later = a.now or datetime.now(UTC)
-            bad = a.command == "tick" and watch(c, later)
+            bad = a.command == "tick" and watch(c, later, damaged)
     except Waiting as reason:
         if a.command == "tick" and now.astimezone(ET).hour < SOURCE_DUE:
             print(f"waiting: {reason}")

@@ -41,6 +41,8 @@ def forecasts(first: Path, second: Path, wanted: set[str] | None) -> None:
             if wanted is None and x[arm].keys() != y[arm].keys():
                 raise SystemExit(f"{arm} covers different games")
             games = sorted(wanted if wanted is not None else x[arm])
+            if any(np.shape(x[arm][g]) != np.shape(y[arm][g]) for g in games):
+                raise SystemExit(f"{arm} has another shape")
             gaps = [
                 float(np.max(np.abs(np.subtract(x[arm][g], y[arm][g], dtype=float)))) for g in games
             ]
@@ -83,10 +85,13 @@ def main(argv: Sequence[str]) -> int:
         )
         if ids != live_ids:
             raise SystemExit("the two runs cover different games")
-        gap = max(
-            abs(a.minutes[k].get(p, 0) - m.get(p, 0))
-            for k, m in b.minutes.items() if k[0] in ids for p in m.keys() | a.minutes[k].keys()
-        )  # fmt: skip
+        x, y = ({k: m for k, m in s.minutes.items() if k[0] in ids} for s in (a, b))
+        if x.keys() != y.keys():
+            raise SystemExit("minutes cover different teams")
+        gaps = [
+            abs(x[k].get(p, 0) - m.get(p, 0)) for k, m in y.items() for p in m.keys() | x[k].keys()
+        ]
+        gap = float(np.max(gaps))  # NaN stays NaN
         within(gap, "minutes")
         print(f"minutes: {len(ids)} games, largest gap {gap:.1e}")
         forecasts(first, second, {str(i) for i in ids})

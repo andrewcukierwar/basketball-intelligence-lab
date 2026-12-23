@@ -200,7 +200,8 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     reports = live_reports.update(folder, capture, kept, day, a.now)
     return {
         "through": through.isoformat(), "games": len(slate["games"]), "missing": missing,
-        "movement": {"path": str(movement[0]), "observed": movement[1].isoformat()},
+        "movement": {"path": str(movement[0]), "observed": movement[1].isoformat(),
+                     "stale_accepted": a.accept_stale_movements},
         "possession_coverage": audit["possession_coverage"], "revisions": changed,
         "reports": reports, "capture_sha256": sha256_file(capture / "capture.json"),
     }  # fmt: skip
@@ -251,9 +252,8 @@ def reports(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     """A copy of the night's season folder with the newest injury reports."""
     folder, receipts = a.folder / "season", verified(a.nightly)
     night = json.loads((a.nightly / "steps/season.json").read_text())["checks"]
-    allowed = json.loads((a.nightly / "run.json").read_text())["accept_stale_movements"]
-    seen = datetime.fromisoformat(night["movement"]["observed"])
-    check_movement(seen, a.now, allowed)  # it can grow too old between the night and now
+    page = night["movement"]  # it can grow too old between the night and now
+    check_movement(datetime.fromisoformat(page["observed"]), a.now, page["stale_accepted"])
     copy(a.nightly / "season", folder)
     kept = keep_reports(c.reports, a.folder / "inputs/reports", a.day, a.now)
     made = live_reports.update(folder, a.nightly / "capture", kept, a.day, a.now)
