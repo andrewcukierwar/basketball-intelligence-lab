@@ -6,6 +6,7 @@ import { Edition, Load, shortDay, useApi } from "./lib.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
 import { Fantasy } from "./fantasy.jsx";
 import { Roster } from "./roster.jsx";
+import { InPlay } from "./inplay.jsx";
 import { Season } from "./season.jsx";
 import { Props } from "./props.jsx";
 import { Players, Profile } from "./players.jsx";
@@ -32,6 +33,11 @@ const section = path.startsWith("/players/")
         : path;
 
 const tools = [
+  [
+    "/research/live",
+    "During the game",
+    "How each game’s win chance moved, the closest finishes and biggest comebacks, and forecasts of today’s first quarters and first halves.",
+  ],
   [
     "/research/season",
     "Season outlook",
@@ -106,6 +112,7 @@ function Page() {
   if (path === "/research") return <Hub />;
   if (path === "/research/fantasy")
     return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
+  if (path === "/research/live") return <InPlay />;
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;
   if (path === "/research/roster")

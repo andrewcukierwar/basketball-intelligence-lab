@@ -3,16 +3,17 @@
 import os
 import re
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from loader import NoData, draws, newest, page
+from loader import NoData, draws, live, newest, page
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import props, roster, scenario  # noqa: E402
+from bil.site import inplay, props, roster, scenario  # noqa: E402
 
 app = FastAPI(title="BILL")
 
@@ -95,6 +96,51 @@ def what_if(
         }
     except (scenario.Impossible, ValueError) as error:
         raise HTTPException(422, str(error)) from error
+
+
+def _now(day: str, now: datetime) -> dict[str, dict[str, Any]]:
+    """The live file's games, each with how much its forecast can be trusted now."""
+    held = live("now")
+    if not isinstance(held, dict) or held["day"] != day:
+        return {}
+    checked = datetime.fromisoformat(held["checked"])
+    return {
+        i: g
+        | {
+            "status": inplay.status(g, checked, now),
+            "age": round((now - datetime.fromisoformat(g["received"])).total_seconds()),
+        }
+        for i, g in held["games"].items()
+    }
+
+
+def _day(edition: str | None) -> str:
+    about = page("edition", edition)
+    assert isinstance(about, dict)
+    return str(about["day"])
+
+
+@app.get("/api/inplay")
+def in_play(edition: str | None = None) -> object:
+    found, now = page("inplay", edition), _now(_day(edition), datetime.now(UTC))
+    assert isinstance(found, dict)
+    return found | {"games": [g | {"now": now.get(g["id"])} for g in found["games"]]}
+
+
+@app.get("/api/inplay/{game}")
+def replay(game: str, edition: str | None = None) -> object:
+    """Every point of a finished game, or of one that is being played."""
+    if not re.fullmatch(r"\d{10}", game):
+        raise HTTPException(404, "No such game")
+    day = _day(edition)
+    if game in _now(day, datetime.now(UTC)):
+        found = live(f"{day}/{game}")
+        if found:
+            return found
+    try:
+        return page(f"replays/{game}", edition)
+    except KeyError as error:
+        raise HTTPException(404, "No play-by-play for this game") from error
 
 
 @app.get("/api/props/{game}")

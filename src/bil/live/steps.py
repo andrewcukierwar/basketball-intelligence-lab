@@ -30,10 +30,11 @@ from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
-from bil.live import export, heads, joint, outlook, whatif
+from bil.live import export, heads, joint, outlook, replay, whatif
 from bil.live import season as playing
 from bil.models import m12_live_ratings
 from bil.models.m12_anchored_sim import Constants
+from bil.site import inplay
 
 ROOT = Path(__file__).resolve().parents[3]
 NO_GAMES, NOT_READY = 3, 4  # exit codes
@@ -468,6 +469,18 @@ def props(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return {"games": len(found), "draws": PROP_DRAWS}
 
 
+def replays(c: Config, a: argparse.Namespace) -> dict[str, Any]:
+    """This season's finished games, forecast again after every play (#803)."""
+    folder = a.folder
+    margins = json.loads((folder / ("v10.json" if c.model == "v10" else "joint.json")).read_text())
+    made = replay.build(
+        folder / "capture", margins[c.model],
+        json.loads((folder / "totals.json").read_text())[c.totals], inplay.load(),
+    )  # fmt: skip
+    write(folder / "inplay.json", made)
+    return {"games": len(made["games"]), "skipped": len(made["skipped"])}
+
+
 def publish(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return export.publish(c, a.folder, a.nightly or a.folder, a.day, a.now, weekly.source_tree())
 
@@ -492,6 +505,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "props": (props, ("props.pkl",)),
     "outlook": (rest_of_season, ("outlook.json",)),
     "playout": (play_out, ("playout.json", "roster.json")),
+    "replays": (replays, ("inplay.json",)),
     "export": (publish, ()),
 }
 

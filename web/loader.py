@@ -12,7 +12,7 @@ from pathlib import Path
 
 from invented import synthetic
 
-SCHEMA = "1.6"  # of bil.site.build
+SCHEMA = "1.7"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
@@ -43,6 +43,19 @@ def draws(game: str, edition: str | None = None) -> bytes:
     data = found.read_bytes() if isinstance(found, Path) else found
     assert isinstance(data, bytes)
     return data
+
+
+def live(name: str) -> object:
+    """A file of ``bil.live.watch``, or nothing if no watcher has written it."""
+    source = os.environ.get("BILL_LIVE")
+    if not source:
+        raise NoData("Set BILL_LIVE to the nightly runner's output folder")
+    if source == "synthetic":
+        return synthetic().get(f"live/{name}")
+    try:
+        return json.loads((Path(source) / "inplay" / f"{name}.json").read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def _find(name: str, edition: str | None) -> object:
