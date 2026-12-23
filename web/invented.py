@@ -9,7 +9,7 @@ from random import Random
 from typing import Any
 
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import explore, inplay, props  # noqa: E402
+from bil.site import explore, inplay, movers, props  # noqa: E402
 from bil.site.roster import worth  # noqa: E402
 
 FIRST = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
@@ -597,4 +597,7 @@ def synthetic() -> dict[str, object]:
         "impact": dict(board=impact()),
         "styles": styles(players),
     }  # fmt: skip
+    held_games = {k.split("/")[1]: v for k, v in pages.items() if k.startswith("games/")}
+    people = {p["id"]: pages[f"players/{p['id']}"] for p in players}
+    pages["movers"] = movers.page(players, people, held_games, today.isoformat())
     return pages

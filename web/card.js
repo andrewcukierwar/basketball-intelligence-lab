@@ -247,7 +247,13 @@ export function draw(root) {
 
 /** The whole card. `fonts` is CSS with the fonts inside, so that it looks the same anywhere. */
 export function card(root, edition, about, fonts = "") {
+  // Tables side by side that are cut off on the page would run into each other here.
+  const cut = [...root.querySelectorAll(".halves .scroll")].some(
+    (el) => el.scrollWidth > el.clientWidth,
+  );
+  root.classList.toggle("stacked", cut);
   const drawn = draw(root);
+  root.classList.remove("stacked");
   const inner = Math.max(drawn.width, 460),
     width = Math.ceil(inner + 2 * PAD);
   const out = [];

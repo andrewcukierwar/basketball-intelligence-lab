@@ -358,6 +358,16 @@ def impact(edition: str | None = None) -> object:
         return {"board": None}
 
 
+@app.get("/api/movers")
+def movers(edition: str | None = None) -> object:
+    """What stands out: rating changes over 14 and 30 days, players whose results beat or trail
+    their box scores, and how much tonight's games depend on one player.
+
+    ``hindsight`` alone says what happened: who had the most and least luck.
+    """
+    return page("movers", edition)
+
+
 @app.get("/api/styles")
 def styles(edition: str | None = None) -> object:
     """The style map: eleven style numbers of every player-season since 2001-02, by column.

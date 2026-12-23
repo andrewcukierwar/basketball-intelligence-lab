@@ -799,6 +799,9 @@ pre.warn {
 .card {
   min-width: 0;
 }
+.stacked .halves {
+  grid-template-columns: minmax(0, 1fr);
+}
 .save {
   font-size: 0.85rem;
   padding: 6px 0;

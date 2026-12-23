@@ -21,7 +21,18 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import explore, fantasy, profiles, props, record, roster, styles, teams, tonight
+from bil.site import (
+    explore,
+    fantasy,
+    movers,
+    profiles,
+    props,
+    record,
+    roster,
+    styles,
+    teams,
+    tonight,
+)
 from bil.site import library as lib
 from bil.site import season as season_page
 from bil.site.games import forecasts
@@ -418,6 +429,7 @@ def build(root: Path, now: datetime) -> Path:
         "season": season_page.page(e, listed, s.teams, results),
         "roster": held,
         "styles": style_map,
+        "movers": movers.page(listed, people, today, e.day.isoformat()),
         "inplay": live,
         **explore.pages(listed, people, grouped["teams"], e.day.isoformat()),
         **{f"replays/{i}": p for i, p in replays.items()},
