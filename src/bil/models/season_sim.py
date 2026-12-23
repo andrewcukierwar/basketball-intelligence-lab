@@ -114,7 +114,8 @@ def absences(s: Season, k: Settings, draws: int, rng: np.random.Generator) -> Bo
     Every player is in or out for a week at a time. Next week keeps this week's
     state, except that a share ``1 - lasting`` of the time it is drawn anew. So a long
     absence can last into the playoffs. The chance of a new draw being "in" is set so that the
-    expected share of the regular season is the forecast one, given who is out today.
+    expected share of the regular season is the forecast one, given who is out today. Close to the
+    season's end that can be out of reach: with one week left, today's state decides about half.
     """
     n, first = len(s.team), max(s.weeks, 1)
     weeks = s.weeks + PLAYOFF_WEEKS
