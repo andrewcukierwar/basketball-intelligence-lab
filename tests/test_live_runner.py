@@ -370,25 +370,81 @@ def test_a_run_keeps_the_transactions_page_and_reports_it_used(tmp_path: Path) -
     assert len(live_reports.captures(kept, DAY, now + timedelta(hours=5))) == 1
 
 
-def test_a_refresh_refuses_a_night_that_changed_or_that_other_code_made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+@pytest.fixture
+def sealed_night(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A finished night with every link from ``done.json`` down to its download."""
     monkeypatch.setattr(weekly, "source_tree", lambda: "tree")
-    (tmp_path / "steps").mkdir()
+    monkeypatch.setattr(steps.sdv_live, "ASSETS", {"injury_report": "", "rosters": ""})
+    night, receipts = tmp_path / "nightly-1", {}
+    for name in ("steps", "capture", "export", "season"):
+        (night / name).mkdir(parents=True)
+    held = {}
+    for name in ("injury_report", "rosters"):
+        (night / f"capture/{name}.parquet").write_text(name)
+        held[name] = {"sha256": sha256_file(night / f"capture/{name}.parquet")}
+    (night / "capture/capture.json").write_text(json.dumps(held))
+    checks = {
+        "capture_sha256": sha256_file(night / "capture/capture.json"),
+        "movement": {"observed": "2026-12-20T02:00:00+00:00"},
+    }
     for step in ("season", "ratings", "prepare", "impact"):
-        (tmp_path / step).write_text(step)
-        (tmp_path / f"steps/{step}.json").write_text(json.dumps({
-            "source_tree": "tree", "files": {step: sha256_file(tmp_path / step)},
+        (night / f"{step}.out").write_text(step)
+        path = night / f"steps/{step}.json"
+        path.write_text(json.dumps({
+            "source_tree": "tree", "checks": checks,
+            "files": {f"{step}.out": sha256_file(night / f"{step}.out")},
         }))  # fmt: skip
+        receipts[step] = sha256_file(path)
+    (night / "export/manifest.json").write_text(json.dumps({"steps": receipts}))
+    (night / "run.json").write_text(json.dumps({"accept_stale_movements": False}))
+    (night / "done.json").write_text(json.dumps({"export": {
+        "folder": str(night / "export"),
+        "manifest_sha256": sha256_file(night / "export/manifest.json"),
+    }}))  # fmt: skip
+    return night
+
+
+def test_a_refresh_accepts_an_untouched_night_only_when_finished(sealed_night: Path) -> None:
+    assert set(steps.verified(sealed_night)) == {"season", "ratings", "prepare", "impact"}
+    (sealed_night / "done.json").unlink()
     with pytest.raises(ValueError, match="did not finish"):
-        steps.verified(tmp_path)
-    (tmp_path / "done.json").write_text("{}")
-    assert set(steps.verified(tmp_path)) == {"season", "ratings", "prepare", "impact"}
-    (tmp_path / "impact").write_text("an older night's")
-    with pytest.raises(ValueError, match="impact of .* changed"):
-        steps.verified(tmp_path)
-    (tmp_path / "impact").write_text("impact")
+        steps.verified(sealed_night)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    ["impact.out", "capture/injury_report.parquet", "capture/rosters.parquet",
+     "capture/capture.json", "steps/season.json", "export/manifest.json"],
+)  # fmt: skip
+def test_a_refresh_refuses_any_changed_link(sealed_night: Path, changed: str) -> None:
+    path = sealed_night / changed
+    path.write_text(path.read_text() + " ")
+    with pytest.raises(ValueError, match="changed after"):
+        steps.verified(sealed_night)
+
+
+def test_a_refresh_refuses_a_night_made_by_other_code(sealed_night: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
     monkeypatch.setattr(weekly, "source_tree", lambda: "newer")
     with pytest.raises(ValueError, match="other code"):
-        steps.verified(tmp_path)
+        steps.verified(sealed_night)
+
+
+def test_a_refresh_stops_when_the_transactions_page_has_grown_too_old(sealed_night: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    """31 hours old at the nightly build, 41 at the refresh, unless the night allowed it."""
+    monkeypatch.setattr(live_reports, "update", lambda *_: {"made": True})
+    c = SimpleNamespace(reports=tmp_path / "none")
+
+    def refresh(name: str, hour: int) -> dict[str, Any]:
+        (tmp_path / name).mkdir()
+        at = datetime(2026, 12, 21, hour, tzinfo=UTC)
+        a = SimpleNamespace(folder=tmp_path / name, nightly=sealed_night, day=DAY, now=at)
+        return steps.reports(c, a)  # type: ignore[arg-type]
+
+    assert refresh("a", 9)["made"]
+    with pytest.raises(ValueError, match="last captured 2026-12-20T02"):
+        refresh("b", 19)
+    (sealed_night / "run.json").write_text(json.dumps({"accept_stale_movements": True}))
+    assert refresh("c", 19)["made"]
 
 
 # --- exports --------------------------------------------------------------------------------
@@ -416,9 +472,9 @@ def test_changed_or_extra_export_files_are_refused(tmp_path: Path) -> None:
 
 
 def test_latest_never_moves_back(tmp_path: Path) -> None:
-    new, old = (published(tmp_path, n, f"2026-12-21T{h}:00:00+00:00") for n, h in (("b", 21), ("a", 20)))  # noqa: E501  # fmt: skip
-    assert export.point(tmp_path, *new)
-    assert not export.point(tmp_path, *old)
+    new, old = (published(tmp_path, n, f"2026-12-21T{h}:00:00+00:00")[0] for n, h in (("b", 21), ("a", 20)))  # noqa: E501  # fmt: skip
+    assert export.point(tmp_path, new, sha256_file(new / "manifest.json"))
+    assert not export.point(tmp_path, old, sha256_file(old / "manifest.json"))
     assert json.loads((tmp_path / "latest.json").read_text())["folder"] == "exports/b"
     found = run.last_export(tmp_path)
     assert found is not None and found["day"] == "2026-12-21"
@@ -538,10 +594,10 @@ def test_only_real_failures_are_counted(tmp_path: Path, monkeypatch: pytest.Monk
 
 
 def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    (tmp_path / "done.json").write_text(json.dumps({"export": None}))
     assert run.witness(tmp_path) is None  # a day without games has no export
     folder, _ = published(tmp_path, "a", "2026-12-21T20:00:00+00:00")
-    (tmp_path / "steps").mkdir()
-    (tmp_path / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(folder)}}))
+    (tmp_path / "done.json").write_text(json.dumps({"export": {"folder": str(folder)}}))
     asked = []
 
     def sign(directory: Path, manifest: Path) -> tuple[datetime, str, list[Any]]:
@@ -594,7 +650,9 @@ def served(root: Path, now: datetime, published: list[str | None], movement: str
     }  # fmt: skip
     (target / "manifest.json").write_text(json.dumps(manifest))
     (folder / "steps").mkdir()
-    (folder / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(target)}}))
+    (folder / "done.json").write_text(json.dumps({"no_games": False, "export": {
+        "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
+    }}))  # fmt: skip
     (folder / "steps/season.json").write_text(
         json.dumps({"checks": {"movement": {"observed": movement}}})
     )
@@ -659,6 +717,7 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
 
     def fake(graph: Any, folder: Path, arguments: list[str]) -> run.Result:
         given = dict(zip(arguments[::2], arguments[1::2], strict=False))
+        config.write_text(json.dumps({**raw, "model": "v10"}))  # an edit while the run goes on
         c = real(Path(given["--config"]))
         steps.copy(Path(given["--capture"]), folder / "capture")
         now = datetime.fromisoformat(given["--now"])
@@ -672,7 +731,9 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
         manifest = {"files": files, "as_of": given["--now"], "day": "2026-12-21"}
         (target / "manifest.json").write_text(json.dumps(manifest))
         (folder / "steps").mkdir()
-        (folder / "steps/export.json").write_text(json.dumps({"checks": {"folder": str(target)}}))
+        (folder / "steps/export.json").write_text(json.dumps({"checks": {
+            "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
+        }}))  # fmt: skip
         seen.append("--previous" in arguments)
         return run.Result()
 
@@ -691,6 +752,8 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
     made = run.start(real(config), config, DAY, CLOCK, "nightly", {
         "capture": str(tmp_path / "download"), "previous": str(tmp_path / "before"),
     })  # fmt: skip
+    games = json.loads((tmp_path / "output/exports/a/games.json").read_text())
+    assert games[0]["model"] == "joint"  # as it was when the run started
     if not fresh:
         shutil.rmtree(tmp_path / "before")
     stored_report(tmp_path, "2026-12-21T22:35:00+00:00")
@@ -699,3 +762,44 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
     result = run.replay(made, tmp_path / "again", fresh)
     assert result["files_that_differ"] == []
     assert seen == [True, False]
+
+
+# --- recovery ------------------------------------------------------------------------------------
+
+
+def test_an_interrupted_publication_is_finished_later(tmp_path: Path) -> None:
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    pointer = (c.output / "latest.json").read_text()
+    (c.output / "latest.json").unlink()
+    last = run.newest(c.output, DAY)
+    assert last is not None
+    run.serve(c.output, last)
+    assert (c.output / "latest.json").read_text() == pointer
+
+
+def test_the_next_tick_reports_a_changed_manifest_instead_of_accepting_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+    pointer = (c.output / "latest.json").read_text()
+    path = c.output / "exports/a/manifest.json"
+    path.write_text(path.read_text().replace('"joint"', '"v10"'))
+    monkeypatch.setattr(run.Config, "load", lambda path: c)
+    command = ["tick", "--config", str(tmp_path / "c.json"), "--now", CLOCK.isoformat()]
+    assert run.main(command) == 1
+    assert run.main(command) == 1
+    assert (c.output / "latest.json").read_text() == pointer
+    assert alerts(c) == ["the manifest of a changed after it was published",
+                         "latest.json does not match its export"]  # fmt: skip
+
+
+def test_a_failed_tick_still_checks_what_is_published(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:  # noqa: E501  # fmt: skip
+    now = datetime(2026, 12, 21, 23, 10, tzinfo=UTC)
+    c = served(tmp_path, now, ["2026-12-21T20:00:00+00:00"], "2026-12-21T16:00:00+00:00")
+
+    def fail(*_: Any) -> None:
+        raise run.RunError("broken")
+
+    monkeypatch.setattr(run.Config, "load", lambda path: c)
+    monkeypatch.setattr(run, "due", fail)
+    assert run.main(["tick", "--config", str(tmp_path / "c.json"), "--now", now.isoformat()]) == 1
+    assert alerts(c) == ["tick for 2026-12-21: broken",
+                         "starts within an hour, the injury report is old: ['0']"]  # fmt: skip

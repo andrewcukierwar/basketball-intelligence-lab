@@ -16,6 +16,18 @@ import numpy as np
 
 from bil.evaluation import m12_live_season as live
 
+LIMIT = 1e-9
+ARMS = {
+    "v10.json": {"plain", "v10", "v10_two_families"},
+    "joint.json": {"joint", "joint_context"},
+    "totals.json": {"full", "scorers"},
+}
+
+
+def within(gap: float, what: str) -> None:
+    if not gap <= LIMIT:  # also stops on NaN
+        raise SystemExit(f"{what} differs by {gap}")
+
 
 def forecasts(first: Path, second: Path, wanted: set[str] | None) -> None:
     for name in ("v10.json", "joint.json", "totals.json"):
@@ -23,14 +35,17 @@ def forecasts(first: Path, second: Path, wanted: set[str] | None) -> None:
             {arm: {str(int(g)): v for g, v in made.items()} for arm, made in saved.items()}
             for saved in (json.loads((p / name).read_text()) for p in (first, second))
         )
-        for arm in sorted(x.keys() & y.keys()):
+        if x.keys() != ARMS[name] or y.keys() != ARMS[name]:
+            raise SystemExit(f"{name} does not hold exactly {sorted(ARMS[name])}")
+        for arm in sorted(ARMS[name]):
             if wanted is None and x[arm].keys() != y[arm].keys():
                 raise SystemExit(f"{arm} covers different games")
             games = sorted(wanted if wanted is not None else x[arm])
-            gaps = [float(np.max(np.abs(np.subtract(x[arm][g], y[arm][g])))) for g in games]
-            print(
-                f"{arm}: {len(games)} games, {sum(g > 1e-9 for g in gaps)} changed, largest gap {max(gaps):.1e}"
-            )
+            gaps = [
+                float(np.max(np.abs(np.subtract(x[arm][g], y[arm][g], dtype=float)))) for g in games
+            ]
+            within(float(np.max(gaps)), arm)
+            print(f"{arm}: {len(games)} games agree, largest gap {max(gaps):.1e}")
 
 
 def walk(x: Any, y: Any, at: str, out: dict[str, float]) -> None:
@@ -48,6 +63,8 @@ def walk(x: Any, y: Any, at: str, out: dict[str, float]) -> None:
         walk(vars(x), vars(y), at, out)
     else:
         p, q = np.asarray(x), np.asarray(y)
+        if p.shape != q.shape:
+            raise SystemExit(f"{at} has another shape")
         if p.dtype.kind in "fiub":
             gap = float(np.nanmax(np.abs(p.astype(float) - q.astype(float)), initial=0))
             gap = max(gap, float((np.isnan(p.astype(float)) != np.isnan(q.astype(float))).any()))
@@ -60,18 +77,24 @@ def main(argv: Sequence[str]) -> int:
     first, second = Path(argv[0]), Path(argv[1])
     if len(argv) == 3:
         a, b = (live.load(p / "shared.pkl") for p in (first, second))
-        season = [g for g in b.pool if g.season == 2026 and g.day.isoformat() <= argv[2]]
-        ids = {g.game_id for g in season}
+        ids, live_ids = (
+            {g.game_id for g in s.pool if g.season == 2026 and g.day.isoformat() <= argv[2]}
+            for s in (a, b)
+        )
+        if ids != live_ids:
+            raise SystemExit("the two runs cover different games")
         gap = max(
             abs(a.minutes[k].get(p, 0) - m.get(p, 0))
             for k, m in b.minutes.items() if k[0] in ids for p in m.keys() | a.minutes[k].keys()
         )  # fmt: skip
+        within(gap, "minutes")
         print(f"minutes: {len(ids)} games, largest gap {gap:.1e}")
         forecasts(first, second, {str(i) for i in ids})
         return 0
     forecasts(first, second, None)
     found: dict[str, float] = {}
     walk(live.load(first / "day.pkl"), live.load(second / "day.pkl"), "day", found)
+    within(max(found.values()), max(found, key=lambda k: found[k]))
     print(
         f"lines, simulation and distributions: {len(found)} fields, largest gap {max(found.values()):.1e}"
     )

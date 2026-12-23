@@ -205,9 +205,11 @@ def start(c: Config, config: Path, day: date, now: datetime, kind: str, extra: M
                 "clock_given": False, **extra}  # fmt: skip
     write(folder / "run.json", {
         "kind": kind, "day": day.isoformat(), "now": now.isoformat(), "config": str(config),
-        "settings": json.loads(config.read_text()), **settings,
+        **settings,
     })  # fmt: skip
-    arguments = ["--config", str(config), "--folder", str(folder), "--day", day.isoformat(),
+    used = folder / "config.json"  # every step reads this copy, so a later edit cannot mix settings
+    used.write_bytes(config.read_bytes())
+    arguments = ["--config", str(used), "--folder", str(folder), "--day", day.isoformat(),
                  "--now", now.isoformat()]  # fmt: skip
     for name in ("capture", "previous", "nightly"):
         if settings[name]:
@@ -227,7 +229,10 @@ def start(c: Config, config: Path, day: date, now: datetime, kind: str, extra: M
     except Exception as error:
         write(folder / "failed.json", {"error": str(error)})
         raise
+    receipt = folder / "steps/export.json"  # a day without games has none
+    made = json.loads(receipt.read_text())["checks"] if receipt.exists() else None
     write(folder / "done.json", {
+        "export": made and {k: made[k] for k in ("folder", "manifest_sha256")},
         "no_games": result.no_games, "seconds": round(time.monotonic() - began, 1),
         "steps": result.timings,
         "peak_gb_of_one_step": max((t["peak_gb"] for t in result.timings.values()), default=0),
@@ -239,10 +244,15 @@ def start(c: Config, config: Path, day: date, now: datetime, kind: str, extra: M
 
 def serve(root: Path, folder: Path) -> None:
     """Point ``latest.json`` at a finished run's export, unless it already names a newer one."""
-    receipt = folder / "steps/export.json"
-    if receipt.exists():  # a day without games has none
-        target = Path(json.loads(receipt.read_text())["checks"]["folder"])
-        export.point(root, target, export.verify(target))
+    made = json.loads((folder / "done.json").read_text())["export"]
+    if made:
+        export.point(root, Path(made["folder"]), made["manifest_sha256"])
+
+
+def newest(root: Path, day: date) -> Path | None:
+    """The finished run of the day that used the latest information."""
+    passes = [*finished(root, day, "nightly"), *finished(root, day, "refresh")]
+    return max(passes, key=lambda p: json.loads((p / "run.json").read_text())["now"], default=None)
 
 
 def nightly(c: Config, config: Path, day: date, now: datetime, extra: Mapping[str, Any]) -> Path:
@@ -336,17 +346,17 @@ def problems(c: Config, now: datetime) -> tuple[list[str], dict[str, Any]]:
 
 def witness(made: Path) -> str | None:
     """Have an outside service sign the export's hash and the time. Only the hash is sent."""
-    receipt = made / "steps/export.json"
-    if not receipt.exists():
+    sealed = json.loads((made / "done.json").read_text())["export"]
+    if not sealed:
         return None  # no games
-    folder = Path(json.loads(receipt.read_text())["checks"]["folder"])
+    folder = Path(sealed["folder"])
     at, authority, _ = rfc3161_receipts.timestamp_with_fallback(folder, folder / "manifest.json")
     return f"{authority} {at.isoformat()}"
 
 
-def watch(c: Config, now: datetime) -> bool:
+def watch(c: Config, now: datetime, more: Sequence[str] = ()) -> bool:
     """Alert once about each new problem with what is published. True if anything is wrong."""
-    found, _ = problems(c, now)
+    found = [*more, *problems(c, now)[0]]
     if now.astimezone(ET).hour < SOURCE_DUE:  # the source may still be late without fault
         found = [p for p in found if p != UNFINISHED]
     path = c.output / "health.json"
@@ -370,14 +380,15 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     """Build a finished run again from what it kept. The export files must be the same.
 
     Settings, download, transactions page and injury reports come from the run's own folder, so
-    their sources may change or disappear. The night before only saves time: without it, or with
+    their sources may change or disappear. The reviewed data and sealed runs that the settings
+    name must still be there. The night before only saves time: without it, or with
     ``fresh``, the rating filter starts from the beginning.
     """
     run = json.loads((folder / "run.json").read_text())
     output.mkdir(parents=True)
     config = output / "config.json"
     config.write_text(json.dumps({
-        **run["settings"], "output": str(output), "reports": str(folder / "inputs/reports"),
+        **json.loads((folder / "config.json").read_text()), "output": str(output), "reports": str(folder / "inputs/reports"),
         "movements": str(folder / "inputs/movements"),
     }, indent=1) + "\n")  # fmt: skip
     previous = run["previous"] if run["previous"] and Path(run["previous"]).exists() else None
@@ -390,6 +401,18 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     })  # fmt: skip
     pair = [Path(json.loads((f / "steps/export.json").read_text())["checks"]["folder"]) for f in (folder, made)]  # noqa: E501  # fmt: skip
     return {"first": str(pair[0]), "again": str(pair[1]), "files_that_differ": differences(*pair)}
+
+
+def broken(c: Config, command: str, day: date, error: Exception, now: datetime) -> int:
+    """Alert about a failed command, then about what is still published."""
+    c.output.mkdir(parents=True, exist_ok=True)
+    alert(c.output, f"{command} for {day}: {error}")
+    if command == "tick":
+        try:
+            watch(c, now)
+        except Exception as worse:
+            alert(c.output, f"the health check failed: {worse}")
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -430,13 +453,17 @@ def main(argv: Sequence[str] | None = None) -> int:
              "clock_given": a.now is not None or a.day is not None}  # fmt: skip
     try:
         with only_one(c.output):
-            passes = [*finished(c.output, day, "nightly"), *finished(c.output, day, "refresh")]
-            for old in passes:  # in case the last run was cut off just before this
-                serve(c.output, old)
+            damaged = []
+            last = newest(c.output, day)
+            if last:  # in case it was cut off just before this
+                try:
+                    serve(c.output, last)
+                except (export.ExportError, OSError) as error:
+                    damaged.append(str(error))
             wanted = due(c, day, now) if a.command == "tick" else a.command
             if wanted is None:
                 print("nothing is due")
-                return watch(c, now)
+                return watch(c, now, damaged)
             made = (
                 nightly(c, config, day, now, extra) if wanted == "nightly"
                 else refresh(c, config, day, now, extra["clock_given"])
@@ -447,12 +474,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if a.command == "tick" and now.astimezone(ET).hour < SOURCE_DUE:
             print(f"waiting: {reason}")
             return 0
-        alert(c.output, f"{a.command} for {day}: {reason}")
-        return 1
+        return broken(c, a.command, day, reason, now)
     except Exception as error:  # every failure must reach the alert file
-        c.output.mkdir(parents=True, exist_ok=True)
-        alert(c.output, f"{a.command} for {day}: {error}")
-        return 1
+        return broken(c, a.command, day, error, now)
     signed = None
     if c.witness and not extra["clock_given"]:  # a signature on a rebuilt past day means nothing
         try:

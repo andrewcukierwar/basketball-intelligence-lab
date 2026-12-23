@@ -393,7 +393,7 @@ python -m bil.live.run replay  --folder RUN --output NEW   # --fresh also ignore
 
 - Each game only uses reports that were both printed and retrieved at least 30 minutes before its tip-off, even if a run is later.
   The daily source file has no retrieval times, so its rows count from the time printed on them.
-- After every `tick`, also when nothing was due, the job checks what is published. A new problem adds one line to `alerts.jsonl`; `health.json` holds the current list.
+- After every `tick`, also when nothing was due or a build failed, the job checks what is published. Only a quiet wait for a late source skips this. A new problem adds one line to `alerts.jsonl`; `health.json` holds the current list.
 - The report store captures once an hour, so a 7:00 game uses the 6:00 report. Past-season tests could use the 6:30 one.
 - Early games are the weak spot: the sources updated between 7:30 and 13:50 on the days checked, so a noon game can come too early.
 
@@ -409,8 +409,8 @@ A refresh clones the night's season folder, swaps in the new reports and repeats
 
 Nothing is published and the last good export stays in place when:
 
-- the transactions page was last captured over 36 hours ago;
-- for a refresh: the night's files changed, or other code made them;
+- the transactions page was last captured over 36 hours ago, at the nightly build or at a refresh;
+- for a refresh: the night's export, receipts, download or files changed, or other code made them;
 - the source lacks a finished game's score, box scores or play-by-play;
 - a possession, schedule or table check fails, or a row from the last build has disappeared;
 - a model misses any of its sealed 2021-22 to 2025-26 forecasts by more than 0.000001 (totals: 0.0001);
@@ -428,7 +428,7 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 | Problem | What to do |
 | --- | --- |
 | `source not complete` after 14:00 | Check the named games. If one was postponed and will never have data, run `nightly --allow-missing GAME`. Otherwise wait: `tick` keeps trying |
-| `the transactions page was last captured` | Check the capture job (#489). To publish anyway with old rosters, run `nightly --accept-stale-movements` |
+| `the transactions page was last captured` | Check the capture job (#489). To publish anyway with old rosters, run `nightly --accept-stale-movements`; that day's refreshes then accept it too |
 | `other code made` or `changed after it was made` | Run `nightly` again; a refresh only continues a night made by the same code |
 | `the source dropped rows` | Compare `revisions` with the source. If the removal is right, run `nightly --accept-lost-rows` |
 | `failed its checks` or `accounting checks failed` | The source changed shape. Do not override; open an issue with the log |
@@ -448,7 +448,7 @@ Every failure adds a line to `<output>/alerts.jsonl` with the failed step. Its f
 ## Replay
 
 `replay` rebuilds a finished run in a new folder and lists any export file that differs. The list must be empty. Manifests are left out because they hold clock times.
-Everything comes from the run's own folder: settings, download, transactions page, injury reports and clock. A refresh also reads its night's folder.
+The run's own folder supplies the settings, download, transactions page, injury reports and clock. The reviewed data and sealed runs named in the settings must still exist. A refresh also reads its night's folder.
 The night before only saves time: without it, the rating filter starts from the beginning and gives the same files.
 
 ## Installing (needs approval)

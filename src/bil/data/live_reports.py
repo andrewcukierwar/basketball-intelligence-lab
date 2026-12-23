@@ -219,6 +219,7 @@ def update(
     result = {
         "now": now.isoformat(), "latest_report": stamp.isoformat() if stamp else None,
         "captures": used, "captures_skipped": skipped, "too_late_for": late, "rows_added": added, "names_without_a_number": sorted(missing),
+        "clock": "stored reports by retrieval time, the daily source file by printed time",
         "teams_not_submitted": sorted(t for (t,) in waiting),
     }  # fmt: skip
     if compare:

@@ -104,6 +104,11 @@ def newest_movement(store: Path, now: datetime, inputs: Path) -> tuple[Path, dat
     raise ValueError("no usable capture of the transactions page")
 
 
+def check_movement(seen: datetime, now: datetime, allowed: bool) -> None:
+    if now - seen > MOVEMENT_AGE and not allowed:
+        raise ValueError(f"the transactions page was last captured {seen.isoformat()}")
+
+
 def keep_reports(store: Path, inputs: Path, day: date, now: datetime) -> Path:
     """Copies of every injury report this run may use, laid out as in the store."""
     inputs.mkdir(parents=True)
@@ -179,8 +184,7 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], check=True, capture_output=True, text=True
     ).stdout.strip()
     movement = newest_movement(c.movements, a.now, a.folder / "inputs/movements")
-    if a.now - movement[1] > MOVEMENT_AGE and not a.accept_stale_movements:
-        raise ValueError(f"the transactions page was last captured {movement[1].isoformat()}")
+    check_movement(movement[1], a.now, a.accept_stale_movements)
     extension.build(c.main, folder, capture, movement, c.panel, through, commit, ROOT)
     audit = season_audit.run(folder, [])
     problems = [
@@ -211,25 +215,45 @@ def ratings(c: Config, a: argparse.Namespace) -> dict[str, Any]:
 
 
 def verified(night: Path) -> dict[str, str]:
-    """Hashes of a finished night's receipts, after checking its files and that this code made them."""
+    """Hashes of a finished night's receipts, after checking that this code made them.
+
+    ``done.json`` names the sealed export, its manifest names the receipts, and those name the
+    files a refresh reads, down to the download.
+    """
     if not (night / "done.json").exists():
         raise ValueError(f"{night.name} did not finish")
+    sealed = json.loads((night / "done.json").read_text())["export"]
+    manifest = Path(sealed["folder"]) / "manifest.json"
+    if sha256_file(manifest) != sealed["manifest_sha256"]:
+        raise ValueError(f"the export of {night.name} changed after it was made")
+    listed = json.loads(manifest.read_text())["steps"]
     tree, found = weekly.source_tree(), {}
     for step in ("season", "ratings", "prepare", "impact"):
         path = night / f"steps/{step}.json"
+        if sha256_file(path) != listed[step]:
+            raise ValueError(f"the {step} receipt of {night.name} changed after it was made")
         record = json.loads(path.read_text())
         if record["source_tree"] != tree:
             raise ValueError(f"other code made {night.name}: run nightly again")
         for name, digest in record["files"].items():
             if sha256_file(night / name) != digest:
                 raise ValueError(f"{name} of {night.name} changed after it was made")
-        found[step] = sha256_file(path)
+        found[step] = listed[step]
+        if step == "season":
+            capture = night / "capture"
+            if sha256_file(capture / "capture.json") != record["checks"]["capture_sha256"]:
+                raise ValueError(f"the download of {night.name} changed after it was made")
+            sdv_live.load_capture(capture)  # checks every file
     return found
 
 
 def reports(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     """A copy of the night's season folder with the newest injury reports."""
     folder, receipts = a.folder / "season", verified(a.nightly)
+    night = json.loads((a.nightly / "steps/season.json").read_text())["checks"]
+    allowed = json.loads((a.nightly / "run.json").read_text())["accept_stale_movements"]
+    seen = datetime.fromisoformat(night["movement"]["observed"])
+    check_movement(seen, a.now, allowed)  # it can grow too old between the night and now
     copy(a.nightly / "season", folder)
     kept = keep_reports(c.reports, a.folder / "inputs/reports", a.day, a.now)
     made = live_reports.update(folder, a.nightly / "capture", kept, a.day, a.now)

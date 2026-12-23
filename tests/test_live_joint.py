@@ -7,6 +7,7 @@ pinned files, v10's box prior and the final regression, which both sides share.
 
 from __future__ import annotations
 
+import math
 import pickle
 from pathlib import Path
 from types import SimpleNamespace
@@ -86,7 +87,8 @@ def now(monkeypatch: pytest.MonkeyPatch) -> dict[str, World]:
     def forecast(shared: Any, arms: Any, weights: Any, sides: Any) -> dict[int, Forecast]:
         net, tilt, product = model.side_features(sides)
         mixed = {g: sum(w * arms[k][g] for k, w in weights.items()) for g in sides}
-        return {g: Forecast(mixed[g] + net[g] / 3 + tilt[g] / 7 + product[g], 0.5) for g in sides}
+        made = {g: mixed[g] + net[g] / 3 + tilt[g] / 7 + product[g] for g in sides}
+        return {g: Forecast(m, 1 / (1 + math.exp(-m / 12))) for g, m in made.items()}
 
     def adjusted(shared: Any, made: Any, spreads: Any) -> dict[int, Forecast]:
         wide = {i: sum(spreads[day].values()) for i, day in enumerate(sorted(spreads), 1)}
@@ -122,8 +124,9 @@ def close(a: dict[str, dict[int, Forecast]], b: dict[str, dict[int, Forecast]]) 
     assert a.keys() == b.keys()
     for arm in a:
         assert a[arm].keys() == b[arm].keys()
-        gaps = [abs(f.margin - b[arm][g].margin) for g, f in a[arm].items()]
-        assert max(gaps) < 1e-9
+        for g, f in a[arm].items():
+            assert abs(f.margin - b[arm][g].margin) < 1e-9
+            assert abs(f.probability - b[arm][g].probability) < 1e-9
 
 
 def night(world: World, folder: Path, saved: Any = None) -> tuple[joint.Prepared, Any, int | None]:
@@ -156,7 +159,8 @@ def test_the_days_own_box_scores_do_not_matter(tmp_path: Path, now: dict[str, Wo
         assert after == DAYS[n - 2][1]
         made.append(joint.refresh(ready, world.shared(20.0)))
     assert made[0] == made[1]
-    now["world"].logs.day[:] -= 1  # the same change to the day before does matter
+    # The same box scores do matter once they are dated a day earlier.
+    now["world"].logs.day[now["world"].logs.day == DAYS[n][1]] -= 1
     assert joint.refresh(night(now["world"], tmp_path / "moved")[0], world.shared(20.0)) != made[0]
 
 

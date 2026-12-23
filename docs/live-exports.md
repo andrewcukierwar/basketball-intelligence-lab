@@ -22,7 +22,8 @@ then only that folder.
 | `clock_given` | True when someone set the date or time by hand, as in a replay |
 | `source_tree`, `steps` | Code version, and hashes of each step's receipt |
 | `nightly`, `nightly_steps` | The night a refresh continued, and the hashes of its receipts |
-| `reports` | Injury report captures used, newest report time, teams that had not submitted, and reports that came too late for a game |
+| `reports` | Injury report captures used, newest report time, teams that had not submitted, reports that came too late for a game, and `clock`: which time decides whether a report was early enough |
+| `config_sha256` | Hash of the settings copy the run used |
 | `files` | Rows and SHA-256 of every file |
 
 If outside timestamps are on, `manifest.tsr` is a signed receipt (RFC 3161) for the hash of `manifest.json`. A missing receipt does not affect the data.

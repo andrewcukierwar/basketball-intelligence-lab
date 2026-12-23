@@ -260,16 +260,24 @@ def verify(folder: Path) -> dict[str, Any]:
     return manifest
 
 
-def point(root: Path, folder: Path, manifest: Mapping[str, Any]) -> bool:
-    """Move ``latest.json`` to ``folder`` unless it already names a newer export."""
+def point(root: Path, folder: Path, digest: str) -> bool:
+    """Move ``latest.json`` to ``folder`` unless it already names this export or a newer one.
+
+    ``digest`` is the manifest's hash from when it was written, not from now.
+    """
+    if sha256_file(folder / "manifest.json") != digest:
+        raise ExportError(f"the manifest of {folder.name} changed after it was published")
+    manifest = verify(folder)
     path = root / "latest.json"
-    if path.exists() and json.loads(path.read_text())["as_of"] > manifest["as_of"]:
-        return False
+    if path.exists():
+        now = json.loads(path.read_text())
+        if now["as_of"] > manifest["as_of"] or now["manifest_sha256"] == digest:
+            return False
     temporary = path.with_suffix(".new")
     temporary.write_text(json.dumps({
         "schema": SCHEMA, "as_of": manifest["as_of"], "day": manifest["day"],
         "folder": str(folder.relative_to(root)),
-        "manifest_sha256": sha256_file(folder / "manifest.json"),
+        "manifest_sha256": digest,
     }, indent=1) + "\n")  # fmt: skip
     os.replace(temporary, path)
     return True
@@ -315,7 +323,7 @@ def publish(c: Any, folder: Path, nightly: Path, day: date, now: datetime, tree:
         "data_through": record["through"], "model": c.model, "shadows": list(c.shadows),
         "totals": c.totals, "source_tree": tree, "reports": record["reports"],
         "steps": {p.stem: sha256_file(p) for p in sorted((folder / "steps").glob("*.json"))},
-        "nightly": nightly.name,
+        "config_sha256": sha256_file(folder / "config.json"), "nightly": nightly.name,
         "nightly_steps": json.loads(earlier.read_text())["checks"]["nightly_steps"]
         if earlier.exists() else None,
         "files": files,
@@ -323,4 +331,9 @@ def publish(c: Any, folder: Path, nightly: Path, day: date, now: datetime, tree:
     write(staging / "manifest.json", manifest)
     os.replace(staging, target)
     verify(target)
-    return {"folder": str(target), "rows": {k: len(v) for k, v in tables.items()}}
+    digest = sha256_file(target / "manifest.json")
+    return {
+        "folder": str(target),
+        "manifest_sha256": digest,
+        "rows": {k: len(v) for k, v in tables.items()},
+    }
