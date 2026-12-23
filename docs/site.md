@@ -40,6 +40,7 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `props/<game>.json`, `.bin` | Players' ranges, and every simulated draw as one byte a number |
 | `inplay.json`, `replays/<game>.json` | Today's first quarters and halves, and this season's games forecast after every play |
 | `record.json` | Track Record, with the totals against closing lines |
+| `explore.json`, `explore/<table>.json` | The flat tables of the explore page and what each column means |
 | `impact.json` | JALEN next to other public ratings on Hoop Impact Bench's test |
 
 ## Players
@@ -185,6 +186,18 @@ picks gave.
   - **paused**: the newest file cannot be read, contradicts itself or is older than one already used.
 - `now.json` holds each game's forecast and chart together, so they always agree. `<day>/<game id>.jsonl` logs every changed forecast, including corrections. After a restart the watcher goes on from that log.
 - `python -m bil.live.watch --live DIR --score` checks the logged games against the schedule, scores their forecasts by part of the game and reports the delays. Do this before any public release.
+
+## Explore (#890)
+
+`/explore` lets a reader draw, filter and sort the site's numbers, or ask in SQL. Everything runs in the browser; the server only sends files.
+
+- `bil.site.explore` writes seven flat tables: `players`, `skills`, `history`, `play_types`, `matchups`, `hindsight` and `teams`. They repeat what the player and team pages show. No salary and no betting data is in them.
+  To add a column, add it there with its meaning: the menus, the SQL tables and the copied text all come from that list.
+- **Build** filters and draws in plain JavaScript. **Write SQL** turns the same question into SQL and runs it in DuckDB-WASM, which is served from our own files and loads only when needed (35 MB).
+- **SQL is read-only.** A statement must be a single question, runs in a read-only transaction, and stops after 15 seconds or 5,000 rows. File and network access are switched off once the tables are in, and nothing contacts DuckDB's servers. The hindsight notice follows the query plan, so it appears however the SQL names that table.
+- **The address holds the whole view**, so a link reproduces its chart, filters and SQL. It opens the newest edition, so the numbers move on.
+- **Copy schema for your AI** copies the tables, column meanings, sample rows and rules of the current edition, for use in any assistant. The site calls no language model.
+- A text color gets three colors for its most common values and grey for the rest; more could not be told apart. A chart draws at most 3,000 points or 30 bars.
 
 ## Track Record
 

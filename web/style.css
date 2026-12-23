@@ -612,3 +612,110 @@ button.plain {
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 0 40px;
 }
+.explored {
+  margin: 12px 0;
+}
+.explored .plot circle {
+  fill-opacity: 0.8;
+  stroke-width: 0.8;
+}
+.explored .plot .near {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  pointer-events: none;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 0.85rem;
+}
+.legend i {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+.legend .shades {
+  width: 120px;
+  border-radius: 3px;
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.presets button {
+  border: 1px solid var(--blue);
+  padding: 6px 12px;
+}
+.presets button[aria-pressed="true"] {
+  background: var(--blue);
+  color: var(--paper);
+}
+.sql,
+.sql textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.sql textarea {
+  font:
+    0.9rem/1.5 ui-monospace,
+    Menlo,
+    monospace;
+  padding: 10px;
+  margin-top: 4px;
+}
+.asks fieldset {
+  display: flex;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.asks fieldset input {
+  width: 8em;
+}
+pre.warn {
+  white-space: pre-wrap;
+}
+.meanings div {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 3fr;
+  gap: 12px;
+}
+.meanings dd {
+  margin: 0;
+}
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 12px 0;
+}
+.asks legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.hint {
+  font-size: 0.85rem;
+  color: #46566b;
+}
+.presets + .bar {
+  margin-top: 16px;
+}
+.outlier {
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+  pointer-events: none;
+  font-size: 12px;
+}
+.asks fieldset button {
+  font-size: 1.3rem;
+  padding: 0 8px;
+}

@@ -22,7 +22,7 @@ export function Bars({ rows, format = signed, label }) {
   return (
     <ul className="bars" aria-label={label}>
       {rows.map((r) => (
-        <li key={r.name}>
+        <li key={r.id ?? r.name}>
           <span>{r.name}</span>
           <i aria-hidden="true">
             <b

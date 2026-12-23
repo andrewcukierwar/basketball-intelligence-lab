@@ -11,6 +11,7 @@ import { Season } from "./season.jsx";
 import { Props } from "./props.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
+import { Explore } from "./explore.jsx";
 import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
 import "./style.css";
@@ -29,11 +30,16 @@ const section = path.startsWith("/players/")
     ? "/teams"
     : path.startsWith("/forecasts/")
       ? "/forecasts"
-      : path.startsWith("/research/")
+      : path.startsWith("/research/") || path === "/explore"
         ? "/research"
         : path;
 
 const tools = [
+  [
+    "/explore",
+    "Explore the numbers",
+    "Draw, filter and sort every table yourself, or ask in SQL. It runs in your browser, and a link keeps what you made.",
+  ],
   [
     "/research/live",
     "During the game",
@@ -85,7 +91,7 @@ function Hub() {
   );
 }
 
-function Page() {
+function Page({ edition }) {
   const profile = path.match(/^\/players\/(\d+)$/);
   if (path === "/" || profile)
     return (
@@ -116,6 +122,12 @@ function Page() {
       <Load url={"/api/games/" + game[1]}>{(data) => <Game g={data} />}</Load>
     );
   if (path === "/research") return <Hub />;
+  if (path === "/explore")
+    return (
+      <Load url="/api/explore">
+        {(data) => <Explore data={data} edition={edition} />}
+      </Load>
+    );
   if (path === "/research/fantasy")
     return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
   if (path === "/research/live") return <InPlay />;
@@ -199,7 +211,7 @@ function App() {
       <Notice edition={edition} />
       <main>
         <Edition value={edition.id}>
-          <Page />
+          <Page edition={edition} />
         </Edition>
       </main>
       <footer>
