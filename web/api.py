@@ -183,7 +183,7 @@ def replay(game: str, edition: str | None = None) -> object:
 
 @app.get("/api/props/{game}")
 def prop_list(game: str, edition: str | None = None) -> object:
-    """Players of one of today's games with ranges of their stats from 5,000 simulated games."""
+    """Players of one of today's games with ranges of their stats, from ``draws`` simulated games."""
     return {k: v for k, v in _props(game, edition).items() if k != "order"}
 
 
@@ -218,7 +218,10 @@ def chance(
     leg: Annotated[list[str], Query(min_length=1, max_length=props.MOST_LEGS)],
     edition: str | None = None,
 ) -> object:
-    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``."""
+    """The chance of ``leg=203999:pts:over:25`` (25 or more) and ``leg=total:under:220``.
+
+    ``draws`` counts the simulated games in which the least likely of these players plays.
+    """
     try:
         legs: list[dict[str, Any]] = []
         for one in leg:
