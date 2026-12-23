@@ -814,7 +814,9 @@ def test_a_failed_tick_still_checks_what_is_published(tmp_path: Path, monkeypatc
                          "starts within an hour, the injury report is old: ['0']"]  # fmt: skip
 
 
-@pytest.mark.parametrize("record", ["", '{"no_games": false, "exp'])
+@pytest.mark.parametrize(
+    "record", ["", '{"no_games": false, "exp', "null", '{"no_games": false, "export": {}}']
+)
 def test_a_half_written_finish_is_not_served_and_does_not_block_a_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, record: str) -> None:  # noqa: E501  # fmt: skip
     c = served(tmp_path, CLOCK, ["2026-12-21T23:00:00+00:00"], "2026-12-21T16:00:00+00:00")
     pointer = (c.output / "latest.json").read_text()

@@ -11,6 +11,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -84,7 +85,8 @@ class Config:
 def copy(source: Path, target: Path) -> None:
     """A clone on APFS, so it takes almost no space. Links stay links."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["/bin/cp", "-Rc", str(source), str(target)], check=True)
+    flags = "-Rc" if sys.platform == "darwin" else "-RP"
+    subprocess.run(["/bin/cp", flags, str(source), str(target)], check=True)
 
 
 def newest_movement(store: Path, now: datetime, inputs: Path) -> tuple[Path, datetime]:
@@ -215,6 +217,16 @@ def ratings(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     return m12_live_ratings.build(folder / "data", panel, c.ratings, config, folder / "684")
 
 
+def sealed_manifest(run: Path) -> dict[str, Any]:
+    """The manifest of a finished run's export, if it is still the one ``done.json`` names."""
+    sealed = json.loads((run / "done.json").read_text())["export"]
+    path = Path(sealed["folder"]) / "manifest.json"
+    if sha256_file(path) != sealed["manifest_sha256"]:
+        raise ValueError(f"the export of {run.name} changed after it was made")
+    manifest: dict[str, Any] = json.loads(path.read_text())
+    return manifest
+
+
 def verified(night: Path) -> dict[str, str]:
     """Hashes of a finished night's receipts, after checking that this code made them.
 
@@ -223,11 +235,7 @@ def verified(night: Path) -> dict[str, str]:
     """
     if not (night / "done.json").exists():
         raise ValueError(f"{night.name} did not finish")
-    sealed = json.loads((night / "done.json").read_text())["export"]
-    manifest = Path(sealed["folder"]) / "manifest.json"
-    if sha256_file(manifest) != sealed["manifest_sha256"]:
-        raise ValueError(f"the export of {night.name} changed after it was made")
-    listed = json.loads(manifest.read_text())["steps"]
+    listed = sealed_manifest(night)["steps"]
     tree, found = weekly.source_tree(), {}
     for step in ("season", "ratings", "prepare", "impact"):
         path = night / f"steps/{step}.json"

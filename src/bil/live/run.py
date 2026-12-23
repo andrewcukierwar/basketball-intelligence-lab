@@ -32,7 +32,7 @@ from bil.evaluation import rfc3161_receipts
 from bil.evaluation.sub13_development import private_output, write
 from bil.live import export
 from bil.live.export import REPORT_AGE
-from bil.live.steps import MOVEMENT_AGE, NO_GAMES, NOT_READY, Config
+from bil.live.steps import MOVEMENT_AGE, NO_GAMES, NOT_READY, Config, sealed_manifest
 
 ET = ZoneInfo("America/New_York")
 LIMIT = 3600.0  # seconds for one step
@@ -172,8 +172,12 @@ def alert(root: Path, message: str) -> None:
 def ended(folder: Path) -> bool:
     """True if the run wrote its whole completion record."""
     try:
-        return "export" in json.loads((folder / "done.json").read_text())
-    except (OSError, ValueError):
+        record = json.loads((folder / "done.json").read_text())
+        made = record["export"]
+        return isinstance(record["no_games"], bool) and (
+            made is None or {"folder", "manifest_sha256"} <= made.keys()
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
 
 
@@ -399,9 +403,7 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     ``fresh``, the rating filter starts from the beginning.
     """
     run = json.loads((folder / "run.json").read_text())
-    sealed = Path(json.loads((folder / "done.json").read_text())["export"]["folder"])
-    manifest = json.loads((sealed / "manifest.json").read_text())
-    if sha256_file(folder / "config.json") != manifest["config_sha256"]:
+    if sha256_file(folder / "config.json") != sealed_manifest(folder)["config_sha256"]:
         raise RunError(f"the settings of {folder.name} changed after it was made")
     output.mkdir(parents=True)
     config = output / "config.json"
