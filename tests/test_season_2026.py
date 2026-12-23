@@ -336,7 +336,7 @@ def test_market_coverage_counts_games_without_showing_prices(tmp_path: Path) -> 
         )
         for g, p, values in (
             ("a", "100", ("-3.5", "220.5", "-160", "140")),
-            ("b", "100", ("2.0", "NULL", "-120", "100")),
+            ("b", "100", ("2.0", "'nan'::DOUBLE", "-120", "100")),
             ("a", "58", ("-4", "221", "-170", "150")),
         )
     )

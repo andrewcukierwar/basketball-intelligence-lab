@@ -13,10 +13,10 @@ games from October 20 to December 21, 2026. All pins and audit numbers are in
 | Check | Result |
 | --- | --- |
 | Games with box scores, play-by-play, shots, schedule and matchups | 434 of 434 |
-| Games with usable possessions | 372 of 434 (85.7%) |
+| Games with usable possessions | 374 of 434 (86.2%) |
 | Possession accounting checks | 28 checks, 0 violations |
 | Schedule rows compared with the existing release | 684 rows, 0 differences |
-| Columns missing or changed in type from 2025-26 | 0 |
+| Columns missing, changed in type or newly empty, except as listed in [Known gaps](#known-gaps) | 0 |
 | NaN or infinite values | 0 |
 | Earlier rows changed by later games | 0 (see [Clocks](#clocks)) |
 | Games with an official injury report 30 minutes before the tip | 434 of 434 |
@@ -40,23 +40,23 @@ file and no existing data file changes. `bil.models.m12_live_ratings` adds a 202
 - **Play-by-play:** 621,881 of 621,887 archive rows have a match in the mirror.
 - **Shots:** 219,159 of 219,160 match. The shot-zone rule agrees with the archive on all 657,388
   shots from 2023-24 to 2025-26. `SHOT_ZONE_AREA` is left blank because nothing reads it.
-- **Possessions:** on the 1,083 games both builds accept, 2,164 of 2,166 team-game possession counts
-  are equal and two differ by one. Court time is identical for all 23,430 player-games.
+- **Possessions:** on the 1,123 games both builds accept, 2,244 of 2,246 team-game possession counts
+  are equal and two differ by one. Court time is identical for all 24,327 player-games.
 - **#684 ratings:** the extension code reproduces all 106,557 rows for 2025-26 byte for byte.
 
 ## Games without possessions
 
-62 games are quarantined, for these reasons:
+60 games are quarantined, for these reasons:
 
 | Reason | Games |
 | --- | --- |
-| A name or an unlabelled jump ball the parser cannot settle | 50 |
+| A name or an unlabelled jump ball the parser cannot settle | 48 |
 | An action label the parser does not know | 6 |
 | Parser error | 3 |
 | Period score, missing period end, or unresolved substitution | 1 each |
 
 The archive's liveData feed settled most such games in 2025-26, where 99% were accepted. No mirror
-carries it for this season. The same path accepts 88% of 2025-26. 2017-18, a training season, has
+carries it for this season. The same path accepts 91% of 2025-26. 2017-18, a training season, has
 86%.
 
 These games are still forecast, and their box scores, matchups and results are used. Only their
@@ -70,12 +70,13 @@ ESPN's play-by-play agrees on every named jump ball but does not name the blank 
 ## Clocks
 
 - **Later games change nothing.** The extension was also built as of December 3 and December 16.
-  Rows for the same games are identical in every derived table. Matchup and player-game sums agree
-  within 1e-9.
-- **One exception, in which games are readable.** The frozen parser learns printed names from the
-  season's play-by-play. Five games before December 3 become readable only once a substitute's name
-  has appeared later; two after December 16. This decides whether a game can be read, not what
-  happened in it. A live run on those dates would have had slightly fewer possessions.
+  Rows for the same games are identical in every derived table and every column of the possession
+  panel, including the luck targets. The #684 ratings were compared for December 3. Matchup and
+  player-game sums agree within 1e-9.
+- **Printed names use the past only.** The frozen parser normally learns names from the whole
+  season's play-by-play. That made a few early games readable only because of later ones, which also
+  moved their luck targets. Each game now uses each listed player's own name and the forms printed by the
+  game's date.
 - **Injury reports** use the time printed on the NBA's own report. Every one used is at or before 30
   minutes ahead of ESPN's scheduled tip. The median age at the cutoff is 0 minutes and the 90th
   percentile is 30. In 2025-26 the rate of team sides without a report was 1.1%; this season it is

@@ -1766,5 +1766,5 @@ V2 remains the event source of record.
 - **Context.** Every M12 candidate checks its inputs against hashes in frozen code, and those stop at 2025-26. Editing the frozen modules would break the freezes that pin their hashes.
 - **Decision.** Build 2026-27 in a separate folder of links plus new files, with the existing builders. `season_extension.register` verifies each new file against `extension.json` and adds its pin for one process. Frozen source and existing data stay as they are.
 - **Sources.** GitHub-published mirrors and files the maintainer's jobs already captured. No NBA host is contacted. 2026-27 market lines are evaluation-only gap fill under ADR-0084.
-- **Consequences.** 372 of 434 games have usable possessions, against 99% last season, because no mirror carries liveData. The other games are still forecast. Any run on 2026-27 must name the `extension.json` hash it used.
+- **Consequences.** 374 of 434 games have usable possessions, against 99% last season, because no mirror carries liveData. The other games are still forecast. Any run on 2026-27 must name the `extension.json` hash it used.
 - **Links:** [report](research/m12-season-2026.md), [#861](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/861)

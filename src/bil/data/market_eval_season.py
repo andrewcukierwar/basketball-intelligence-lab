@@ -15,6 +15,7 @@ import json
 import urllib.request
 from collections.abc import Collection
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,7 @@ def lines(folder: Path) -> dict[str, dict[str, dict[str, float | None]]]:
     for game, *values in rows:
         if game in out:
             raise ValueError(f"two DraftKings rows for game {game}")
-        numbers = [None if v is None else float(v) for v in values]
+        numbers = [float(v) if v is not None and isfinite(v) else None for v in values]
         out[game] = {
             "open": dict(zip(FIELDS, numbers[:4], strict=True)),
             "close": dict(zip(FIELDS, numbers[4:], strict=True)),
