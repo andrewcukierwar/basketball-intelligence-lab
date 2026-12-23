@@ -224,16 +224,30 @@ def stage(name: str) -> Any:
     return run
 
 
+def saved_filter(night: Path) -> Any:
+    """Last night's filter state, if this same code wrote it and it is intact. Else start over."""
+    receipt, state = night / "steps/prepare.json", night / "filter.pkl"
+    if not receipt.exists() or not state.exists():
+        return None
+    record = json.loads(receipt.read_text())
+    if record["source_tree"] != weekly.source_tree():
+        return None
+    return live.load(state) if record["files"].get(state.name) == sha256_file(state) else None
+
+
 def prepare(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     folder = enter(a)
     shared = live.load(a.folder / "shared.pkl")
     data = live.isolate(folder / "data", a.folder / "isolated")
-    made = joint.prepare(
+    saved = saved_filter(a.previous.parent) if a.previous else None
+    made, kept, after = joint.prepare(
         shared, data, folder / "684/ratings.csv", folder / extension.PANEL_CACHE,
-        a.folder / "ratings.parquet",
+        a.folder / "ratings.parquet", saved,
     )  # fmt: skip
     live.save(a.folder / "prepared.pkl", made)
+    live.save(a.folder / "filter.pkl", kept)
     return {
+        "continued_after": date.fromordinal(after).isoformat() if after else None,
         "days": len(made.snapshots),
         "last_day": date.fromordinal(max(made.snapshots)).isoformat(),
     }  # noqa: E501
@@ -334,7 +348,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "v10": (stage("v10"), live.WRITES["v10"]),
     "minutes": (stage("minutes"), live.WRITES["minutes"]),
     "totals": (stage("totals"), live.WRITES["totals"]),
-    "prepare": (prepare, ("prepared.pkl", "ratings.parquet")),
+    "prepare": (prepare, ("prepared.pkl", "ratings.parquet", "filter.pkl")),
     "joint": (joint_games, ("joint.json",)),
     "played": (played, ("played.pkl",)),
     "downstream": (downstream, ("day.pkl",)),

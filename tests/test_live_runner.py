@@ -423,6 +423,7 @@ def joint_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamesp
     monkeypatch.setattr(weekly, "forecast", head)
     monkeypatch.setattr(weekly, "arm_forecasts", every_arm)
     monkeypatch.setattr(batch, "rate", lambda *_: snapshots)
+    monkeypatch.setattr(joint, "rate", lambda *_: (snapshots, None, None))
     monkeypatch.setattr(live, "adjusted", lambda s, made, spreads: {
         g: Forecast(f.margin + sum(spreads[DAY].values()), f.probability) for g, f in made.items()
     })  # fmt: skip
@@ -431,7 +432,7 @@ def joint_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamesp
 
 def test_a_refresh_equals_a_batch_build_on_the_new_minutes(tmp_path: Path, joint_world: SimpleNamespace) -> None:  # noqa: E501  # fmt: skip
     night_time, evening = joint_world.shared(30.0), joint_world.shared(12.0)
-    ready = joint.prepare(night_time, *joint_world.paths, tmp_path / "ratings.parquet")
+    ready = joint.prepare(night_time, *joint_world.paths, tmp_path / "ratings.parquet")[0]
     for shared in (night_time, evening):
         whole = batch.build(shared, *joint_world.paths)
         batch.write_ratings(whole.ratings, tmp_path / "again.parquet")
@@ -491,3 +492,22 @@ def test_only_the_manifest_is_sent_for_an_outside_timestamp(tmp_path: Path, monk
     assert run.witness(tmp_path) == f"freetsa {CLOCK.isoformat()}"
     assert asked == [(folder, folder / "manifest.json")]
     export.verify(folder)  # the receipt beside the files does not break the check
+
+
+def test_only_an_intact_state_from_the_same_code_is_continued(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    monkeypatch.setattr(weekly, "source_tree", lambda: "tree")
+    assert steps.saved_filter(tmp_path) is None
+    live.save(tmp_path / "filter.pkl", "state")
+    (tmp_path / "steps").mkdir()
+
+    def receipt(tree: str, digest: str) -> None:
+        record = {"source_tree": tree, "files": {"filter.pkl": digest}}
+        (tmp_path / "steps/prepare.json").write_text(json.dumps(record))
+
+    digest = sha256_file(tmp_path / "filter.pkl")
+    receipt("tree", digest)
+    assert steps.saved_filter(tmp_path) == "state"
+    receipt("tree", "0" * 64)
+    assert steps.saved_filter(tmp_path) is None
+    receipt("older", digest)
+    assert steps.saved_filter(tmp_path) is None

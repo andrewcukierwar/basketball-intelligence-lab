@@ -1,6 +1,7 @@
 """BIL-Joint for one day, split so that a new injury report does not refit the ratings (#865).
 
 ``prepare`` does the slow part once a night: the player ratings, which read no injury report.
+It continues last night's filter where it can (``bil.live.resume``).
 ``refresh`` puts them on the newest minutes and refits only the game head, in seconds. Together
 they give exactly the forecasts of ``bil_joint_run.build`` (docs/research/m12-live-runner.md).
 """
@@ -13,6 +14,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from bil.evaluation import bil_joint_run as joint
 from bil.evaluation import bil_xrapm_daily as daily
 from bil.evaluation import bil_xrapm_pure_run as weekly
@@ -20,8 +23,11 @@ from bil.evaluation import m12_frontier as fr
 from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_strength as st
 from bil.evaluation.sub13_baseline import Forecast
+from bil.live import resume
+from bil.models import bil_joint
 from bil.models import bil_xrapm_pure as model
 from bil.models import sub13_v4 as v4
+from bil.models import sub13_xrapm as xr
 
 
 @dataclass(frozen=True)
@@ -31,19 +37,53 @@ class Prepared:
     spreads: Mapping[date, Mapping[int, float]]
 
 
-def prepare(shared: fr.Shared, data: Path, ratings: Path, panel: Path, output: Path) -> Prepared:
-    """Ratings for every game day; writes them to ``output``. ``data`` must be isolated."""
+def rate(
+    days: st.Inputs, shots: Mapping[int, Mapping[tuple[int, int], float]], data: Path, panel: Path,
+    saved: resume.Saved | None,
+) -> tuple[dict[int, model.Snapshot], resume.Saved, int | None]:  # fmt: skip
+    """``bil_joint_run.rate``, but the filter may continue from ``saved``."""
+    wanted = [(w.season, w.cutoff) for w in days.weeks]
+    last = max(y for y, _ in wanted)
+    listed, seasons = model.panel_seasons(panel, last)
+    logs = model.load_box_logs(data, last)
+    players = np.union1d(listed, logs.player)
+    blocks = [
+        b
+        for y in sorted(seasons)
+        for b in bil_joint.season_blocks(y, seasons.pop(y), players, shots.get(y, {}))
+    ]
+    steps = sorted({(b.season, b.week) for b in blocks} | set(wanted), key=lambda d: d[1])
+    if len({d for _, d in steps}) != len(steps):
+        raise ValueError("one day belongs to two seasons")
+    birth, draft, *_ = xr._load_auxiliary_priors(data, last)
+    running = model.stream_box_prior(
+        blocks, model.stream_box_features(logs, players, steps, birth, draft)
+    )
+    xspm = joint.carried(joint.xspm_table(days, players), steps, {d: y for y, d in steps})
+    prior = bil_joint.mixed_prior(running, xspm, bil_joint.SETTINGS.xspm)
+    shot_seasons = [y for y, m in shots.items() if m]
+    return resume.ratings(blocks, prior, players, wanted, shot_seasons, saved)
+
+
+def prepare(
+    shared: fr.Shared, data: Path, ratings: Path, panel: Path, output: Path,
+    saved: resume.Saved | None = None,
+) -> tuple[Prepared, resume.Saved, int | None]:  # fmt: skip
+    """Ratings for every game day; writes them to ``output``. ``data`` must be isolated.
+
+    Also returns the filter state to pass in tomorrow, and the day this run continued after.
+    """
     weekly.refuse_outside_ratings(data)
     got: dict[str, Any] = {}
     _, days = daily.capture(shared, data, ratings, panel, got)
     shots = got["xpts_by_yr"]
     if {y for y, m in shots.items() if m} != set(v4.AUDITED_SHOT_SHA256) & set(shots):
         raise ValueError("a season with shot data has no shots")
-    snapshots = joint.rate(days, shots, data, panel)
+    snapshots, kept, after = rate(days, shots, data, panel, saved)
     if min(day - s.evidence_day for day, s in snapshots.items()) < 1:
         raise ValueError("a rating uses a possession from its own day")
     joint.write_ratings(snapshots, output)
-    return Prepared(days, snapshots, live.net_spreads(output))
+    return Prepared(days, snapshots, live.net_spreads(output)), kept, after
 
 
 def refresh(p: Prepared, shared: fr.Shared) -> dict[str, dict[int, Forecast]]:
