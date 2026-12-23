@@ -373,8 +373,9 @@ def play_out(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     """The rest of the season, played 10,000 times (#801)."""
     folder = enter(a)
     snap = live.load(a.folder / "prepared.pkl").snapshots[a.day.toordinal()]
-    made = playing.build(folder, a.folder / "capture", c.sealed["darko"], snap, a.day)
+    made, roster = playing.build(folder, a.folder / "capture", c.sealed["darko"], snap, a.day)
     write(a.folder / "playout.json", made)
+    write(a.folder / "roster.json", roster)
     return {"games_left": made["games_left"], "draws": made["draws"]}
 
 
@@ -490,7 +491,7 @@ STEPS: dict[str, tuple[Any, tuple[str, ...]]] = {
     "whatif": (what_if, ("whatif.json",)),
     "props": (props, ("props.pkl",)),
     "outlook": (rest_of_season, ("outlook.json",)),
-    "playout": (play_out, ("playout.json",)),
+    "playout": (play_out, ("playout.json", "roster.json")),
     "export": (publish, ()),
 }
 

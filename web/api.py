@@ -1,5 +1,6 @@
 """BILL's read-only API. Every answer is a file made by ``python -m bil.site.build``."""
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from loader import NoData, draws, newest, page
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import props, scenario  # noqa: E402
+from bil.site import props, roster, scenario  # noqa: E402
 
 app = FastAPI(title="BILL")
 
@@ -175,6 +176,74 @@ def teams(edition: str | None = None) -> object:
 @app.get("/api/record")
 def record(edition: str | None = None) -> object:
     return page("record", edition)
+
+
+def _night(edition: str | None) -> dict[str, Any]:
+    found = page("roster", edition)
+    assert isinstance(found, dict)
+    return found
+
+
+def _salaries(held: dict[str, Any]) -> dict[int, list[float]]:
+    """The reader's own file, if ``BILL_CONTRACTS`` names one. No salaries come with BILL."""
+    path = os.environ.get("BILL_CONTRACTS")
+    return roster.contracts(Path(path), roster.season(held)) if path else {}
+
+
+@app.get("/api/roster")
+def rosters(edition: str | None = None) -> object:
+    held = _night(edition)
+    return roster.listing(held, _salaries(held))
+
+
+@app.get("/api/roster/trade")
+def trade(
+    move: Annotated[list[str], Query(max_length=roster.MOST_MOVES)] = [],  # noqa: B006
+    sign: Annotated[list[str], Query(max_length=roster.MOST_MOVES)] = [],  # noqa: B006
+    edition: str | None = None,
+) -> object:
+    """``move=203999:LAL`` sends a player to a team, and ``move=203999:`` releases them.
+
+    ``sign=LAL:1.5:24`` adds someone who is on no team: rating per 100 and minutes a game.
+    """
+    found = [re.fullmatch(r"(\d{1,10}):([A-Z]{3}|)", m) for m in move]
+    moves = {int(m[1]): m[2] for m in found if m}
+    if len(moves) < len(move):
+        raise HTTPException(422, "a move is a player and a team, and each player moves once")
+    new = [re.fullmatch(r"([A-Z]{3}):(-?\d{1,2}(?:\.\d)?):(\d{1,2})", s) for s in sign]
+    if not all(new):
+        raise HTTPException(422, "a signing is a team, a rating and minutes")
+    held = _night(edition)
+    pay = _salaries(held)
+    try:
+        out = roster.trade(held, moves, [(m[1], float(m[2]), float(m[3])) for m in new if m])
+    except roster.Impossible as error:
+        raise HTTPException(422, str(error)) from error
+    return out | {"payrolls": roster.payrolls(held, pay, moves) if pay else []}
+
+
+@app.get("/api/roster/deal")
+def deal(
+    player: int,
+    pay: Annotated[list[float], Query(min_length=1, max_length=6)],
+    spend: float = roster.SPEND,
+    growth: float = 0.07,
+    others: float | None = None,
+    edition: str | None = None,
+) -> object:
+    """A contract of ``pay`` millions a season, this season first."""
+    try:
+        return roster.deal(_night(edition), player, pay, spend, growth, others)
+    except roster.Impossible as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@app.get("/api/roster/rest")
+def rest(player: int, days: int, first: str = "", edition: str | None = None) -> object:
+    try:
+        return roster.rest(_night(edition), player, days, first)
+    except roster.Impossible as error:
+        raise HTTPException(422, str(error)) from error
 
 
 @app.get("/api/season")

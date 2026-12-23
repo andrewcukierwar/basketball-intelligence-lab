@@ -17,8 +17,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bil.data import season_extension as extension
+from bil.evaluation import m12_impact_horizons as horizons
 from bil.evaluation import m13_outlook as outlook
 from bil.evaluation import m13_season as study
+from bil.evaluation.m12_skill_horizons import age_curve
 from bil.live import heads
 from bil.live.outlook import teams as rosters
 from bil.models import season_awards as awards
@@ -27,7 +29,9 @@ from bil.site import library
 
 FloatArray = NDArray[np.float64]
 SETTINGS = Path(__file__).with_name("season.json")
+POSSESSIONS = 2.06  # a team's, a minute
 FIRST_LOGS = 2010  # a rookie has no game since then
+VALUES = Path(__file__).with_name("values.json")  # fitted by bil.evaluation.m13_values
 SHOWN = 0.005  # smallest award chance to publish
 
 
@@ -74,8 +78,11 @@ def spread(values: NDArray[np.int64], low: int, high: int) -> list[float]:
 
 def build(
     season: Path, capture: Path, darko: Path, snap: Any, day: date, draws: int = study.DRAWS
-) -> dict[str, Any]:
-    """The page's numbers. ``snap`` holds the ratings before today's games."""
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The season page's numbers, and what ``bil.site.roster`` needs.
+
+    ``snap`` holds the ratings before today's games.
+    """
     held: Mapping[str, Any] = json.loads(SETTINGS.read_text())
     if held["columns"] != {
         "minutes": list(outlook.MINUTES),
@@ -114,13 +121,17 @@ def build(
     ahead_ = {n: np.zeros(len(ids)) for n in (*outlook.COUNTS, *outlook.SHOTS)}
     for n, v in outlook.rates(skills).items():
         ahead_[n][asked] = v * minutes[asked] / 36
-    return {
+    page = {
         "day": day.isoformat(), "draws": draws, "games_left": int(ahead.sum()),
         "teams": _teams(s, k, o), "awards": _awards(
             s, o, f, snap, held["awards"], db, ahead_,
             study.full_games(db, f, extension.YEAR, day),
         ),
     }  # fmt: skip
+    dates = np.datetime_as_string(g["day"][ahead]).tolist()
+    known = g["game_id"][ahead] != "unknown"
+    late = [d if ok else None for d, ok in zip(dates, known, strict=True)]
+    return page, {"day": day.isoformat(), **_roster(s, k, late, f, snap, db, born, capture)}
 
 
 def _teams(s: sim.Season, k: sim.Settings, o: sim.Outcome) -> list[dict[str, Any]]:
@@ -176,3 +187,80 @@ def _awards(
             for i in np.argsort(-p)[:10] if p[i] >= SHOWN
         ]  # fmt: skip
     return out
+
+
+def _roster(
+    s: sim.Season, k: sim.Settings, dates: list[str | None], f: dict[str, FloatArray], snap: Any,
+    db: Any, born: dict[int, float], capture: Path,
+) -> dict[str, Any]:  # fmt: skip
+    """Every player's worth now and up to five seasons ahead, and the games left."""
+    fitted = json.loads(VALUES.read_text())
+    if fitted["last_season"] != extension.YEAR - 1:
+        raise ValueError("values.json was not fitted on the last finished season")
+    everyone = np.ones((1, len(s.team), s.weeks + sim.PLAYOFF_WEEKS), dtype=bool)
+    usual = replace(s, minutes=s.minutes * s.share)  # expected minutes, absences included
+    level = sim.strengths(usual, k, everyone)[0, :, 0]
+    # What one game's margin varies by, with the doubt about both teams
+    week = s.left[:, 0]
+    spread = np.sqrt(k.game**2 + 2 * (k.start**2 + week * k.drift**2))
+    edge = level[s.left[:, 1]] - level[s.left[:, 2]] + s.edge
+    ids = f["player_id"].astype(np.int64)
+    at = np.searchsorted(snap.players, ids)
+    rated = snap.players[np.minimum(at, len(snap.players) - 1)] == ids
+    ids, at, here = ids[rated], at[rated], np.flatnonzero(rated)
+    now = np.column_stack([snap.offense[at], snap.defense[at]])
+    # Offence's variance, defence's, and twice their covariance
+    doubt = np.sqrt(np.maximum(snap.spread[at, 0] + snap.spread[at, 1] + 2 * snap.spread[at, 2], 0))
+    recent = _recent(db, ids)
+    share = recent / (recent + horizons.VETERAN)
+    birth = np.array([born.get(int(p), np.nan) for p in ids])
+    group = np.where(recent >= horizons.VETERAN, 0, 1)
+    played = (s.minutes * s.share)[here]
+    today = (now * played[:, None]).sum(0) / played.sum()
+    nets, sds = [now.sum(1)], [doubt]
+    sides = [now]
+    for h in horizons.HORIZONS:
+        beta = np.array(fitted["horizons"][str(h)]["beta"]).reshape(2, -1)
+        sd = np.array(fitted["horizons"][str(h)]["sd"]).reshape(2, 3)
+        curve = age_curve(birth, extension.YEAR + h)
+        one = np.ones(len(ids))
+        moved = [
+            now[:, i] + np.column_stack([now[:, i] / 3, one, 0 * one, *curve.T,
+                                         now[:, i] / 3 * share, share]) @ beta[i]
+            for i in (0, 1)
+        ]  # fmt: skip
+        # Ratings only mean something against the league, whose average moves with the horizon.
+        away = today - np.array(fitted["horizons"][str(h)]["level"])
+        sides.append(np.column_stack(moved) + away)
+        nets.append(sides[-1].sum(1))
+        sds.append(np.sqrt(sd[0][group] ** 2 + sd[1][group] ** 2))
+    with duckdb.connect() as con:
+        served = dict(con.execute(
+            "SELECT player_id, any_value(CASE WHEN exp = 'R' THEN 0 ELSE TRY_CAST(exp AS INTEGER) END) "
+            "FROM read_parquet(?) GROUP BY 1", [str(capture / "rosters.parquet")]).fetchall())  # fmt: skip
+    return {
+        "spare": sim.SPARE, "move": fitted["move"], "move_sd": fitted["move_sd"],
+        "win_per_point": 1 / (k.game**2 + 2 * k.start**2) ** 0.5 / (2 * np.pi) ** 0.5,
+        "picks": fitted["picks"],
+        "players": [
+            {"id": int(ids[i]), "team": int(s.team[j]), "minutes": round(float(s.minutes[j]), 1),
+             "share": round(float(s.share[j]), 3), "experience": int(served.get(int(ids[i])) or 0),
+             "offense": [round(float(v[i, 0]), 2) for v in sides],
+             "defense": [round(float(v[i, 1]), 2) for v in sides],
+             "net": [round(float(v[i]), 2) for v in nets], "sd": [round(float(v[i]), 2) for v in sds]}
+            for i, j in enumerate(here)
+        ],
+        "games": [
+            {"date": d, "home": int(h), "away": int(a), "edge": round(float(e), 2),
+             "spread": round(float(w), 2)}
+            for d, (_, h, a), e, w in zip(dates, s.left, edge, spread, strict=True)
+        ],
+    }  # fmt: skip
+
+
+def _recent(db: Any, ids: NDArray[np.int64]) -> FloatArray:
+    """#793's exposure: possessions with older seasons halved, taken from minutes."""
+    found = dict(db.execute(
+        "SELECT player_id, sum(m * pow(0.5, ? - season)) FROM logs GROUP BY 1", [extension.YEAR]
+    ).fetchall())  # fmt: skip
+    return np.array([found.get(int(p), 0.0) for p in ids]) * POSSESSIONS

@@ -265,6 +265,26 @@ def season() -> dict[str, object]:
     )
 
 
+def roster(players: list[dict[str, Any]]) -> dict[str, object]:
+    """Made-up worth, and a schedule with one back-to-back."""
+    teams = ["NYK", "DEN", "LAL", "BOS"]
+    rows = [
+        dict(id=p["id"], name=p["name"], team=i % 3, minutes=34.0 - 2 * i, share=0.85, experience=2 + 4 * i,
+             offense=[4.0 - i - 0.3 * y for y in range(6)], defense=[1.0 - 0.2 * y for y in range(6)],
+             net=[5.0 - i - 0.5 * y for y in range(6)], sd=[1.2 + 0.4 * y for y in range(6)])
+        for i, p in enumerate(players)
+    ]  # fmt: skip
+    games = [
+        {"date": f"2026-12-{d}", "home": h, "away": a, "edge": e, "spread": 13.0}
+        for d, h, a, e in ((22, 0, 1, 1.0), (23, 2, 0, 0.0), (26, 0, 3, 12.0), (28, 3, 0, -2.0))
+    ]  # fmt: skip
+    points = {str(y): [round(60 / (n + 1) ** 0.6 + 8 * y, 1) for n in range(30)] for y in range(1, 5)}  # fmt: skip
+    return dict(
+        day="2026-12-21", spare=-1.5, move=0.66, move_sd=0.22, win_per_point=0.03, teams=teams,
+        picks={"drafted": 600, "from": 2003, "to": 2022, "points": points}, players=rows, games=games,
+    )  # fmt: skip
+
+
 def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
     stats = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta")
     base = (20.0, 7.0, 5.0, 2.0, 1.2, 0.8, 2.5, 7.5, 16.0, 3.0, 4.0)
@@ -356,6 +376,7 @@ def synthetic() -> dict[str, object]:
         "teams": teams(players, days),
         "fantasy": fantasy(players),
         "season": season(),
+        "roster": roster(players),
         **slate(),
         "record": dict(
             season=2026, games=42, played=42, sealed=0, first=days[0], last=days[-2],

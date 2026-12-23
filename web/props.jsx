@@ -18,7 +18,7 @@ const STATS = {
 };
 const MOST = 5;
 
-function useQuestion(url, parts) {
+export function useQuestion(url, parts) {
   const id = useContext(Edition);
   const query = new URLSearchParams(parts);
   if (id) query.set("edition", id);
