@@ -395,14 +395,24 @@ test("players sort by WAR, which the trade page counts the same way", async ({
   request,
 }) => {
   const { players } = await (await request.get("/api/roster")).json();
-  const best = players[0];
+  const text = (p) => {
+    const n = p.worth[0].wins;
+    return (n < 0 ? "−" : "+") + Math.abs(n).toFixed(1);
+  };
+  const shown = players
+    .filter((p) => p.name !== "Jules Price") // no playing time expected
+    .sort((a, b) => b.worth[0].wins - a.worth[0].wins)
+    .map(text);
+  const cells = page.locator("tbody tr td:nth-child(9)");
   await page.goto("/");
   await page.getByLabel("Minutes played").selectOption("0");
   await page.getByRole("button", { name: /^WAR/ }).click();
-  const first = page.locator("tbody tr").first();
-  await expect(first).toContainText(best.name);
-  await expect(first).toContainText(`+${best.worth[0].wins.toFixed(1)}`);
-  await expect(page.locator("tbody tr").last()).toContainText("—");
+  await expect(cells).toHaveText([...shown, "—"]);
+  // not the order of the ratings
+  const ranks = await page.locator("tbody tr td:first-child").allTextContents();
+  expect(ranks).not.toEqual([...ranks].sort((a, b) => a - b));
+  await page.getByRole("button", { name: /^WAR/ }).click();
+  await expect(cells).toHaveText([...shown.reverse(), "—"]);
 });
 
 // A player without a preseason rating stays in the table but has no dot.

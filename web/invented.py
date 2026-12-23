@@ -66,7 +66,7 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
         matchups=dict(possessions=800, faced=1.2, percentile=80, positions=dict(G=0.5, F=0.3, C=0.2),
                       most=[dict(id=1, possessions=60, points=14), dict(id=999, possessions=41, points=9)]),
         happened=dict(
-            possessions=1500, sd=1.4, points=40.0, adjusted_points=38.0,
+            possessions=1500, sd=1.4, points=40.0,
             war=dict(raw=2.4, adjusted=2.35), raw=sides,
             luck=dict(offense=0.2, defense=-0.1, net=0.1),
             adjusted={s: round(v - 0.1, 2) for s, v in sides.items()},

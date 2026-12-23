@@ -67,6 +67,18 @@ def test_defense_joins_role_parts_and_its_bars_add_up() -> None:
         profiles.defense_parts(star, 0.5)
 
 
+def test_wins_so_far_come_from_exact_numbers() -> None:
+    p = {"id": 7, "minutes": 48.0, "share": 1.0, "net": [0.0], "sd": [1.0]}
+    held = {"spare": -1.5, "win_per_point": 0.03, "players": [p]}
+    people: dict[int, Any] = {7: {"happened": {"points": -0.7, "possessions": 146}}}
+    row = {"player_id": "7", "postgame_possessions": 145.6, "postgame_raw_points": -0.744,
+           "postgame_adjusted_points": -0.7}  # fmt: skip
+    build.wins(held, [{"id": 7}], people, [row])
+    assert people[7]["happened"]["war"]["raw"] == pytest.approx(
+        (-0.744 + 1.5 * 1.456) * 0.03, abs=1e-4
+    )
+
+
 def test_both_wars_use_one_replacement_player() -> None:
     p = {"minutes": 24.0, "share": 0.5, "sd": [1.0]}
     held = {"spare": -1.5, "win_per_point": 0.03,
@@ -281,7 +293,7 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
                     {"player_id": 8, "player": "Rookie", "team_id": None, **rating},
                     {"player_id": 9, "player": "Unrated", "team_id": TEAMS[0], **rating,
                      "rated": False}],
-        "impact": [{"postgame_player_id": 7, "postgame_possessions": 99.6, "postgame_sd_net": 2.0,
+        "impact": [{"player_id": 7, "postgame_possessions": 99.6, "postgame_sd_net": 2.0,
                     "postgame_raw_points": 5.0, "postgame_adjusted_points": 4.0,
                     **{f"postgame_{k}_{s}": 1.0 for k in ("raw", "adjusted", "luck")
                        for s in ("off", "def", "net")}}],

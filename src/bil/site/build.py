@@ -210,18 +210,25 @@ def explain_players(
         }  # fmt: skip
 
 
-def wins(held: Mapping[str, Any], listed: list[Made], people: dict[int, Made]) -> None:
-    """Wins above replacement on the player pages, as the trade page counts them (#889)."""
+def wins(
+    held: Mapping[str, Any], listed: list[Made], people: dict[int, Made], impact: list[Made]
+) -> None:
+    """Wins above replacement on the player pages, as the trade page counts them (#889).
+
+    ``impact`` is #794's own table: the profile's numbers are already rounded.
+    """
+    past = {int(r["player_id"]): r for r in impact}
     known = {p["id"]: p for p in held["players"]}
     for p in listed:
         mine, r = people[p["id"]], known.get(p["id"])
         full = roster.worth(r, held)[0] if r else None
         p["war"] = full["wins"] if full else None
         mine["war"] = {**full, "minutes": r["minutes"], "share": r["share"]} if r and full else None
-        h = mine["happened"]
-        if h and "points" in h:
-            h["war"] = {k: round(roster.so_far(h[v], h["possessions"], held), 2)
-                        for k, v in (("raw", "points"), ("adjusted", "adjusted_points"))}  # fmt: skip
+        if h := past.get(p["id"]):
+            mine["happened"]["war"] = {
+                k: round(roster.so_far(h[f"postgame_{k}_points"], h["postgame_possessions"], held), 4)
+                for k in ("raw", "adjusted")
+            }  # fmt: skip
 
 
 def team_pages(
@@ -381,7 +388,7 @@ def build(root: Path, now: datetime) -> Path:
         json.loads(e.file("playout", "roster.json").read_text()), e.day.isoformat(), listed,
         [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
     )  # fmt: skip
-    wins(held, listed, people)
+    wins(held, listed, people, e.table("impact"))
     slate, today = forecasts(e)
     stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
     odds, draws = chances(e, listed)
