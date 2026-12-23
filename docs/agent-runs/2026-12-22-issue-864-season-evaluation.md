@@ -18,7 +18,7 @@ Freeze v10, BIL-Joint, BIL-Joint Context and the #843 totals, forecast 2026-27 t
 
 ## Key decisions and discoveries
 
-- **`joint_context` and `full` totals selected.** The candidates are level; the preferred order decided.
+- **`joint_context` and `full` totals selected.** This sample does not separate the candidates; the preferred order decided.
 - v10's six outside ratings have no 2026-27 feed, so it runs on its other two families.
 - v10 can count a box score from before a player's first usable possession once a later game is loaded. Nine early box scores this season are left out.
 - Against the closing line the model did worse than in any of the six earlier seasons compared.
@@ -28,7 +28,7 @@ Freeze v10, BIL-Joint, BIL-Joint Context and the #843 totals, forecast 2026-27 t
 | Check | Actual result |
 | --- | --- |
 | Rebuild against sealed 2021-22 to 2025-26 forecasts | v10, joint, joint_context, pure, minutes, skill rates: gap 0.0. `scorers`: 0.0000005, the saved file's rounding |
-| Build cut at December 3 against the full build | 324 games, none changed, for v10, both totals heads and all shared features. The joint models were not in this test |
+| Build cut at December 3 against the full build | 324 games, none changed (largest gap 6e-14), for v10, BIL-Joint, BIL-Joint Context, both totals heads, minutes and all shared features. Run after scoring, on the frozen source tree `6a4b8538` |
 | Order of work | Freeze and protocol commit, build, seal commit `72842d68`, one scoring run |
 
 ## Blockers and remaining risks
