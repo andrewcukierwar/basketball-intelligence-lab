@@ -208,22 +208,24 @@ function App() {
         <a className="logo" href="/">
           BILL
         </a>
-        <b>Basketball Intelligence Learning Lab</b>
-        <small>
-          {edition.season.replace("-", "–")} season · Updated daily · JALEN
-        </small>
+        <p>
+          <b>Basketball Intelligence Learning Lab</b>
+          <small>
+            {edition.season.replace("-", "–")} season · Updated daily · JALEN
+          </small>
+        </p>
+        <nav aria-label="Main">
+          {Object.entries(routes).map(([url, label]) => (
+            <a
+              key={url}
+              href={url}
+              aria-current={section === url ? "page" : undefined}
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
       </header>
-      <nav aria-label="Main">
-        {Object.entries(routes).map(([url, label]) => (
-          <a
-            key={url}
-            href={url}
-            aria-current={section === url ? "page" : undefined}
-          >
-            {label}
-          </a>
-        ))}
-      </nav>
       <Notice edition={edition} />
       <main>
         <Edition value={edition.id}>

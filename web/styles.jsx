@@ -12,7 +12,7 @@ import {
   YEARS,
 } from "./styles.js";
 
-const FAMILY = ["#0057a8", "#f58426", "#2a9d8f"];
+const FAMILY = ["#0057a8", "#f58426", "#475569"];
 const GRAY = "#8a7f69";
 const RATING = ["#f58426", "#f2b98a", "#b9b3a5", "#7fa9d3", "#0057a8"];
 const AGES = ["#a9c6e4", "#6f9fcf", "#3a78b8", "#0057a8", "#172b45"];
