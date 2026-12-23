@@ -24,7 +24,7 @@ from bil.evaluation import m12_live_states as states
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.sub13_development import write
 from bil.live import steps
-from bil.models.m12_game_attribution import BUCKETS, COMPONENTS, WinModel
+from bil.models.m12_game_attribution import BUCKETS, COMPONENTS, GameAttribution, WinModel
 
 #: #796's selected live model as #794 used it for the last week of 2025-26 (run2/live.npz,
 #: SHA-256 a123c3c2...). It is refitted when a finished season is added, not nightly.
@@ -67,7 +67,7 @@ def bonuses(rows: Sequence[tuple[float, ...]]) -> dict[int, float]:
     return dict(zip(s["seq"].astype(int).tolist(), value.tolist(), strict=True))
 
 
-def checks(games: Sequence[actual.GameAttribution], attempts: Sequence[Any]) -> dict[str, float]:
+def checks(games: Sequence[GameAttribution], attempts: Sequence[Any]) -> dict[str, float]:
     """#794's accounting checks. Early in a season there may be nothing to check yet."""
     if not games:
         return {}
