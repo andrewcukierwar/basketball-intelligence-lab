@@ -2,6 +2,7 @@ import React from "react";
 import { shortDay, signed, percent, Table } from "./lib.jsx";
 
 const PARTS = {
+  role: "Role and playing time",
   scoring: "Scoring",
   threes: "Three-point shooting",
   playmaking: "Passing and turnovers",
@@ -61,7 +62,9 @@ function Parts({ parts, p }) {
         what it misses. The last is what the box score does not explain: how the
         team does with this player on court, after counting the other nine. Box
         score numbers move together, so read each part as a share of the
-        estimate and not as proof of what one skill is worth.
+        estimate and not as proof of what one skill is worth. On defense, “Role
+        and playing time” joins minutes, scoring, threes and passing: the model
+        credits a starter’s minutes and takes back what offense earned.
       </p>
     </section>
   );

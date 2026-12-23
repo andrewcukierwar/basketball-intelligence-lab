@@ -60,6 +60,8 @@ The profile has two kinds of numbers and keeps them apart. The rating and its pa
   therefore fits a ridge regression of each day's prior on its box-score inputs, grouped into skills. What the regression misses is the
   line "Not split by skill". It explained 97% of the variance of the offense prior and 94% of the defense prior on
   December 22. **Results with this player on court** is exact: the rating minus the prior. All parts add up to the rating.
+  On defense the site joins minutes, scoring, threes and passing into **Role and playing time** (#888). Box scores say little about defense, so the model credits starters' minutes
+  and takes back what they earn on offense; apart, the two look like defensive skills. Defense bars are rounded so that they add up to the rating as shown.
 - **Skills** are this season's raw rates with a percentile among regular players.
 - **Type and similar seasons** (Original). Ten types come from k-means on eleven style numbers of player-seasons since 2015-16. Similar
   seasons go back to 2001-02 and compare style, height and age, never quality. This season's style adds half of last season's possessions.

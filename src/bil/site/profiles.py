@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from math import floor
 from pathlib import Path
 from typing import Any
 
@@ -159,6 +161,30 @@ def comparisons(who: int, z: lib.FloatArray, age: float | None, library: Library
         if len(out) == COMPARED:
             break
     return out
+
+
+#: Defense only. Box scores say little about defense, so the model reads starters' minutes as good
+#: and takes back what they earn by scoring. Apart, the two look like defensive skills (#888).
+ROLE = ("minutes", "scoring", "threes", "playmaking")
+
+
+def tenth(value: float) -> int:
+    """``value`` in tenths, rounded as the browser rounds it."""
+    return int(10 * Decimal(value).quantize(Decimal("0.1"), ROUND_HALF_UP))
+
+
+def defense_parts(parts: Mapping[str, float], shown: float) -> dict[str, float]:
+    """Join the role parts, and round all to tenths that add up to the rating as shown."""
+    if abs(sum(parts.values()) - shown) > 0.006:  # ``shown`` has two decimals
+        raise SourceError("the parts of a defense rating do not add up to it")
+    joined = {k: v for k, v in parts.items() if k not in ROLE}
+    if len(joined) < len(parts):
+        joined["role"] = sum(parts[k] for k in ROLE if k in parts)
+    tenths = {k: floor(10 * v) for k, v in joined.items()}
+    short = tenth(shown) - sum(tenths.values())
+    for k in sorted(joined, key=lambda k: tenths[k] - 10 * joined[k])[:short]:
+        tenths[k] += 1
+    return {k: v / 10 for k, v in tenths.items()}
 
 
 def play_types(library: Library, least: int = 100) -> dict[int, dict[str, Rows]]:
