@@ -3,13 +3,13 @@
 import os
 import re
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from loader import NoData, draws, live, newest, page
+from loader import NoData, draws, live, newest, page, salaries
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
@@ -240,16 +240,25 @@ def _night(edition: str | None) -> dict[str, Any]:
     return found
 
 
-def _salaries(held: dict[str, Any]) -> dict[int, list[float]]:
-    """The reader's own file, if ``BILL_CONTRACTS`` names one. No salaries come with BILL."""
-    path = os.environ.get("BILL_CONTRACTS")
-    return roster.contracts(Path(path), roster.season(held)) if path else {}
+def _salaries(held: dict[str, Any]) -> tuple[dict[int, list[float]], dict[str, float], str | None]:
+    """Contracts, what each team pays others, and the source.
+
+    The reader's own file, if ``BILL_CONTRACTS`` names one, or else the one that
+    ``bil.data.contracts_802`` fetched.
+    """
+    if path := os.environ.get("BILL_CONTRACTS"):
+        return roster.contracts(Path(path), roster.season(held)), {}, "your own file"
+    file = salaries()
+    if file is None:
+        return {}, {}, None
+    at = date.fromisoformat(file["as_of"])
+    return *roster.salaries(file, held), f"{file['source']}, as of {at:%B} {at.day}, {at.year}"
 
 
 @app.get("/api/roster")
 def rosters(edition: str | None = None) -> object:
     held = _night(edition)
-    return roster.listing(held, _salaries(held))
+    return roster.listing(held, *_salaries(held))
 
 
 @app.get("/api/roster/trade")
@@ -270,12 +279,12 @@ def trade(
     if not all(new):
         raise HTTPException(422, "a signing is a team, a rating and minutes")
     held = _night(edition)
-    pay = _salaries(held)
+    pay, others, _ = _salaries(held)
     try:
         out = roster.trade(held, moves, [(m[1], float(m[2]), float(m[3])) for m in new if m])
     except roster.Impossible as error:
         raise HTTPException(422, str(error)) from error
-    return out | {"payrolls": roster.payrolls(held, pay, moves) if pay else []}
+    return out | {"payrolls": roster.payrolls(held, pay, moves, others) if pay else []}
 
 
 @app.get("/api/roster/deal")

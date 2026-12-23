@@ -1869,3 +1869,12 @@ V2 remains the event source of record.
 - **Consequences.** This extends the earlier low-volume approval of these services (#44) to about ten requests on a normal day with games, more when a service fails. Nothing is published outside this Mac. A run made by hand for a past day is never signed. Old runs are not deleted automatically; an alert comes when disk space runs low.
 - **Unchanged:** ADR-0051, the live feed (#803), prop prices (#804), the 2027 trial (#668) and Render (#874).
 - **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#884](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/884)
+
+## ADR-0113 — Show salaries from a pinned, unlicensed GitHub file on the private site (#802)
+
+- **Status.** Accepted by the maintainer, 2026-12-23 ("Yes" to using the public GitHub salary file). **Evidence class:** Documented (the figures), Original (the payroll totals).
+- **Context.** The trade and contract page had no salaries. `gabriel1200/site_Data`, which ADR-0089 admits for other files only, keeps `nba_salaries.csv`. Its owner collects it from Spotrac's pages. The repository has no license, and Spotrac has granted none.
+- **Decision.** Extend ADR-0089 to this file at commit `e29cd96e…`, pinned by size and SHA-256 (`bil.data.contracts_802`). Private, noncommercial use with attribution on the page and no redistribution. Agents fetch only `raw.githubusercontent.com` and never Spotrac. The page reads it; no rating, forecast or test does.
+- **Consequences.** The page starts from real contracts and shows payrolls against the cap, tax and aprons. A player's pay follows them to their team of today; waived money and paid players missing from the night's list stay with the file's team. The figures stop on November 18, 2026. A new copy needs a new pin. **A public site (#874) must leave the file out** unless the rights are cleared.
+- **Unchanged:** ADR-0051 and the other files of that repository.
+- **Links:** [site guide](site.md#trades-contracts-and-rest-802), [#802](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/802)

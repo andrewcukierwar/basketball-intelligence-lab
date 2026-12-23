@@ -1,6 +1,6 @@
 # What a player is worth in trades and contracts (#802)
 
-**Experimental**, `retrospective_exposed`: these seasons were used in earlier work. No EPM, market or salary data.
+**Experimental**, `retrospective_exposed`: these seasons were used in earlier work. No EPM or market data. No rating, forecast or test reads salaries.
 
 ## Questions
 
@@ -66,6 +66,6 @@ use #793's ratings and its newcomer level as replacement, so they do not compare
 
 ## Limits
 
-- No salaries come with the project. The page takes typed ones, or a reader's own file.
+- Salaries on the page come from a file of November 18, 2026 ([ADR-0113](../DECISIONS.md)), a reader's own file, or typing. Payrolls are close, not official: they lack later signings, waivers and bonuses.
 - Playoffs are left out of every value.
 - Ratings credit some players with more than they can carry to another team. The moves show it, and three seasons are not enough to say how much.

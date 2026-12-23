@@ -245,7 +245,7 @@ for (const width of [390, 1280])
     await page.getByLabel("New team").first().selectOption("");
     await page.getByRole("button", { name: "Remove" }).last().click();
     await expect(tables.first().locator("tbody tr")).toHaveCount(1);
-    await expect(page.getByText("BILL has no salary data")).toBeVisible();
+    await expect(page.getByText("There is no salary data here")).toBeVisible();
     await page.getByRole("button", { name: "Drop a year" }).click();
     await expect(page.getByText("over 2 seasons")).toBeVisible();
     await page.getByLabel("Growth").fill("");
@@ -267,6 +267,31 @@ for (const width of [390, 1280])
     await expect(tables.last().locator("tbody tr")).toHaveCount(30);
     await noOverflow(page, width);
   });
+
+test("real salaries fill in the contract and are not judged as new", async ({
+  page,
+}) => {
+  let other;
+  await page.route("**/api/roster", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.salaries = "a test file";
+    data.payrolls = Object.fromEntries(data.teams.map((t) => [t, 180.125]));
+    data.players[0].pay = [16.868, 44];
+    other = String(data.players[1].id);
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/research/roster");
+  await expect(page.getByLabel("Other salaries")).toHaveValue("163.257");
+  await expect(page.getByText("Salaries: a test file").last()).toBeVisible();
+  await expect(page.getByText("over 2 seasons")).toBeVisible();
+  await expect(page.getByText("Raises above 8%")).toHaveCount(0);
+  await page.getByLabel("Salary 2027–28").fill("45");
+  await expect(page.getByText("Raises above 8%")).toBeVisible();
+  await page.getByLabel("Player under contract").selectOption(other);
+  await expect(page.getByLabel("Other salaries")).toHaveValue("180.125");
+  await expect(page.getByText("No salary is listed for")).toBeVisible();
+});
 
 for (const width of [390, 1280])
   test(`during the game at ${width}`, async ({ page }) => {

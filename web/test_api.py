@@ -103,7 +103,7 @@ def test_roster_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("BILL_LIVE", "synthetic")
     listed = client.get("/api/roster").json()
     first, second = listed["players"][:2]
-    assert (first["team"], first["pay"], listed["salaries"]) == ("NYK", [], False)
+    assert (first["team"], first["pay"], listed["salaries"]) == ("NYK", [], None)
     move = f"/api/roster/trade?move={first['id']}:{second['team']}"
     made = client.get(move).json()
     assert {t["team"] for t in made["teams"]} == {"NYK", second["team"]} and not made["payrolls"]
@@ -112,6 +112,13 @@ def test_roster_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("BILL_CONTRACTS", str(file))
     assert client.get(move).json()["payrolls"][0]["before"] == 30
     assert client.get("/api/roster").json()["players"][0]["pay"] == [30]
+    monkeypatch.delenv("BILL_CONTRACTS")
+    held = {"season": 2026, "source": "Somewhere", "as_of": "2026-11-18", "fixed": {"NYK": 2.0},
+            "players": {str(first["id"]): {"team": "NYK", "pay": [40.0]}}}  # fmt: skip
+    monkeypatch.setattr(api, "salaries", lambda: held)
+    listed = client.get("/api/roster").json()
+    assert listed["salaries"] == "Somewhere, as of November 18, 2026"
+    assert listed["payrolls"]["NYK"] == 42 == client.get(move).json()["payrolls"][0]["before"]
     deal = client.get(f"/api/roster/deal?player={first['id']}&pay=30&pay=32").json()
     assert len(deal["years"]) == 2
     assert client.get(f"/api/roster/rest?player={first['id']}&days=1").json()["rested"] == 1
