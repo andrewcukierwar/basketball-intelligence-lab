@@ -38,6 +38,12 @@ function Chance({ g, chance = g.chance }) {
   );
 }
 
+const MADE = {
+  before: "",
+  after: " · Made after tip-off",
+  unproven: " · Made by hand, so not proven to be from before tip-off",
+};
+
 function reportLine(g) {
   const missing = [
     [g.away, g.report.away_in],
@@ -67,7 +73,7 @@ export function Forecasts({ data }) {
           <article key={g.id}>
             <small>
               {clock(g.tip)}
-              {!g.before_tip && " · Made after tip-off"}
+              {MADE[g.made]}
             </small>
             <h2>
               <a href={"/forecasts/" + g.id}>
@@ -280,7 +286,7 @@ function WhatIf({ g }) {
         played. Minute limits are our addition: the model has never been tested
         on them. The margin ranges above are as wide after a change as before.
         {!(g.report.home_in && g.report.away_in) &&
-          " Here “before” treats teams without a report as having nobody listed, so it can differ slightly from the forecast."}
+          " Here “before” treats teams without a report as having nobody listed, so it can differ from the forecast."}
       </p>
     </section>
   );
@@ -291,7 +297,7 @@ export function Game({ g }) {
   return (
     <>
       <small>
-        {clock(g.tip)} · Forecast{!g.before_tip && " · Made after tip-off"}
+        {clock(g.tip)} · Forecast{MADE[g.made]}
       </small>
       <h1>
         {g.away} {g.neutral ? "vs" : "at"} {g.home}
@@ -349,8 +355,8 @@ export function Game({ g }) {
         </table>
       </div>
       <p className="note">
-        From how far earlier forecasts missed. One game in ten lands below the
-        first column, and one in ten above the last.
+        Estimated from how far earlier forecasts missed: about one game in ten
+        should land below the first column, and one in ten above the last.
       </p>
       <WhatIf g={g} />
       <h2>Player forecasts</h2>
@@ -395,10 +401,10 @@ export function Game({ g }) {
         </React.Fragment>
       ))}
       <p className="note">
-        Averages if the player plays, with the range that holds about eight
-        games in ten. These use a separate minutes model, so minutes can differ
-        a little from the what-if table. What-if changes do not reach this
-        table.
+        Stats are averages if the player plays, with an estimated range for
+        eight games in ten. Minutes also count the chance of not playing. They
+        come from a separate minutes model, so they can differ a little from the
+        what-if table. What-if changes do not reach this table.
       </p>
       <p>
         <a href="/forecasts">← All games</a>

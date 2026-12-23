@@ -82,6 +82,8 @@ def what_if(
         for name, given in (("status", status), ("cap", cap)):
             for one in given or []:
                 player, _, value = one.partition(":")
+                if not value:
+                    raise ValueError(f"{name}={one} has no value")
                 changes.setdefault(int(player), {})[name] = (
                     value if name == "status" else float(value)
                 )

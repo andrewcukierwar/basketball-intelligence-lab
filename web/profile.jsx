@@ -251,12 +251,11 @@ function Happened({ h }) {
           />
           <p className="note">
             Each game’s margin is shared out over its plays. About a point a
-            game goes to no one, such as team rebounds, and games without
-            complete play-by-play are left out. Defenders share the credit for a
-            stop, and a passer shares an assisted shot. Shot quality is the
-            look; shot making is hitting more or fewer than an average player
-            would from there. Wins add up how much each play moved the chance to
-            win.
+            game goes to no one, and games without complete play-by-play are
+            left out. Defenders share the credit for a stop, and a passer shares
+            an assisted shot. Shot quality is the look; shot making is hitting
+            more or fewer than an average player would from there. Wins add up
+            how much each play moved the chance to win.
           </p>
           <details>
             <summary>Game by game</summary>

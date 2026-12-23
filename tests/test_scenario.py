@@ -47,6 +47,21 @@ def test_a_minute_limit_holds_and_the_team_still_plays_240() -> None:
         scenario.minutes(dict.fromkeys(range(4), 30.0), {}, {}, {})
 
 
+def test_a_loose_limit_changes_nothing_and_a_tight_one_only_lowers() -> None:
+    weights = {0: 36.0, 1: 34.0, 2: 30.0, 3: 28.0, 4: 22.0, 5: 18.0, 6: 12.0, 7: 8.0}
+    tall: dict[int, float | None] = {i: 75.0 + i for i in range(9)}
+    free = scenario.minutes(weights, {8: 25.0}, tall, {})
+    for loose in (free[0], free[0] + 0.1, 48.0):
+        assert scenario.minutes(weights, {8: 25.0}, tall, {0: loose}) == free
+    last = free
+    for limit in np.arange(free[0] - 0.01, 0, -1.5):
+        made = scenario.minutes(weights, {8: 25.0}, tall, {0: float(limit)})
+        assert made[0] == pytest.approx(limit)
+        assert all(made[p] >= last[p] - 0.02 for p in range(1, 8))
+        assert math.fsum(made.values()) == pytest.approx(240)
+        last = made
+
+
 def test_the_win_chance_matches_the_models_function() -> None:
     bend = np.array([0.4, -0.2, 0.1, 0.3])
     late, pace, early, gone = 0.5, -0.3, 0.2, 61.0

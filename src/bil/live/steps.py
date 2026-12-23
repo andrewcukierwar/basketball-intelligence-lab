@@ -345,6 +345,8 @@ def what_if(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     enter(a)
     if c.model != "joint_context":
         raise ValueError("the what-if tool only knows JALEN's own model")
+    if c.totals != "full":
+        raise ValueError("the what-if tool only knows the ``full`` totals")
     night = a.nightly or a.folder
     found = {k: live.load(a.folder / f"{k}.pkl") for k in ("shared", "kept", "asked")}
     names, _ = export._names(night / "capture")

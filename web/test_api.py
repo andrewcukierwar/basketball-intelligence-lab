@@ -37,7 +37,15 @@ def test_what_if(monkeypatch: pytest.MonkeyPatch) -> None:
     assert made["after"]["home"]["minutes"]["101"] == 20
     assert sum(made["after"]["home"]["minutes"].values()) == pytest.approx(240)
     everyone = "&".join(f"status={100 + k}:out" for k in range(5))
-    for bad in ("status=999:out", "status=100:asleep", "cap=100:x", "cap=100:60", everyone):
+    for bad in (
+        "status=100",
+        "cap=100:",
+        "status=999:out",
+        "status=100:asleep",
+        "cap=100:x",
+        "cap=100:60",
+        everyone,
+    ):
         assert client.get(f"{url}/whatif?{bad}").status_code == 422
     assert client.get("/api/games/0022600999").status_code == 404
     assert client.get("/api/games/..%2Fedition").status_code == 404

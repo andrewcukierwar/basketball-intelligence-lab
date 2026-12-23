@@ -187,7 +187,7 @@ def slate() -> dict[str, object]:
             blowout=0.12,
             overtime=0.05,
             pace=99.0,
-            before_tip=True,
+            made="before",
             report=dict(
                 published="2026-12-21T22:00:00+00:00",
                 cutoff=f"2026-12-22T0{n}:00:00+00:00",

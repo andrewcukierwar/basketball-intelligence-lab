@@ -31,6 +31,7 @@ from bil.models import sub13_v6 as v6
 from bil.models import sub13_v7 as v7
 from bil.models import sub13_v8 as v8
 from bil.models import sub13_v9 as v9
+from bil.models.availability_minutes import _earlier
 from bil.site import scenario
 
 FAKE = 900_000_000  # ids of the games that only ask a question
@@ -85,7 +86,14 @@ def ask(day: date, real: Any, args: Sequence[Any], more: Mapping[str, Any]) -> d
             now = (report.team_statuses(team) if report else None) or {}
             new = {p for since, p, _ in arrivals.get(team, ())
                    if 0 < (day - since).days <= v7.V7_ARRIVAL_MAX_DAYS}  # fmt: skip
-            people[g.game_id, team] = sorted({*side.minutes["pure39"], *now, *new})
+            # The model also brings back players who were out in one of the last three reports.
+            earlier = _earlier(index, g.season, team, g.day) or _earlier(
+                index, g.season - 1, team, g.day
+            )
+            old = [reports.get(int(game)) for _, game in earlier[-3:]]
+            back = {p for r in old if r for p, s in (r.team_statuses(team) or {}).items()
+                    if s == "out"}  # fmt: skip
+            people[g.game_id, team] = sorted({*side.minutes["pure39"], *now, *new, *back})
         for status in ("none", *LISTED):
             add(g, {t: {} if status == "none" else dict.fromkeys(people[g.game_id, t], status)
                     for t in (g.home_team, g.away_team)})  # fmt: skip
@@ -251,11 +259,24 @@ def build(
         key = str(row["game_id"])
         row["rest"], row["total"]["rest"] = 0.0, 0.0
         h, a = (scenario._side(row[s], {}) for s in ("home", "away"))
-        moved = scenario._moving(row, h, a)
+        both = row["home"]["reported"] and row["away"]["reported"]
+        # What stays fixed comes from the inputs the real heads used, never from the tool's own.
+        # With both reports in, the tool must have the same inputs. A team without a report gets
+        # the model's older minutes rule, so there the tool starts from a slightly other forecast.
+        real = _margin_inputs(row["game_id"], shared, sides, fitted)
+        added = {k: inputs[row["game_id"]][k] for k in MOVING_TOTAL}
+        if both:
+            for theirs_, mine in ((real, scenario._moving(row, h, a)),
+                                  (added, scenario._total_inputs(row, h, a))):  # fmt: skip
+                for k, v in theirs_.items():
+                    if abs(mine[k] - v) > 1e-6:
+                        raise ValueError(f"the what-if input {k} of {key} is {mine[k]} and not {v}")
         row["rest"] = made[row["game_id"]].margin - sum(
-            row["slopes"][k] * v for k, v in moved.items()
+            row["slopes"][k] * v for k, v in real.items()
         )
-        row["total"]["rest"] = totals[f"{row['game_id']:010d}"] - scenario._total(row, h, a)
+        row["total"]["rest"] = totals[f"{row['game_id']:010d}"] - sum(
+            slopes[k] * v for k, v in added.items()
+        )
         got = scenario.forecast(row, errors)
         want = {"margin": saved[key][0], "home_win_probability": saved[key][1],
                 "total": totals[f"{row['game_id']:010d}"]}  # fmt: skip
@@ -265,12 +286,35 @@ def build(
                       for p in {*theirs, *got[side]["minutes"]})  # fmt: skip
             if team["reported"] and gap > 1e-6:
                 raise ValueError(f"the what-if minutes of {key} are off by {gap}")
-        if row["home"]["reported"] and row["away"]["reported"]:
+        if both:
             for k, most in TOLERANCE.items():
                 if abs(got[k] - want[k]) > most:
                     raise ValueError(f"the what-if {k} of {key} is {got[k]} and not {want[k]}")
         row["forecast"] = {k: got[k] for k in want}
     return {"day": day.isoformat(), "blowout": tot.BLOWOUT, "margin_errors": errors, "games": games}
+
+
+def _margin_inputs(
+    i: int, shared: fr.Shared, sides: Mapping[int, model.Sides], fitted: Mapping[str, Any]
+) -> dict[str, float]:
+    """The columns of v10's head that injuries move, from the head's own sources."""
+    g = next(g for g in shared.pool if g.game_id == i)
+    h, a = shared.panel[i]
+    _, tilt, product = model.side_features({i: sides[i]})
+    net = float(fitted["net"][i])
+    reported = "reported" in (h.reason, a.reason)
+    home, seen = 0.0 if g.neutral else 1.0, float(reported)
+    return {
+        "net": net, "net_pace": net * (float(g.pace_rolling) - v2.PACE_CENTER) / 100,
+        "net_reported": net * seen, "lost": seen * (a.lost - h.lost) / 30,
+        "largest": seen * (a.largest - h.largest) / 30, "tilt": tilt[i],
+        "long_out": seen * float(shared.lt_out_diff.get(i, 0.0)),
+        "home_lost": seen * home * (h.lost + a.lost - v7.V7_HCA_INJ_CENTER) / 100,
+        "tired_lost": seen * (g.b2b_away * a.lost - g.b2b_home * h.lost) / 30,
+        "new": seen * float(shared.new_tm_diff.get(i, 0.0)),
+        "net_early": net * float(np.exp(-(float(shared.gnum_map[i]) - 1.0) / v8.V8_EARLY_TAU)),
+        "home_dog": home * min(0.0, net) / 10, "product": product[i],
+    }  # fmt: skip
 
 
 def _errors(env: Any, past: Sequence[int], day: date) -> list[float]:
