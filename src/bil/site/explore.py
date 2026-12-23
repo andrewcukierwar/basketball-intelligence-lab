@@ -49,8 +49,8 @@ PLAYERS = Table(
         ("on_court", "number", "Part of impact from results with the player on court, beyond the box score"),
         ("preseason", "number", "Impact before opening night, or before the first game of a later starter"),
         ("change", "number", "Impact minus preseason"),
-        ("change_14", "number", "Impact minus impact 14 days ago"),
-        ("change_30", "number", "Impact minus impact 30 days ago"),
+        ("change_14", "number", "Impact minus impact 14 days ago, or on the next game day"),
+        ("change_30", "number", "Impact minus impact 30 days ago, or on the next game day"),
         ("war", "number", "Projected wins above replacement over a full 82 games"),
         ("minutes_ahead", "number", "Expected minutes in a game the player plays"),
         ("share_ahead", "number", "Expected share of games played, 0 to 1"),
@@ -138,10 +138,23 @@ def _skills(people: Mapping[int, Made]) -> tuple[Table, list[str]]:
     return Table("skills", about, (*WHO, minutes, *columns)), names
 
 
-def _ago(history: Sequence[Made], today: str, days: int) -> float | None:
-    """The rating so many days ago. A player without one, such as a rookie, has no change."""
+def day_ago(people: Mapping[int, Made], today: str, days: int) -> str:
+    """The day whose ratings stand for "so many days ago".
+
+    A day without games has no ratings of its own. The next game day's stand in: they too are from
+    before that day's games, and no game that the model uses was played in between. A day before the season's first
+    ratings is given back as it is, and matches none.
+    """
     then = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
-    return next((h["net"] for h in history if h["day"] == then), None)
+    known = {h["day"] for d in people.values() for h in d["history"]}
+    if not known or then < min(known):
+        return then
+    return min((d for d in known if d >= then), default=then)
+
+
+def rating_on(history: Sequence[Made], day: str) -> float | None:
+    """The rating before that day's games. A player without one, such as a rookie, has no change."""
+    return next((h["net"] for h in history if h["day"] == day), None)
 
 
 def _inches(height: str | None) -> int | None:
@@ -166,6 +179,7 @@ def tables(
     def add(table: str, *row: Any) -> None:
         made[table][1].append(list(row))
 
+    fortnight, month = (day_ago(people, today, days) for days in (14, 30))
     for p in listed:
         d = people[p["id"]]
         who = (p["id"], p["name"], p["team"])
@@ -174,8 +188,8 @@ def tables(
             None if d["age"] is None else round(d["age"], 1), _inches(d["height"]),
             p["games"], p["minutes"], p["offense"], p["defense"], p["net"], p["net_sd"],
             round(p["net"] - d["on_court"], 2), d["on_court"], p["projection"],
-            _less(p["net"], p["projection"]), _less(p["net"], _ago(d["history"], today, 14)),
-            _less(p["net"], _ago(d["history"], today, 30)), p["war"], ahead.get("minutes"),
+            _less(p["net"], p["projection"]), _less(p["net"], rating_on(d["history"], fortnight)),
+            _less(p["net"], rating_on(d["history"], month)), p["war"], ahead.get("minutes"),
             ahead.get("share"))  # fmt: skip
         for h in d["history"]:
             add("history", *who, h["day"], h["offense"], h["defense"], h["net"], h["net_sd"])

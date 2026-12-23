@@ -44,6 +44,26 @@ def runs(root: Path) -> Iterator[tuple[Path, Path, str]]:
             yield path.parent, root / "exports" / day / name, made["manifest_sha256"]
 
 
+def _night_steps(root: Path, run: Path, night: Path, manifest: Mapping[str, Any]) -> dict[str, str]:
+    """The receipts of the nightly build that a refresh rests on, from that build's own export.
+
+    A refresh lists only the receipts it read itself. The site also shows what only a nightly build
+    makes: the season outlook, the replays and the attribution.
+    """
+    if night == run:
+        return {}
+    made = next(((folder, sealed) for r, folder, sealed in runs(root) if r == night), None)
+    if made is None:
+        raise SourceError("the refresh rests on a nightly build that did not finish")
+    folder, digest = made
+    if sha256_file(folder / "manifest.json") != digest:
+        raise SourceError("the nightly build's export changed after it was made")
+    steps: dict[str, str] = _json(folder / "manifest.json")["steps"]
+    if any(steps.get(k) != v for k, v in (manifest["nightly_steps"] or {}).items()):
+        raise SourceError("the refresh and its nightly build list different receipts")
+    return steps
+
+
 @dataclass(frozen=True)
 class Edition:
     root: Path
@@ -51,6 +71,7 @@ class Edition:
     night: Path  # the nightly build it rests on
     export: Path
     manifest: Mapping[str, Any]
+    night_steps: Mapping[str, str]  # the night's receipts, when the export is a refresh's
 
     @classmethod
     def open(cls, root: Path) -> Edition:
@@ -67,7 +88,8 @@ class Edition:
         run = next((r for r, _, sealed in runs(root) if sealed == digest), None)
         if run is None:
             raise SourceError("no finished run made the newest export")
-        return cls(root, run, run.parent / manifest["nightly"], folder, manifest)
+        night = run.parent / manifest["nightly"]
+        return cls(root, run, night, folder, manifest, _night_steps(root, run, night, manifest))
 
     @property
     def day(self) -> date:
@@ -82,7 +104,7 @@ class Edition:
 
     def _receipt(self, step: str) -> tuple[Path, dict[str, Any]]:
         for folder, listed in (
-            (self.run, self.manifest["steps"]), (self.night, self.manifest["nightly_steps"] or {}),
+            (self.run, self.manifest["steps"]), (self.night, self.night_steps),
         ):  # fmt: skip
             if step in listed:
                 path = folder / f"steps/{step}.json"
