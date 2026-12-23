@@ -211,9 +211,10 @@ export function Season({ data }) {
       <p className="note">
         Choose a row for more. In past seasons, forecasts made in December
         typically missed the final win total by about six games, and
-        mid-February ones by about three. In the last three seasons this was
-        barely better than using each team’s average margin alone. Future trades
-        and players who have not appeared this season are not in it.
+        mid-February ones by about three. In the last three seasons, win totals
+        and playoff chances were no better than from each team’s average margin
+        alone; title chances were. Future trades and players who have not
+        appeared this season are not in it.
       </p>
       <h2>
         {team.name}, {team.won}–{team.lost}
@@ -228,9 +229,9 @@ export function Season({ data }) {
       <p className="note">
         These follow how voters chose from 2017 to 2026: stats, team wins and
         BILL’s ratings, and the 65-game rule. Ten votes are little to learn
-        from. For the defensive award this did no better in past seasons than
-        looking at today’s numbers. Voters also weigh stories and reputation,
-        which are not here.
+        from. The real winner was in the top three 96% of the time for MVP, 85%
+        for rookies and 77% for defense. Voters also weigh stories and
+        reputation, which are not here.
       </p>
       <p className="note">
         The lottery uses the 2027 rules: 16 teams and 37 balls, with the three
