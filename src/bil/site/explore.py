@@ -1,7 +1,7 @@
 """Flat tables for the explore page: one row per thing, with every column explained (#890).
 
 They hold the numbers of the player and team pages again and nothing new. The browser loads them,
-draws them and runs SQL on them; the server only hands out the files. No betting line and no salary
+draws them and runs SQL on them; the server only hands out the files. Standard library only, for ``web/invented.py``. No betting line and no salary
 is in them.
 """
 
@@ -12,8 +12,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
-
-from bil.site.library import inches
 
 Made = dict[str, Any]
 Columns = tuple[tuple[str, str, str], ...]  # name, type (text, number or date), meaning
@@ -130,17 +128,23 @@ def _skills(people: Mapping[int, Made]) -> tuple[Table, list[str]]:
     columns = [
         c for n in names for c in (
             (slug(n), "number", f"{n}, this season"),
-            (f"{slug(n)}_rank", "number", f"Percentile of {n} among regular players, 0 to 100"),
+            (f"{slug(n)}_rank", "number", f"Percentile of {n} among regular players; 100 is best"),
         )
     ]  # fmt: skip
+    minutes = ("minutes", "number", "Minutes played this regular season")
     about = "One row per player with enough minutes: this season's raw rates and percentiles"
-    return Table("skills", about, (*WHO, *columns)), names
+    return Table("skills", about, (*WHO, minutes, *columns)), names
 
 
 def _ago(history: Sequence[Made], today: str, days: int) -> float | None:
     """The rating so many days ago. A player without one, such as a rookie, has no change."""
     then = (date.fromisoformat(today) - timedelta(days=days)).isoformat()
     return next((h["net"] for h in history if h["day"] == then), None)
+
+
+def _inches(height: str | None) -> int | None:
+    feet, _, rest = (height or "").partition("-")
+    return 12 * int(feet) + int(rest) if feet.isdigit() and rest.isdigit() else None
 
 
 def _less(a: float, b: float | None) -> float | None:
@@ -163,12 +167,11 @@ def tables(
     for p in listed:
         d = people[p["id"]]
         who = (p["id"], p["name"], p["team"])
-        court = sum(d["parts"][s].get("on_court", 0.0) for s in ("offense", "defense"))
         ahead = d["war"] or {}
         add("players", *who, p["position"], (p["position"] or "")[:1] or None, p["type"],
-            None if d["age"] is None else round(d["age"], 1), inches(d["height"]) if d["height"] else None,
+            None if d["age"] is None else round(d["age"], 1), _inches(d["height"]),
             p["games"], p["minutes"], p["offense"], p["defense"], p["net"], p["net_sd"],
-            round(p["net"] - court, 2), round(court, 2), p["projection"],
+            round(p["net"] - d["on_court"], 2), d["on_court"], p["projection"],
             _less(p["net"], p["projection"]), _less(p["net"], _ago(d["history"], today, 14)),
             _less(p["net"], _ago(d["history"], today, 30)), p["war"], ahead.get("minutes"),
             ahead.get("share"))  # fmt: skip
@@ -176,7 +179,7 @@ def tables(
             add("history", *who, h["day"], h["offense"], h["defense"], h["net"], h["net_sd"])
         if d["skills"]:
             got = {r["name"]: r for r in d["skills"]}
-            add("skills", *who, *(got[n][k] if n in got else None for n in labels
+            add("skills", *who, p["minutes"], *(got[n][k] if n in got else None for n in labels
                                   for k in ("value", "percentile")))  # fmt: skip
         for side, plays in (d["play_types"] or {}).items():
             for r in plays:
@@ -190,7 +193,10 @@ def tables(
                      h["war"]["raw"]) if "raw" in h else (None,) * 6  # fmt: skip
             add("hindsight", *who, *rated, *(credit.get(k) for k in ("games", "points", "wpa")))
     for t in teams:
-        add("teams", *(t[k] for k in ("abbreviation", "name", "wins", "losses", "margin", "strength")))
+        add(
+            "teams",
+            *(t[k] for k in ("abbreviation", "name", "wins", "losses", "margin", "strength")),
+        )
     return made
 
 
@@ -208,6 +214,8 @@ def pages(
     for t, rows in made.values():
         out[f"explore/{t.name}"] = {
             "columns": [c[0] for c in t.columns],
-            "values": [list(v) for v in zip(*rows, strict=True)] if rows else [[] for _ in t.columns],
+            "values": [list(v) for v in zip(*rows, strict=True)]
+            if rows
+            else [[] for _ in t.columns],
         }
     return out

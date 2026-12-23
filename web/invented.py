@@ -9,7 +9,7 @@ from random import Random
 from typing import Any
 
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import inplay, props  # noqa: E402
+from bil.site import explore, inplay, props  # noqa: E402
 from bil.site.roster import worth  # noqa: E402
 
 FIRST = ("Ash", "Bo", "Cy", "Dee", "Eli", "Fox", "Gus", "Hal", "Ike")
@@ -44,7 +44,7 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
         for side, v in (("offense", offense), ("defense", defense))
     }
     parts["defense"] = dict(role=round(round(defense, 1) - 0.3, 1), on_court=0.3)
-    thin = dict(parts=parts, skills=[], regular_minutes=300, types=[], similar=[], play_types={},
+    thin = dict(parts=parts, on_court=round(offense * 0.4 + 0.4, 2), skills=[], regular_minutes=300, types=[], similar=[], play_types={},
                 matchups=None, happened=None)  # fmt: skip
     if i == 4:
         return thin
@@ -58,7 +58,10 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
     ]
     return thin | dict(
         skills=[dict(name="Points per 75", value=24.1, percentile=88),
-                dict(name="Turnovers per 75", value=2.2, percentile=40)],
+                dict(name="Turnovers per 75", value=2.2, percentile=40),
+                dict(name="True shooting %", value=54.0 + i, percentile=5 * i),
+                dict(name="Three-point tries per 75", value=3.0 + i % 5, percentile=50),
+                dict(name="Three-point %", value=33.0 + i % 4, percentile=60)],
         types=[*TYPES],
         similar=[dict(id=100 + n, name=f"Past Player {n}", season=2018 + n, age=25, similarity=90 - 4 * n,
                       net=2.0 - n) for n in range(5)],
@@ -80,7 +83,7 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
     )  # fmt: skip
 
 
-def teams(players: list[dict[str, Any]], days: list[str]) -> dict[str, object]:
+def teams(players: list[dict[str, Any]], days: list[str]) -> dict[str, Any]:
     out = []
     for n, (short, name) in enumerate((("NYK", "New York"), ("DEN", "Denver"), ("BOS", "Boston"))):
         squad = [p for p in players if p["team"] == short] or players[:2]
@@ -462,7 +465,7 @@ def in_play(today: date) -> dict[str, object]:
 def synthetic() -> dict[str, object]:
     """Invented players and results in the real files' shape."""
     today = date(2026, 12, 21)
-    days = [(today - timedelta(days=d)).isoformat() for d in reversed(range(30))]
+    days = [(today - timedelta(days=d)).isoformat() for d in reversed(range(31))]
     pages: dict[str, Any] = {}
     players: list[dict[str, Any]] = []
     for i, (name, team, position, offense, defense, projection) in enumerate(PEOPLE):
@@ -470,7 +473,7 @@ def synthetic() -> dict[str, object]:
         start = net if projection is None else projection
         spark = [
             round(net + (start - net) * d / 30 + 0.45 * sin(d * (i + 2) / 9), 2)
-            for d in reversed(range(30))
+            for d in reversed(range(31))
         ]
         players.append(
             dict(
@@ -481,7 +484,7 @@ def synthetic() -> dict[str, object]:
             )
         )  # fmt: skip
         pages[f"players/{i}"] = dict(
-            id=i, age=25, height="6-6", experience="3",
+            id=i, age=21.5 + i % 7, height="6-6", experience="3",
             projection=None if projection is None else dict(
                 offense=round(projection - 0.5, 2), defense=0.5, net=projection
             ),
@@ -498,6 +501,11 @@ def synthetic() -> dict[str, object]:
         pages[f"players/{r['id']}"]["war"] = full and dict(
             full, minutes=r["minutes"], share=r["share"]
         )
+    grouped = teams(players, days)
+    pages |= explore.pages(
+        players, {p["id"]: pages[f"players/{p['id']}"] for p in players}, grouped["teams"],
+        today.isoformat(),
+    )  # fmt: skip
     arms = {"jalen": (11.4, 0.61), "elo": (12.2, 0.64), "home": (13.1, 0.69)}
     pages |= {
         "edition": dict(
@@ -509,7 +517,7 @@ def synthetic() -> dict[str, object]:
             signed=None, receipt_sha256=None,
         ),
         "players": dict(days=days, players=players, last="2025–26"),
-        "teams": teams(players, days),
+        "teams": grouped,
         "fantasy": fantasy(players),
         "season": season(),
         "roster": held,

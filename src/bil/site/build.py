@@ -21,7 +21,7 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
-from bil.site import fantasy, profiles, props, record, roster, teams, tonight
+from bil.site import explore, fantasy, profiles, props, record, roster, teams, tonight
 from bil.site import library as lib
 from bil.site import season as season_page
 from bil.site.games import forecasts
@@ -201,6 +201,7 @@ def explain_players(
                 "offense": {k: round(v, 2) for k, v in parts[p["id"]]["offense"].items()},
                 "defense": profiles.defense_parts(parts[p["id"]]["defense"], p["defense"]),
             },
+            "on_court": round(sum(parts[p["id"]][s].get("on_court", 0.0) for s in parts[p["id"]]), 2),
             "skills": rates.get(p["id"], []), "regular_minutes": regular,
             "types": kinds[spot] if spot is not None else [],
             "similar": [] if spot is None else
@@ -396,6 +397,7 @@ def build(root: Path, now: datetime) -> Path:
         e.table("games"), json.loads(e.file("replays", "inplay.json").read_text()), schedule,
         {i: t["abbreviation"] for i, t in s.teams.items()},
     )  # fmt: skip
+    grouped = team_pages(e, s, listed, results, minutes)
     pages: dict[str, Any] = {
         "edition": meta,
         "players": {
@@ -405,12 +407,13 @@ def build(root: Path, now: datetime) -> Path:
         },
         "record": track_record(e, s, capture) | {"market": benchmark(root, "market", s.start)},
         "impact": {"board": benchmark(root, "impact", meta["season"])},
-        "teams": team_pages(e, s, listed, results, minutes),
+        "teams": grouped,
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
         "season": season_page.page(e, listed, s.teams, results),
         "roster": held,
         "inplay": live,
+        **explore.pages(listed, people, grouped["teams"], e.day.isoformat()),
         **{f"replays/{i}": p for i, p in replays.items()},
         **{f"props/{i}": p for i, p in odds.items()},
         **{f"games/{i}": g for i, g in today.items()},
@@ -418,7 +421,7 @@ def build(root: Path, now: datetime) -> Path:
     }
     staging = target.with_name(f".{target.name}")
     shutil.rmtree(staging, ignore_errors=True)
-    for folder in ("players", "games", "props", "replays"):
+    for folder in ("players", "games", "props", "replays", "explore"):
         (staging / folder).mkdir(parents=True)
     for name, page in pages.items():
         text = json.dumps(page, allow_nan=False, ensure_ascii=False, separators=(",", ":"))

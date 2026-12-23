@@ -320,6 +320,27 @@ def impact(edition: str | None = None) -> object:
         return {"board": None}
 
 
+@app.get("/api/explore")
+def explore(edition: str | None = None) -> object:
+    """The flat tables of the explore page: columns, meanings and sample rows."""
+    return _explored("explore", edition)
+
+
+@app.get("/api/explore/{table}")
+def explore_table(table: str, edition: str | None = None) -> object:
+    """One table, column by column."""
+    if not re.fullmatch("[a-z_]{1,30}", table):
+        raise HTTPException(404, "No such table")
+    return _explored(f"explore/{table}", edition)
+
+
+def _explored(name: str, edition: str | None) -> object:
+    try:
+        return page(name, edition)
+    except KeyError as error:
+        raise HTTPException(404, "This edition has no such table: rebuild the site data") from error
+
+
 @app.get("/api/season")
 def season(edition: str | None = None) -> object:
     return page("season", edition)

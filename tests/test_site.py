@@ -420,6 +420,20 @@ def test_build(tmp_path: Path) -> None:
         vet["war"] == d["war"]["wins"] == full["wins"] == round(3.0 * 30 / 48 * 0.8 * 82 * 0.03, 2)
     )
     assert d["war"]["low"] == full["low"] and rookie["war"] is None  # no playing time expected
+    for t in _page(made, "explore")["tables"]:
+        held = _page(made, f"explore/{t['name']}")
+        assert held["columns"] == [c["name"] for c in t["columns"]]
+        assert {len(v) for v in held["values"]} == {t["rows"]} and t["rows"] >= 1, t["name"]
+        kinds = {"text": str, "number": (int, float), "date": str}
+        for c, values in zip(t["columns"], held["values"], strict=True):
+            assert c["about"] and all(v is None or isinstance(v, kinds[c["type"]]) for v in values)
+        assert t["sample"] == [list(r) for r in zip(*held["values"], strict=True)][:3]
+        assert t["hindsight"] == (t["name"] == "hindsight")
+    flat = _page(made, "explore/players")
+    row = {c: v[0] for c, v in zip(flat["columns"], flat["values"], strict=True)}
+    assert (row["name"], row["impact"], row["war"]) == ("Vet", vet["net"], vet["war"])
+    assert (row["on_court"], row["box_prior"]) == (0.5, vet["net"] - 0.5)
+    assert row["change_14"] is None and row["position_group"] == "G"  # no rating 14 days ago
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
     assert log["rows"][0]["rmse"] == 3.0
