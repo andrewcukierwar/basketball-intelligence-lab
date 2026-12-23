@@ -261,6 +261,12 @@ def test_an_export_inside_a_run_is_safe(season: Path) -> None:
     before = files(inside)
     with pytest.raises(prune.PruneError, match="is a link"):
         prune.prune(season, 7)
+    (season / "exports").chmod(0o111)  # its files can be opened by name, but not listed
+    try:
+        with pytest.raises(prune.PruneError, match="cannot be read"):
+            prune.prune(season, 7)
+    finally:
+        (season / "exports").chmod(0o755)
     assert files(inside) == before
 
 
@@ -268,7 +274,11 @@ def test_an_export_inside_a_run_is_safe(season: Path) -> None:
 def test_a_run_cut_off_after_its_export_keeps_its_day(season: Path, trace: str | None) -> None:
     refresh = runs(season, 0)[1]
     done = refresh / "done.json"
-    done.rename(refresh / trace) if trace else done.unlink()
+    if trace:  # this alone must be enough
+        done.rename(refresh / trace)
+        shutil.rmtree(season / "exports/2026-12-01/20261201T180000Z-refresh")
+    else:
+        done.unlink()
     before = files(season / "runs/2026-12-01")
     assert prune.prune(season, 7).damaged == [refresh.name]
     assert files(season / "runs/2026-12-01") == before

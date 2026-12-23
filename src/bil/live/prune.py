@@ -195,9 +195,14 @@ def plan(root: Path, keep: int) -> Plan:
     for name in ("runs", "site", "exports"):
         if (root / name).is_symlink():  # what lies behind it is not this job's
             raise PruneError(f"{name} is a link")
-    for path in (root / "exports").rglob("*"):
-        if path.is_symlink():  # the export may really lie inside a run
-            raise PruneError(f"{path.relative_to(root)} is a link")
+
+    def stop(error: OSError) -> None:
+        raise PruneError(f"the exports cannot be read: {error}")
+
+    for above, folders, names in os.walk(root / "exports", onerror=stop):
+        for path in (Path(above, name) for name in (*folders, *names)):
+            if path.is_symlink():  # the export may really lie inside a run
+                raise PruneError(f"{path.relative_to(root)} is a link")
     days, whole = list(_days(root)), []
     for day, folder in reversed(days):  # the newest first; older ones need no check
         if any(_whole(root, r) for r in folder.glob("nightly-*")):
