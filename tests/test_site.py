@@ -63,6 +63,10 @@ def test_defense_joins_role_parts_and_its_bars_add_up() -> None:
         assert round(10 * sum(made.values())) == profiles.tenth(shown)
         assert all(abs(made[k] - raw[k]) < 0.1 for k in made if k != "role")
         assert abs(made["role"] - sum(raw[k] for k in profiles.ROLE)) < 0.1
+    # As the browser's toFixed(1) shows them: exact halves go up, away from zero
+    for shown, tenths in ((0.25, 3), (-0.25, -3), (0.15, 1), (-0.04, 0), (5.18, 52)):
+        made = profiles.defense_parts({"other": shown / 2, "on_court": shown / 2}, shown)
+        assert round(10 * sum(made.values())) == profiles.tenth(shown) == tenths
     with pytest.raises(source.SourceError):
         profiles.defense_parts(star, 0.5)
 
