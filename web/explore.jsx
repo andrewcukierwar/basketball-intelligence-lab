@@ -340,7 +340,7 @@ function Scatter({ rows, columns, state, whole }) {
   );
 }
 
-function Results({ rows, columns, state, change, whole, back }) {
+function Results({ rows, columns, state, change, whole, back, mixed }) {
   const by = Object.fromEntries(columns.map((c) => [c.name, c]));
   const axes = (kinds, name) => by[name] && kinds.includes(by[name].type);
   const names =
@@ -411,11 +411,19 @@ function Results({ rows, columns, state, change, whole, back }) {
           rows={shown.map((r, i) => ({ id: i, r }))}
           sort={state.sort ?? {}}
           setSort={(sort) => change({ sort })}
-          copy={{
-            title: "BILL explore result",
-            kind: back ? "hindsight" : "estimate",
-          }}
+          copy={
+            !mixed && {
+              title: "BILL explore result",
+              kind: back ? "hindsight" : "estimate",
+            }
+          }
         />
+      )}
+      {mixed && (
+        <p className="note">
+          “Copy for AI” is off, because this query may put hindsight and
+          estimates in one table. Ask for them in two queries to copy both.
+        </p>
       )}
     </>
   );
@@ -549,7 +557,16 @@ function Filters({ state, columns, change }) {
   );
 }
 
-function Sql({ tables, state, change, draft, setDraft, setReads, back }) {
+function Sql({
+  tables,
+  state,
+  change,
+  draft,
+  setDraft,
+  setReads,
+  back,
+  mixed,
+}) {
   const id = useContext(Edition);
   const [answer, setAnswer] = useState({});
   const [again, setAgain] = useState(0);
@@ -617,6 +634,7 @@ function Sql({ tables, state, change, draft, setDraft, setReads, back }) {
             change={change}
             whole={found.rows.map((r) => r[state.color])}
             back={back}
+            mixed={mixed}
           />
         </>
       )}
@@ -728,6 +746,14 @@ export function Explore({ data, edition }) {
     state.sql == null
       ? past.includes(state.table)
       : mayRead(state.sql, past, reads);
+  const mixed =
+    looksBack &&
+    state.sql != null &&
+    mayRead(
+      state.sql,
+      tables.filter((t) => !t.hindsight).map((t) => t.name),
+      reads,
+    );
   const table = tables.find((t) => t.name === state.table);
   return (
     <>
@@ -800,6 +826,7 @@ export function Explore({ data, edition }) {
             setDraft,
             setReads,
             back: looksBack,
+            mixed,
           }}
         />
       )}

@@ -13,6 +13,7 @@ import mcp_server
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client, StdioServerParameters
+from test_api import seal
 
 web = TestClient(api.app)
 GAME = "0022600500"
@@ -133,8 +134,73 @@ def test_refuses_what_the_site_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path
     with pytest.raises(RuntimeError, match="0.9"):
         call("search_players", query="")
     (folder / "edition.json").write_text(json.dumps({"schema": loader.SCHEMA}))
-    with pytest.raises(RuntimeError):  # half an edition
+    with pytest.raises(RuntimeError, match="damaged"):  # half an edition
         call("search_players", query="")
+
+
+def test_refuses_an_edition_that_changed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    folder = tmp_path / "site/20261222T100000Z"
+    folder.mkdir(parents=True)
+    (tmp_path / "site/latest.json").write_text(json.dumps({"folder": folder.name}))
+    about, players = (json.dumps(loader.page(n)) for n in ("edition", "players"))
+    (folder / "players.json").write_text(players)
+    seal(folder, **{k: v for k, v in json.loads(about).items() if k not in ("schema", "id")})
+    monkeypatch.setenv("BILL_LIVE", str(tmp_path))
+    assert call("search_players", query="ellis")["edition"]["id"] == folder.name
+    (folder / "players.json").write_text(players.replace("Ellis", "Alice"))
+    with pytest.raises(RuntimeError, match="changed"):
+        call("search_players", query="")
+    (folder / "players.json").write_text(players)
+    real = api.players
+
+    def replaced(edition: str | None = None) -> object:  # between the edition and its players
+        (folder / "players.json").write_text(players.replace("Ellis", "Alice"))
+        return real(edition)
+
+    monkeypatch.setattr(api, "players", replaced)
+    with pytest.raises(RuntimeError, match="changed"):
+        call("search_players", query="")
+
+
+def test_payrolls_leave_only_when_the_owner_says_so(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "pay.csv"
+    file.write_text("player_id,2026-27\n0,30000000\n")
+    held = {"season": 2026, "source": "Somewhere", "as_of": "2026-11-18", "fixed": {"NYK": 2.0},
+            "players": {"0": {"team": "NYK", "pay": [40.0]}}}  # fmt: skip
+    moves = [{"player": 0, "team": "DEN"}]
+    assert call("simulate_trade", moves=moves)["salaries"] is None
+    monkeypatch.setattr(api, "salaries", lambda: held)
+    for own, source in ((None, "Somewhere"), (str(file), "your own file")):
+        if own:
+            monkeypatch.setenv("BILL_CONTRACTS", own)
+        monkeypatch.delenv("BILL_SHARE_PAYROLLS", raising=False)
+        found = call("simulate_trade", moves=moves)
+        assert (found["payrolls"], found["salaries"]) == ([], mcp_server.WITHHELD)
+        monkeypatch.setenv("BILL_SHARE_PAYROLLS", "1")
+        found = call("simulate_trade", moves=moves)
+        assert found["payrolls"] and found["salaries"].startswith(source)
+        assert "private use" in found["salaries"]
+
+
+def test_http_answers_only_this_machine() -> None:
+    ask = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "0"},
+        },
+    }
+    kinds = {"accept": "application/json, text/event-stream"}
+    app = mcp_server.server.streamable_http_app(host="127.0.0.1")
+    with TestClient(app, base_url="http://127.0.0.1:8875") as client:
+        assert client.post("/mcp", json=ask, headers=kinds).status_code == 200
+        for bad in ({"host": "evil.example"}, {"origin": "http://evil.example"}):
+            assert client.post("/mcp", json=ask, headers=kinds | bad).status_code in (403, 421)
 
 
 def test_starts_as_a_program() -> None:

@@ -208,7 +208,9 @@ BILL calls no language model. Readers can hand its numbers to their own:
 - **`web/mcp_server.py`** offers eight read-only tools over the Model Context Protocol ([setup](../web/README.md#connect-an-ai-assistant-891)). Each calls the function behind a web page, so there is no second copy
   of the arithmetic. A call reads one edition and names it. Missing, broken or outdated site data is an error. Hindsight comes only under `hindsight` in a profile.
 
-What an assistant receives leaves this machine. The tool for trades includes payrolls from the private salary file ([ADR-0113](DECISIONS.md)) with a note; remove `salaries.json` to keep them out.
+What an assistant receives leaves this machine. The trade tool therefore leaves out payrolls, from the salary file ([ADR-0113](DECISIONS.md)) and from `BILL_CONTRACTS` alike, unless `BILL_SHARE_PAYROLLS=1` is set.
+
+`files.json` in each edition lists the SHA-256 of every file, and `edition.json` has the SHA-256 of that list. The web server and the tools refuse an edition or a file that does not match.
 
 ## Track Record
 

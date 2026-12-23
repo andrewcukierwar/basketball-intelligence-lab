@@ -198,6 +198,16 @@ export function Fantasy({ data }) {
           copy={{
             title: "Fantasy rankings from JALEN and DARKO+",
             kind: "estimate",
+            note: `${SPANS[span]}. ${
+              format === "nine"
+                ? `Nine categories, ${teams} teams; value is in standard deviations. Weights`
+                : "Points league. Points for each stat"
+            }: ${CATEGORIES.filter(([k]) => format === "nine" || k in POINTS)
+              .map(
+                ([k, name]) =>
+                  `${name} ${format === "nine" ? (weights[k] ?? 1) : points[k]}`,
+              )
+              .join(", ")}.`,
           }}
           columns={[
             { key: "rank", title: "Rank" },

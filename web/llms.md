@@ -15,12 +15,12 @@ an **experimental** model, and are rebuilt every night. Do not republish them.
 
 | Word | Meaning |
 | --- | --- |
-| `offense`, `defense`, `net` | Rating in points per 100 possessions. 0 is the average of all rated players. Higher defense is better |
+| `offense`, `defense`, `net` | Rating in points per 100 possessions. 0 is the average of all rated players. Higher is better, also for defense. **Not in a lineup** (`/api/teams`, `lineups`): there they are points scored and points allowed per 100 possessions, so lower `defense` is better |
 | `projection` | The same rating before opening night, or before a later starter's first game |
 | `war` | Projected wins above a replacement player (rated -1.5) over a full 82 games. `happened.war` is hindsight: wins so far |
 | `parts` | What a rating is made of. `on_court` is what results with the player on court add to the box score |
 | `percentile` | Among regular players; 100 is best |
-| `margin` | Home points minus away points. `home_win_probability` runs from 0 to 1 |
+| `margin` | In forecasts, home points minus away points. In a team's results and averages, and a player's game log, that team's points minus the opponent's. `home_win_probability` runs from 0 to 1 |
 | `share` | Share of games played, or of possessions, from 0 to 1 |
 | `rmse`, `log_loss`, `brier` | Forecast errors; lower is better |
 

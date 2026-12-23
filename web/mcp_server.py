@@ -9,6 +9,7 @@ edition. Hindsight sits under ``hindsight`` and nowhere else.
 """
 
 import argparse
+import os
 import unicodedata
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -23,6 +24,7 @@ from pydantic import BaseModel, Field
 
 HINDSIGHT = "What happened in finished games. Not a rating and not a forecast: never use it as one."
 PRIVATE = "For private use only: the salary file has no license. Do not publish it or pass it on."
+WITHHELD = "Payrolls are not shared with assistants unless BILL_SHARE_PAYROLLS=1 is set."
 NAMED = ("id", "day", "as_of", "model", "version", "label", "synthetic")
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
@@ -194,15 +196,16 @@ def simulate_trade(
     ],
 ) -> dict[str, Any]:
     """What a trade does to each team's wins now and in the next five seasons, with 80% ranges, and
-    to payrolls if a salary file is there. Every move of the trade must be listed. Past trades moved
+    to payrolls if this computer's owner shares them. Every move of the trade must be listed. Past trades moved
     only about two thirds of what ratings say, and less lately; the numbers allow for the first."""
 
     def made(edition: str | None) -> dict[str, Any]:
         found = _dict(api.trade([f"{m.player}:{m.team}" for m in moves], [], edition))
-        _, _, source = api._salaries(api._night(edition))
-        if found["payrolls"]:
-            found["salaries"] = {"source": source, "note": PRIVATE}
-        return found
+        if not found["payrolls"]:
+            return found
+        if os.environ.get("BILL_SHARE_PAYROLLS") != "1":
+            return found | {"payrolls": [], "salaries": WITHHELD}
+        return found | {"salaries": f"{found['salaries']}. {PRIVATE}"}
 
     return answer(made)
 
@@ -242,8 +245,8 @@ def query_prop_chances(
         list[Leg], Field(max_length=api.props.MOST_LEGS, description="One line for each player")
     ],
 ) -> dict[str, Any]:
-    """The chance of each stat line and of all together, from 5,000 simulated games, if the players
-    play. Without legs it returns the players and their ranges. Model estimates, not betting
+    """The chance of each stat line and of all together, from the simulated games (`draws` says how
+    many), if the players play. Without legs it returns the players and their ranges. Model estimates, not betting
     advice; it knows no prices."""
 
     def made(edition: str | None) -> dict[str, Any]:

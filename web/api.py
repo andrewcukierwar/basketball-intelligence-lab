@@ -312,12 +312,13 @@ def trade(
     if not all(new):
         raise HTTPException(422, "a signing is a team, a rating and minutes")
     held = _night(edition)
-    pay, others, _ = _salaries(held)
+    pay, others, source = _salaries(held)
     try:
         out = roster.trade(held, moves, [(m[1], float(m[2]), float(m[3])) for m in new if m])
     except roster.Impossible as error:
         raise HTTPException(422, str(error)) from error
-    return out | {"payrolls": roster.payrolls(held, pay, moves, others) if pay else []}
+    paid = roster.payrolls(held, pay, moves, others) if pay else []
+    return out | {"payrolls": paid, "salaries": source if paid else None}
 
 
 @app.get("/api/roster/deal")

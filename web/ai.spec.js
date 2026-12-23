@@ -51,6 +51,66 @@ test("every main table and page can be copied with its edition", async ({
   }
 });
 
+test("copied cells hold what the page shows", async ({ page }) => {
+  for (const address of ["/research/season", "/research/fantasy"]) {
+    const text = await copied(page, address);
+    const copy = text
+      .split("\n")
+      .filter((l) => l.startsWith("| "))
+      .slice(2)
+      .map((l) => l.slice(2, -2).split(" | "));
+    const shown = await page
+      .locator("table")
+      .last()
+      .locator("tbody tr")
+      .evaluateAll((rows) =>
+        rows.map((r) =>
+          [...r.cells].map((c) => c.textContent.replace(/\s+/g, " ").trim()),
+        ),
+      );
+    expect(copy, address).toEqual(shown);
+    expect(
+      shown[0].every((c) => c),
+      address,
+    ).toBe(true);
+  }
+  expect(await copied(page, "/research/fantasy")).toContain("Nine categories");
+  await page.getByLabel("League").selectOption("points");
+  await page.getByRole("button", { name: "Copy for AI" }).first().click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("Points for each stat: ");
+});
+
+test("a query that joins hindsight with estimates cannot be copied", async ({
+  page,
+}) => {
+  const link = (sql) =>
+    page.goto("/explore?sql=" + encodeURIComponent(sql) + "&view=table");
+  await link("SELECT name, war FROM players");
+  await expect(page.locator("tbody tr").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  const button = page.getByRole("button", { name: "Copy for AI" });
+  await expect(button).toBeVisible();
+  await link(
+    "SELECT p.war AS a, h.war_so_far AS b FROM players p JOIN hindsight h USING (player_id)",
+  );
+  await expect(page.locator("tbody tr").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByText("“Copy for AI” is off")).toBeVisible();
+  await expect(button).toHaveCount(0);
+  await link("SELECT war_so_far FROM hindsight");
+  await expect(page.locator("tbody tr").first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await button.click();
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain("HINDSIGHT");
+});
+
 test("a copied table follows the filter", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("searchbox").fill("nyk");

@@ -12,6 +12,7 @@ const KINDS = {
 export function words(node) {
   if (node == null || typeof node === "boolean") return "";
   if (Array.isArray(node)) return node.map(words).join("");
+  if (typeof node.type === "function") return words(node.type(node.props)); // small parts of a cell, without state
   if (typeof node === "object") return words(node.props?.children);
   return String(node);
 }

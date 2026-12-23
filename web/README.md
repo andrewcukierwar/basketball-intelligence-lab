@@ -42,7 +42,7 @@ Other assistants take the same command in their settings:
 }}}
 ```
 
-With `--http` it answers at `http://127.0.0.1:8875/mcp`, on this machine only. Whatever a tool returns goes to the assistant's company, including payrolls from the private salary file.
+With `--http` it answers at `http://127.0.0.1:8875/mcp`, on this machine only. Whatever a tool returns goes to the assistant's company. Payrolls are therefore left out, whether they come from the private salary file or from `BILL_CONTRACTS`. Setting `BILL_SHARE_PAYROLLS=1` shares them; the salary file is for private use only ([ADR-0113](../docs/DECISIONS.md)).
 
 Without tools, an assistant can read `/llms.txt` (what the numbers mean and every address) and `/api/openapi.json`, or take what a **Copy for AI** button copies.
 
