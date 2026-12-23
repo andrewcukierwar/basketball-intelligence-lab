@@ -35,7 +35,7 @@ more projected minutes who played. Questions with several legs may name the same
 | Two opponents | 43,358 | 25.1% | 24.7% | 0.9 | 1.9 | 0.4648 | – |
 | Points + assists | 62,195 | 50.0% | 50.0% | 1.6 | 1.6 | 0.5345 | – |
 | Fouls (corrected) | 62,583 | 50.0% | 50.1% | 1.6 | 0.7 | 0.5292 | – |
-| A player's stat and both teams' points | 61,977 | 25.0% | 25.0% | 1.5 | 1.5 | 0.4573 | 0.4577 |
+| A player's stat and both teams' points | 61,976 | 25.0% | 25.0% | 1.5 | 1.5 | 0.4573 | 0.4577 |
 | Points + rebounds | 62,125 | 50.0% | 49.8% | 1.8 | 1.1 | 0.5355 | – |
 | Points + rebounds + assists | 62,105 | 50.0% | 49.8% | 2.7 | 1.8 | 0.5419 | – |
 | Points | 62,160 | 50.0% | 50.3% | 1.4 | 1.3 | 0.5286 | – |
@@ -64,10 +64,11 @@ Rebounds + assists is not offered either, but that choice came from an earlier r
 
 ## Earlier runs
 
-This is the sixth run. The first three tested stand-ins for the shipped code. An independent review found that they pooled all stats, which hid blocks (10.9% happened against
+This is the seventh run. The first three tested stand-ins for the shipped code. An independent review found that they pooled all stats, which hid blocks (10.9% happened against
 a forecast of 7.8%) and rebounds + assists (1.0 points too high on average in 2023-24 to 2025-26), and that the page accepted questions they never asked. They also led to refusing a player's stat together
 with that team's win (3.3 points off). Their claim that linking different players helps did not survive the fuller test. The fourth run asked the shipped code and led to the changes above.
 The fifth run had two errors a second review found: a player's stat with the game's total was not conditioned on that player appearing, and stacks were ordered differently from the site. Fixing them moved no result by more than 0.0001 in log loss.
+The seventh counts the game's total only over the games in which the named player appears, as the page does. It changed no verdict.
 The size limits never changed. The third limit now applies only where something is counted together, because multiplying cannot beat itself.
 
 ## Limits
