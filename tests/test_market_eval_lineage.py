@@ -17,6 +17,7 @@ ALLOWED_IMPORTERS = {
     "src/bil/data/local_capture.py",
     "src/bil/models/availability_489_eval.py",
     "src/bil/data/market_eval_history.py",
+    "src/bil/data/market_eval_season.py",
 }
 MARKET_NAMES = ("market_eval",)
 
