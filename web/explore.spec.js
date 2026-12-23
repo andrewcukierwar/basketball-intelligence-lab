@@ -3,6 +3,8 @@ import {
   csv,
   axis,
   groups,
+  mayRead,
+  ready,
   PRESETS,
   read,
   schemaText,
@@ -88,6 +90,23 @@ test("filters, order, axes and groups", () => {
     2,
     null,
   ]);
+  for (const [day, used] of [
+    ["2026-02-28", true],
+    ["2026-02-30", false],
+    ["2026-13-01", false],
+    ["soon", false],
+  ])
+    expect(ready({ op: "ge", value: day }, columns[2])).toBe(used);
+  expect(
+    mayRead(
+      "SELECT * FROM query_table(if(random() < 0.5, 'a', 'b'))",
+      ["hindsight"],
+      [],
+    ),
+  ).toBe(true);
+  expect(
+    mayRead("SELECT 1 AS queries FROM players", ["hindsight"], ["players"]),
+  ).toBe(false);
   expect(csv(data).split("\n")[2]).toBe('"B ""x""",,"2026-12-01"');
   expect(axis(-3.2, 9.7, 6).at).toEqual([-5, 0, 5, 10]);
   expect(axis(0, 1000, 5).at).toEqual([0, 200, 400, 600, 800, 1000]);
@@ -196,17 +215,24 @@ test("the builder and its SQL give the same rows", async ({
   // The result sorts like any other table, and keeps its own id column.
   await ask(
     page,
-    "SELECT i AS id, 10 - i AS id, 'a' AS id_2 FROM range(3) t(i)",
+    "SELECT 40 + i AS id, 10 - i AS id, 'a' AS id_2 FROM range(3) t(i)",
   );
   expect(await page.locator("thead th").allTextContents()).toEqual([
     "id",
     "id 2",
     "id 2 2",
   ]);
-  expect(await cells(page, 1)).toEqual(["0", "1", "2"]);
+  expect(await cells(page, 1)).toEqual(["40", "41", "42"]);
   await page.getByRole("button", { name: "id 2", exact: true }).click();
   await page.getByRole("button", { name: /^id 2 ↓/ }).click();
   expect(await cells(page, 2)).toEqual(["8", "9", "10"]);
+  expect(await cells(page, 1)).toEqual(["42", "41", "40"]);
+  await ask(page, 'SELECT i AS "score:total" FROM range(3) t(i)');
+  await page.getByRole("button", { name: "score:total" }).click();
+  expect(await cells(page, 1)).toEqual(["2", "1", "0"]);
+  await page.reload();
+  await expect(page.locator("tbody tr")).toHaveCount(3, { timeout: 30_000 });
+  expect(await cells(page, 1)).toEqual(["2", "1", "0"]);
   // Every table arrives whole, with the columns that the copied text names.
   const { tables } = await (await request.get("/api/explore")).json();
   for (const t of tables) {

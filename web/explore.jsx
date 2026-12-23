@@ -6,6 +6,7 @@ import {
   BARS,
   groups,
   OPS,
+  mayRead,
   opsOf,
   POINTS,
   PRESETS,
@@ -739,10 +740,7 @@ export function Explore({ data, edition }) {
   const looksBack =
     state.sql == null
       ? past.includes(state.table)
-      : past.some(
-          (n) =>
-            reads.includes(n) || new RegExp(`\\b${n}\\b`, "i").test(state.sql),
-        );
+      : mayRead(state.sql, past, reads);
   const table = tables.find((t) => t.name === state.table);
   return (
     <>

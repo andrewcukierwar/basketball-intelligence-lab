@@ -23,7 +23,8 @@ export function read(search, tables) {
   const sql = q.get("sql");
   const known = (name) =>
     name && (sql != null || table.columns.some((c) => c.name === name)) && name;
-  const [sort, dir] = (q.get("sort") ?? "").split(":");
+  // A column of a query may have a colon in its own name.
+  const [, sort, dir] = (q.get("sort") ?? "").match(/^(.*):(up|down)$/s) ?? [];
   return {
     table: table.name,
     sql,
@@ -59,15 +60,25 @@ export function write(state) {
   return `?${q}`;
 }
 
-/** A filter without a value, or with letters where a number belongs, is not used yet. */
-export const ready = (f, column) =>
-  f.value.trim() !== "" &&
-  (column.type === "number"
-    ? Number.isFinite(Number(f.value))
-    : column.type !== "date" ||
-      f.op === "has" ||
-      (!Number.isNaN(Date.parse(f.value.trim())) &&
-        /^\d{4}-\d\d-\d\d$/.test(f.value.trim())));
+const isDay = (v) =>
+  /^\d{4}-\d\d-\d\d$/.test(v) &&
+  !Number.isNaN(Date.parse(v)) &&
+  new Date(v).toISOString().startsWith(v); // no February 30
+
+/** A filter without a value, or with letters where a number or a day belongs, is not used yet. */
+export function ready(f, column) {
+  const v = f.value.trim();
+  if (v === "") return false;
+  if (column.type === "number") return Number.isFinite(Number(v));
+  return column.type !== "date" || f.op === "has" || isDay(v);
+}
+
+/** Whether a query may read one of `names`. These two functions can pick a table while running. */
+export const mayRead = (sql, names, reads) =>
+  /\bquery(_table)?\b/i.test(sql) ||
+  names.some(
+    (n) => reads.includes(n) || new RegExp(`\\b${n}\\b`, "i").test(sql),
+  );
 
 function passes(value, { op, value: wanted }, type) {
   if (value == null) return false;
