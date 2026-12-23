@@ -53,8 +53,7 @@ def schedule(capture: Path, day: date) -> tuple[dict[str, NDArray[Any]], FloatAr
         g[side] = g[side].astype(np.int64) - sim.FIRST_TEAM
     today = np.datetime64(day)
     late = (g["day"] < today) & (g["hp"] == g["ap"])
-    rest = np.zeros(len(late))
-    rest[~late] = study.tired({k: v[~late] for k, v in g.items()})  # dates are still in order
+    rest = study.rested(g, late)  # dates are still in order
     g["day"] = np.where(late, today, g["day"])
     rng = np.random.default_rng((801, day.toordinal()))
     more = sim.fill(g["home"], g["away"], awards.SEASON, rng)
@@ -66,16 +65,6 @@ def schedule(capture: Path, day: date) -> tuple[dict[str, NDArray[Any]], FloatAr
         g = {k: np.concatenate([v, added[k]]) for k, v in g.items()}
         rest = np.append(rest, np.zeros(n))
     return g, rest
-
-
-def finalists(capture: Path, day: date) -> tuple[int, ...]:
-    """The two teams of a Cup final played before ``day``."""
-    with duckdb.connect() as db:
-        found = db.execute(
-            "SELECT home_team_id, away_team_id FROM read_parquet(?) WHERE game_id LIKE '006%' "
-            "AND CAST(game_date AS DATE) < ? AND home_pts > 0", [str(capture / "schedule.parquet"), day],
-        ).fetchall()  # fmt: skip
-    return tuple(int(t) for r in found for t in r)
 
 
 def spread(values: NDArray[np.int64], low: int, high: int) -> list[float]:
@@ -129,7 +118,7 @@ def build(
         "day": day.isoformat(), "draws": draws, "games_left": int(ahead.sum()),
         "teams": _teams(s, k, o), "awards": _awards(
             s, o, f, snap, held["awards"], db, ahead_,
-            study.full_games(db, f, extension.YEAR, day, finalists(capture, day)),
+            study.full_games(db, f, extension.YEAR, day),
         ),
     }  # fmt: skip
 

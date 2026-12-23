@@ -121,6 +121,13 @@ def tired(g: dict[str, NDArray[Any]]) -> FloatArray:
     return out
 
 
+def rested(g: dict[str, NDArray[Any]], unknown: NDArray[np.bool_]) -> FloatArray:
+    """``tired`` as if the unknown games did not exist: nobody knows who plays in them."""
+    out = np.zeros(len(unknown))
+    out[~unknown] = tired({k: v[~unknown] for k, v in g.items()})
+    return out
+
+
 def hidden(g: dict[str, NDArray[Any]], season: int, cut: date) -> NDArray[np.bool_]:
     """Games whose teams nobody knew yet on the morning of ``cut``."""
     if season < 2023 or cut >= date(season, *CUP_KNOWN):
@@ -129,22 +136,13 @@ def hidden(g: dict[str, NDArray[Any]], season: int, cut: date) -> NDArray[np.boo
                      for k, i in zip(g["kind"], g["game_id"], strict=True)])  # fmt: skip
 
 
-def finalists(folder: Path, season: int, cut: date) -> tuple[int, ...]:
-    """The two teams of a Cup final played before ``cut``: it counts for awards only."""
-    file = folder / f"raw/m12-sdv/nba_schedule_{season + 1}.parquet"
-    with duckdb.connect() as db:
-        found = db.execute(
-            "SELECT home_team_id, away_team_id FROM read_parquet(?) WHERE game_id LIKE '006%' "
-            "AND CAST(game_date AS DATE) < ? AND home_pts > 0", [str(file), cut],
-        ).fetchall()  # fmt: skip
-    return tuple(int(t) for r in found for t in r)
-
-
 def durable(db: Any, f: dict[str, FloatArray], birth: dict[int, float], season: int) -> FloatArray:
     """#793's inputs for games played: three past seasons and age, beside ``outlook.SHARE``."""
-    past = {(int(p), int(y)): n / 82 for p, y, n in db.execute(
-        "SELECT player_id, season, count(*) FROM logs WHERE season BETWEEN ? AND ? GROUP BY ALL",
-        [season - 3, season - 1]).fetchall()}  # fmt: skip
+    past = {(int(p), int(y)): n / games for p, y, n, games in db.execute(
+        "SELECT player_id, season, count(*), any_value(games) FROM logs JOIN ("
+        "SELECT season, 2 * count(DISTINCT game_id) / count(DISTINCT team_id) AS games "
+        "FROM logs GROUP BY 1) USING (season) "
+        "WHERE season BETWEEN ? AND ? GROUP BY ALL", [season - 3, season - 1]).fetchall()}  # fmt: skip
     ids = [int(p) for p in f["player_id"]]
     weight, total = np.zeros(len(ids)), np.zeros(len(ids))
     for back, w in ((1, 1.0), (2, 0.6), (3, 0.36)):
@@ -225,19 +223,18 @@ def weekly(
 
 
 def full_games(
-    db: Any, f: dict[str, FloatArray], season: int, cut: date, finals: Sequence[int]
+    db: Any, f: dict[str, FloatArray], season: int, cut: date
 ) -> FloatArray:  # fmt: skip
     """Games so far that count for the 65-game rule: 20 minutes, or 15 at most twice.
 
-    The Cup final counts too. The box scores here leave it out, so everyone on its two teams who
-    has played gets one game for it.
+    The Cup final counts for those who played in it.
     """
     found = {int(p): (a, b) for p, a, b in db.execute(
         "SELECT player_id, count(*) FILTER (m >= 20), count(*) FILTER (m >= 15 AND m < 20) "
-        "FROM logs WHERE season = ? AND day < ? GROUP BY 1", [season, cut]).fetchall()}  # fmt: skip
-    extra = np.isin(f["team_id"], list(finals)).astype(float)
+        "FROM (FROM logs UNION ALL FROM finals) WHERE season = ? AND day < ? GROUP BY 1",
+        [season, cut]).fetchall()}  # fmt: skip
     games = [found[int(p)][0] + min(found[int(p)][1], 2) for p in f["player_id"]]
-    return np.asarray(np.array(games, dtype=float) + extra)
+    return np.array(games, dtype=np.float64)
 
 
 def regressions(rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, FloatArray]]:
@@ -303,7 +300,7 @@ def endings(
         end = date.fromisoformat(str(g["day"][regular].max())).toordinal() + 1
         f = outlook.facts(db, year, date.fromordinal(end))
         day = date.fromordinal(end)
-        counted = full_games(db, f, year, day, finalists(folder, year, day))
+        counted = full_games(db, f, year, day)
         snap = snapshots[int(np.searchsorted(cutoffs, end, side="right")) - 1]
         r = race(f, snap, first, year, counted)
         wins = np.bincount(np.where(g["hp"] > g["ap"], g["home"], g["away"])[regular], minlength=30)
@@ -367,7 +364,6 @@ def cases(
             })  # fmt: skip
         if year >= FIRST and year != STOPPED:
             g = schedule(data, year)
-            rest = tired(g)
             beta = regressions(rows)
             plain = regressions([r | {"share": r["share"][:, : len(outlook.SHARE)]} for r in rows])
             for r in made:
@@ -387,8 +383,9 @@ def cases(
                 ahead_ = {n: v * m / 36 for n, v in rate.items()}
                 pace, games, won = so_far(g, r["cut"])
                 rounds, wins = reached(g)
+                unknown = hidden(g, year, r["cut"])
                 out.append(Case(
-                    year, r["place"], s, np.ones(int(ahead.sum())), rest[ahead],
+                    year, r["place"], s, np.ones(int(ahead.sum())), rested(g, unknown)[ahead],
                     (g["hp"] - g["ap"])[ahead].astype(float), pace, games,
                     snap.team_offense + snap.team_defense, r["real"]["games"],
                     weekly(db, g, r["facts"], year, r["cut"]), r["left"],
@@ -396,9 +393,9 @@ def cases(
                         [g["home"], g["away"], g["hp"] - g["ap"]])[g["kind"] == "4"]}, {"won": won},
                     r["facts"]["player_id"].astype(np.int64),
                     race(r["facts"], snap, first, year,
-                         full_games(db, r["facts"], year, r["cut"], finalists(data, year, r["cut"])),
+                         full_games(db, r["facts"], year, r["cut"]),
                          ahead_),
-                    hidden(g, year, r["cut"])[ahead], usual,
+                    unknown[ahead], usual,
                 ))  # fmt: skip
         if year != STOPPED:
             rows += made
@@ -560,12 +557,13 @@ def playoff_edges(rows: Sequence[Case], k: sim.Settings, arm: str) -> sim.Settin
 
 def ready(c: Case, k: sim.Settings, arm: str) -> tuple[sim.Season, sim.Settings]:
     """The simulator's inputs with every known edge in points."""
-    edge = k.home * c.host + k.tired * np.where(c.hidden, 0.0, c.tired)
+    edge = k.home * c.host + k.tired * c.tired
     if c.hidden.any():
         left = c.start.left.copy()
         base = np.vstack([c.start.done[:, :2], left[~c.hidden, 1:]])
         length = int(np.max(np.bincount(base.ravel(), minlength=30))) + 2
         rng = np.random.default_rng((801, c.season))
+        left[c.hidden, 0] = 1  # the second week, as the nightly run has it
         left[c.hidden, 1:] = sim.fill(base[:, 0], base[:, 1], length, rng)
         c = replace(c, start=replace(c.start, left=left))
     if arm == "record":

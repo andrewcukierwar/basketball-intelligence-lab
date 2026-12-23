@@ -117,8 +117,9 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
           CAST(DATE '2026-10-20' + CAST(i AS INTEGER) AS VARCHAR) AS game_date,
           t AS home_team_id, lead(t, 1, 1610612737) OVER (ORDER BY i) AS away_team_id, 'T' || i AS home_team_abbreviation, 'Team ' || i AS home_team_name,
           CASE WHEN i < 4 THEN 105 END AS home_pts, CASE WHEN i < 4 THEN 100 END AS away_pts
-        FROM (VALUES {teams}) v(i, t)""",
-    )
+        FROM (VALUES {teams}) v(i, t)
+        UNION ALL SELECT '0022601201', 2027, '2026-12-08', 0, 0, NULL, NULL, NULL, NULL""",
+    )  # the last game waits for the Cup's group stage
     _parquet(capture / "rosters.parquet", "SELECT * FROM (VALUES (7, 'G', 25.0, '6-3', '4'), "
              "(8, 'C', 20.0, '7-0', 'R')) v(player_id, position, age, height, exp)")  # fmt: skip
     _parquet(

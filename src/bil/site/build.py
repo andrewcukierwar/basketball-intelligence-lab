@@ -50,7 +50,7 @@ def season(capture: Path, day: date) -> Season:
         "SELECT DISTINCT home_team_id AS id, home_team_abbreviation AS abbreviation, "
         "home_team_name AS name, CAST(season AS INTEGER) - 1 AS season, "
         "CAST(min(game_date) OVER () AS DATE) AS opening "
-        "FROM read_parquet(?) WHERE game_id LIKE '002%'",
+        "FROM read_parquet(?) WHERE game_id LIKE '002%' AND home_team_id > 0",
         capture / "schedule.parquet",
     )
     if len(found) != 30 or len({r["season"] for r in found}) != 1:
