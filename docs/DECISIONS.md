@@ -1768,3 +1768,12 @@ V2 remains the event source of record.
 - **Sources.** GitHub-published mirrors and files the maintainer's jobs already captured. No NBA host is contacted. 2026-27 market lines are evaluation-only gap fill under ADR-0084.
 - **Consequences.** 374 of 434 games have usable possessions, against 99% last season, because no mirror carries liveData. The other games are still forecast. Any run on 2026-27 must name the `extension.json` hash it used.
 - **Links:** [report](research/m12-season-2026.md), [#861](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/861)
+
+## ADR-0101 — Run BIL-Joint Context live, with the #791 totals head (#864)
+
+- **Status.** Accepted 2026-12-22. **Evidence class:** Experimental, `retrospective_exposed`.
+- **Context.** v10, BIL-Joint and BIL-Joint Context had to be compared once on 2026-27, a season none was built on. 433 games cannot separate models this close, so the choice was fixed first: a preferred order, changed only by clear evidence.
+- **Decision.** `joint_context` is the model for #865 and M13, with `joint` and `v10` as shadows. The `full` totals head stays: `scorers` was worse this season. No candidate raised an overfitting warning.
+- **Consequences.** v10 runs without its six outside ratings, which have no 2026-27 feed. No live, prospective or betting claim follows. This season no longer counts as unseen for these models.
+- **Caution.** Against closing lines the model was 0.175 points worse [−0.055, +0.396], the weakest of the seven seasons compared.
+- **Links:** [report](research/m12-season-2026-results.md), [protocol](research/m12-season-2026-protocol.md), [#864](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/864)
