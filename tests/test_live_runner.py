@@ -14,7 +14,9 @@ import numpy as np
 import pytest
 
 from bil.data import live_reports, live_slate
+from bil.data import season_extension as extension
 from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
+from bil.data.pilot_sources import sha256_file
 from bil.data.season_extension import ExtensionError
 from bil.live import export, run, steps
 
@@ -129,6 +131,54 @@ def test_an_unfinished_source_is_named_by_table(tmp_path: Path) -> None:
     assert steps.missing_games(late, yesterday) == {
         "schedule": ["0022600001"], "team_logs": ["0022600001"],
     }  # fmt: skip
+
+
+def small_panel(root: Path) -> dict[str, np.ndarray[Any, Any]]:
+    """Two games on two days: 3 and 2 possessions, one of them with two line-ups."""
+    folder = root / extension.PANEL_CACHE
+    folder.mkdir(parents=True)
+    first = DAY.toordinal() - 2
+    arrays = {
+        "year": np.array(2026), "known_ord": np.array([first] * 3 + [first + 1] * 2),
+        "game_code": np.array([1, 1, 1, 2, 2]), "game_id": np.array(["0000000001"] * 3 + ["0000000002"] * 2),  # noqa: E501
+        "regular": np.ones(5, dtype=bool), "stable": np.array([1, 1, 0, 1, 0], dtype=bool),
+        "y_pp100": np.arange(5.0), "seg_possession": np.array([0, 1, 2, 3, 3, 4]),
+        "seg_share": np.array([1, 1, 1, 0.5, 0.5, 1]), "seg_offense": np.arange(30).reshape(6, 5),
+    }  # fmt: skip
+    np.savez(folder / "2026-27.npz", **arrays)  # type: ignore[arg-type]
+    entry = {"file": "2026-27.npz", "sha256": sha256_file(folder / "2026-27.npz")}
+    (folder / "manifest.json").write_text(json.dumps({"seasons": {"2026": entry}}))
+    (root / "extension.json").write_text(json.dumps({
+        "slate": {"games": [{"game_id": "0022600002"}]},
+        "panel_manifest_sha256": sha256_file(folder / "manifest.json"),
+    }))  # fmt: skip
+    return arrays
+
+
+@pytest.mark.parametrize(("other", "copied"), [(False, [3, 4]), (True, [0, 1, 2])])
+def test_the_rating_panel_adds_one_copied_game_on_the_day(tmp_path: Path, other: bool, copied: list[int]) -> None:  # noqa: E501  # fmt: skip
+    old = small_panel(tmp_path)
+    made = live_slate.rating_panel(tmp_path, DAY, other=other)
+    entry = json.loads((made / "manifest.json").read_text())["seasons"]["2026"]
+    assert entry["sha256"] == sha256_file(made / "2026-27.npz")
+    assert entry["possessions"] == 5 + len(copied)
+    with np.load(made / "2026-27.npz") as new:
+        for name in ("known_ord", "y_pp100", "seg_possession", "seg_offense"):
+            assert np.array_equal(new[name][: len(old[name])], old[name])
+        assert set(new["known_ord"][5:]) == {DAY.toordinal()}
+        assert set(new["game_code"][5:]) == {22600002} and set(new["game_id"][5:]) == {"0022600002"}
+        assert new["y_pp100"][5:].tolist() == [float(i) for i in copied]
+        held = new["seg_possession"][6:]
+        assert set(held - 5) == set(range(len(copied)))
+        assert np.array_equal(
+            new["seg_offense"][6:], old["seg_offense"][np.isin(old["seg_possession"], copied)]
+        )  # noqa: E501
+
+
+def test_the_rating_panel_refuses_a_day_already_played(tmp_path: Path) -> None:
+    small_panel(tmp_path)
+    with pytest.raises(ExtensionError, match="already covers"):
+        live_slate.rating_panel(tmp_path, DAY - timedelta(1))
 
 
 # --- running steps --------------------------------------------------------------------
