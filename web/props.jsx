@@ -238,10 +238,10 @@ function Game({ held }) {
         those in which the player plays. One player’s stats are counted
         together, and so are a player and the game’s total points. Different
         players are treated as unrelated: linking them did no better in past
-        seasons. We asked 2.2 million such questions about past games,
-        each with a 3–97% chance. In every group of 1,000 or more similar
-        chances from the last three seasons, the forecast was within three
-        points of what happened. Chances outside that range are not given.
+        seasons. We asked 2.2 million such questions about past games, each with
+        a 3–97% chance. In every group of 1,000 or more similar chances from the
+        last three seasons, the forecast was within three points of what
+        happened. Chances outside that range are not given.
       </p>
       <h2>Everyone’s range</h2>
       <div className="bar">
