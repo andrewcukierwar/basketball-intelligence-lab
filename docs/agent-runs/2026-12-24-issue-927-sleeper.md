@@ -33,3 +33,5 @@
 ## Next actions
 
 1. Update the pinned nightly runner, when the maintainer agrees: its editions have an older schema than the server reads.
+
+Independent review found eight points. Fixed and tested: postponed games, players ruled out or returning during a live game, trades within a week, too few free agents per position, cut-off answers, and redirects that could have copied the key. Open: the nightly runner's older schema, which only the maintainer updates. A front-page hover test that failed about one time in six was made to point again after the page settles.

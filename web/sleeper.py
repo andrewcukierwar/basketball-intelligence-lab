@@ -8,6 +8,7 @@ is only shown to a member, so that needs ``SLEEPER_AUTHORIZATION``, from the env
 repository's ``.env``. It is sent to sleeper.com and nowhere else, and never appears in an answer.
 """
 
+import http.client
 import json
 import os
 import re
@@ -40,6 +41,8 @@ SCORED = {
 SITTING = {"Out", "IR", "Sus", "NA", "DNR", "COV", "PUP"}
 DOUBT = 0.5  # our guess of the chance to play with a day-to-day tag; no data here tests it
 DROPS = 5  # of the user's players, the cheapest to give up
+FITS = 8  # of the free agents at each position, kept besides the best 20 overall
+OFF = {"postponed", "canceled", "cancelled"}  # games that will not be played on their day
 BENCHES = {"BN", "IR", "RES", "TAXI"}
 
 
@@ -61,13 +64,15 @@ def _ask(
     with _lock:
         if key in _kept and _kept[key][0] > time.monotonic():
             return _kept[key][1]
-    request = urllib.request.Request(url, body, {**AGENT, **headers})
+    request = urllib.request.Request(url, body, AGENT)
+    for name, value in headers.items():
+        request.add_unredirected_header(name, value)  # the key never follows a redirect
     try:
         with urllib.request.urlopen(request, timeout=15) as answer:
             found = json.load(answer)
     except HTTPError as error:
         raise SleeperError(f"Sleeper answered with error {error.code}") from None
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         raise SleeperError("Sleeper did not answer. Try again in a minute.") from None
     with _lock:
         _kept[key] = (time.monotonic() + seconds, found)
@@ -192,6 +197,8 @@ class League:
         tips = {(g["day"], g["home"]): g["tip"] for g in pages["schedule"]["games"]}
         self.slate: dict[str, dict[int, list[Row]]] = {}
         for g in sorted(raw["schedule"], key=lambda g: (g["date"], str(g["game_id"]))):
+            if g["status"] in OFF:
+                continue
             home, away = g["home"]["team"], g["away"]["team"]
             tip = tips.get((g["date"], home))
             begun = g["status"] != "pre_game" or (
@@ -227,7 +234,7 @@ class League:
         q, p = self.players.get(sid, {}), self.ours.get(sid)
         team, tag = q.get("team"), q.get("injury_status")
         slate = self.slate.get(team or "", {})
-        games = slate.get(self.week, [])
+        games = self._games(sid, slate.get(self.week, []))
         done, left = [g for g in games if g["over"]], [g for g in games if not g["begun"]]
         live = any(g["begun"] and not g["over"] for g in games)
         streak = self._streak(sid, p["missed"] if p else 0, games)
@@ -236,7 +243,8 @@ class League:
         news = 0.0 if tag in SITTING else DOUBT if tag else None
         if news is None and left and p and p["today"] and left[0]["day"] == self.today:
             news = p["today"]["active"]
-        before = date.fromisoformat(done[-1]["day"]) if done else None
+        begun = [g for g in games if g["begun"]]
+        before = date.fromisoformat(begun[-1]["day"]) if begun else None
 
         def ahead(some: list[Row], since: date | None, missed: int, first: float | None) -> float:
             if not p or not some:
@@ -269,12 +277,26 @@ class League:
         }  # fmt: skip
         return self.sheets[sid]
 
+    def _games(self, sid: str, own: list[Row]) -> list[Row]:
+        """The week's games of the player's team, or what was played for another team before a trade."""
+        listed = {g["id"] for g in own}
+        old = {
+            g["id"]: g for weeks in self.slate.values() for g in weeks.get(self.week, [])
+            if g["id"] not in listed and (sid, g["id"]) in self.boxes
+        }  # fmt: skip
+        if not old:
+            return own
+        moved = max(g["day"] for g in old.values())
+        return sorted(old.values(), key=lambda g: g["day"]) + [g for g in own if g["day"] > moved]
+
     def _streak(self, sid: str, missed: int, games: list[Row]) -> int:
         """Team games missed in a row until now: this week's boxes, and the edition before them."""
         count = 0
-        for g in reversed([g for g in games if g["over"]]):
+        for g in reversed([g for g in games if g["begun"]]):
             if (sid, g["id"]) in self.boxes:
                 return count
+            if not g["over"]:
+                continue  # may still come in
             if g["day"] <= self.through:
                 break
             count += 1
@@ -326,6 +348,8 @@ class League:
             return {"advice": "locked", "worth": r["locked"]["points"], "edge": None}
         if r["slot"] is None:
             return {"advice": "bench", "worth": wait, "edge": None}
+        if r["live"] and r["tag"] in SITTING:
+            return {"advice": "ahead", "worth": wait, "edge": None}
         if r["live"]:
             # no score to judge yet; the usual one stands in
             return {"advice": "playing", "worth": max(wait, r["mean"] or 0.0), "edge": None}
@@ -418,7 +442,10 @@ class League:
         keep: set[str] = set()
         for table in tables.values():
             for k in spans:
-                keep |= set(sorted(table, key=lambda s: -table[s][k])[:20])
+                order = sorted(table, key=lambda s: -table[s][k])
+                keep |= set(order[:20])
+                for at in lockin.SLOTS["UTIL"]:
+                    keep |= set([s for s in order if at in self.sheets[s]["positions"]][:FITS])
         return {
             "room": not full,
             "drops": cost[:DROPS],

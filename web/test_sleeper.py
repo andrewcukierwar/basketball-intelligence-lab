@@ -154,6 +154,7 @@ def test_the_key_goes_only_to_sleeper(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "secret-key" not in json.dumps(found)
     held = [r.full_url for r in asked if r.has_header("Authorization")]
     assert held == [sleeper.MEMBERS]
+    assert all("Authorization" not in r.headers for r in asked)  # a redirect would copy these
     assert all("mutation" not in (r.data or b"").decode() for r in asked)
     count = len(asked)
     sleeper.gather("42")
@@ -168,3 +169,48 @@ def test_the_saved_league(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     assert client.get("/api/sleeper").status_code == 404
     (tmp_path / "sleeper.json").write_text('{"league": 42, "username": "me"}')
     assert loader.sleeper() == {"league": "42", "username": "me"}
+
+
+def test_postponed_games_are_not_being_played() -> None:
+    data = raw()
+    data["schedule"].insert(0, {**data["schedule"][0], "game_id": "899", "status": "postponed"})
+    assert who(advise(data), "Ellis Cole")["advice"] == "lock"
+
+
+def test_a_player_ruled_out_brings_nothing_during_the_game() -> None:
+    data = raw()
+    data["schedule"][2]["status"] = "in_game"
+    data["players"]["100"]["injury_status"] = "Out"
+    data["schedule"] = [g for g in data["schedule"] if g["game_id"] != "906"]
+    found = who(advise(data), "Ellis Cole")
+    assert (found["advice"], found["worth"]) == ("ahead", 0)
+
+
+def test_a_trade_keeps_the_score() -> None:
+    data = raw()
+    data["players"]["100"]["team"] = "OKC"  # which also played on the 22nd
+    found = who(advise(data), "Ellis Cole")
+    assert found["last"]["points"] == 60 and found["advice"] == "lock"
+
+
+def test_back_on_the_court_is_back() -> None:
+    pages: Any = copy.deepcopy(
+        {k: v for k, v in synthetic().items() if k in ("edition", "fantasy", "schedule")}
+    )
+    pages["fantasy"]["players"][0]["missed"] = 3
+    data = raw()
+    data["stats"] = [s for s in data["stats"] if s["player_id"] != "100"]
+    data["schedule"][2]["status"] = "in_game"
+    away = sleeper.League(data, pages, NOW).sheet("100")["waiting"]
+    data["stats"].append(dict(player_id="100", game_id="902", stats=dict(min=12.0, pts=8)))
+    assert sleeper.League(data, pages, NOW).sheet("100")["waiting"] > 2 * away
+
+
+def test_a_cut_off_answer_is_said_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object, **__: object) -> None:
+        raise sleeper.http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(sleeper.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(sleeper, "_kept", {})
+    with pytest.raises(sleeper.SleeperError, match="did not answer"):
+        sleeper.gather("42")
