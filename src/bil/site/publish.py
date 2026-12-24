@@ -85,6 +85,7 @@ def bundle(live: Path, web: Path, out: Path) -> Path:
     schema = f'SCHEMA = "{json.loads((edition / "edition.json").read_text())["schema"]}"'
     if schema not in (web / "loader.py").read_text():
         raise ValueError("the server and the site data have different schemas")
+    _plain(web / "dist", "index.html")  # the pages must have been built
     out.mkdir(parents=True)
     (out / "web").mkdir()
     shared = out / "src/bil/site"
@@ -116,7 +117,7 @@ def bundle(live: Path, web: Path, out: Path) -> Path:
 
 
 def push(folder: Path, remote: str) -> None:
-    """Replace the private repository's only commit. It keeps no history of the data."""
+    """Replace the private repository's only commit. The branch then shows only the newest data."""
 
     def git(*words: str) -> None:
         subprocess.run(["git", *words], cwd=folder, check=True, capture_output=True, text=True)

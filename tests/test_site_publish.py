@@ -96,6 +96,17 @@ def test_strays_among_the_built_pages_are_refused(
         publish.bundle(live, web, tmp_path / "b")
 
 
+def test_pages_must_be_built(places: tuple[Path, Path], tmp_path: Path) -> None:
+    dist = places[1] / "dist"
+    (dist / "index.html").unlink()
+    for _ in range(2):  # an empty folder, then none
+        with pytest.raises(ValueError, match="index.html"):
+            publish.bundle(*places, tmp_path / "out")
+        if dist.exists():
+            dist.rmdir()
+    assert not (tmp_path / "out").exists()
+
+
 def test_server_and_data_need_one_schema(places: tuple[Path, Path], tmp_path: Path) -> None:
     (places[1] / "loader.py").write_text('SCHEMA = "9.8"')
     with pytest.raises(ValueError, match="schemas"):
