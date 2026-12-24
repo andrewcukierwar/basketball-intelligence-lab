@@ -138,14 +138,17 @@ def test_the_future_changes_nothing() -> None:
         assert a.defense == pytest.approx(b.defense, abs=1e-9)
 
 
-def test_newest_night_skips_days_without_games(tmp_path: Path) -> None:
+def test_newest_night_needs_a_whole_record_and_an_export(tmp_path: Path) -> None:
+    export = {"folder": "x", "manifest_sha256": "y"}
     for name, done in (
-        ("2026-12-23/nightly-1", {"export": {"folder": "x"}}),
-        ("2026-12-24/nightly-2", {"no_games": True}),
+        ("2026-12-23/nightly-1", json.dumps({"export": export, "no_games": False})),
+        ("2026-12-24/nightly-2", json.dumps({"export": None, "no_games": True})),
+        ("2026-12-25/nightly-3", '{"export"'),
+        ("2026-12-26/nightly-4", json.dumps({"export": {"folder": "x"}, "no_games": False})),
     ):
         folder = tmp_path / "runs" / name
         folder.mkdir(parents=True)
-        (folder / "done.json").write_text(json.dumps(done))
+        (folder / "done.json").write_text(done)
     assert factors.newest(tmp_path).name == "nightly-1"
 
 
