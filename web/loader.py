@@ -14,7 +14,7 @@ from typing import Any
 
 from invented import synthetic
 
-SCHEMA = "1.11"  # of bil.site.build
+SCHEMA = "1.12"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 

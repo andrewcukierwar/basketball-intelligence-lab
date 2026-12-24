@@ -42,19 +42,38 @@ v2 scores 13.215 at T-30 and the closing line 13.202. No rebuilt rating beat v2:
 
 None of this feeds a design choice.
 
-## The ledger: four pieces that add up exactly
+## First ledger, replaced the same day
 
-1. Each piece (turnovers, rebounds, shot quality, shot making) gets a prior from its own box prior, the player signals, the per-stat skills and the shot-value prior, learned walk-forward on that piece's outcomes. This cut the plain sum's gap to v2 from +0.050 to +0.030 at T-30, and from +0.049 to +0.013 on actual minutes.
-2. Each piece is sized, and v2's leftover is shared out, with weights from earlier seasons.
+The first split used turnovers, rebounds, "shot quality" and "shot making". The last two labels were wrong. The expected points behind them use the shooter's own past percentages and no shot locations, and a make above expectation counted as one point instead of two or three.
+The split was replaced by the four factors below before it was scored on 2025-26 or 2026-27.
 
-| | Turnovers | Rebounds | Shot quality | Shot making |
+## The four factors add up exactly
+
+Each possession's points are split with a shot worth 1.1 points. A free throw stands for 0.44 shots.
+
+| Factor | Points of one possession |
+| --- | --- |
+| Turnovers | -1.1 if it had no shot and no free throw |
+| Rebounding | 1.1 for each chance beyond the first |
+| Free throws | points made, less 1.1 for each shot they stand for |
+| Shooting | the rest: points from the field, less 1.1 per shot |
+
+"Turnovers" also holds the few possessions that ended with the clock. Shooting uses the average of actual, luck-adjusted and located points, as JALEN does.
+
+1. Each factor is rated on its own with the existing box prior and daily filter.
+2. Each is sized, and what the four leave of the player's rating is shared out. Sizes and shares come from 2016-17 to 2024-25.
+
+| Offense / defense | Shooting | Turnovers | Rebounding | Free throws |
 | --- | ---: | ---: | ---: | ---: |
-| Size, offense / defense | 0.93 / 0.88 | 0.97 / 0.88 | 1.06 / 0.92 | 0.98 / 0.87 |
-| Share of leftover, offense / defense | 0.05 / 0.06 | 0.27 / 0.11 | 0.47 / 0.50 | 0.22 / 0.33 |
-| Gain on its own outcome, raw to finished | 1628 to 1643 | 1218 to 1225 | 1527 to 1518 | 660 to 670 |
+| Size | 1.05 / 0.84 | 1.01 / 0.96 | 1.11 / 0.92 | 0.97 / 0.86 |
+| Share of what is left | 0.64 / 0.44 | 0.30 / 0.04 | 0.05 / 0.40 | 0.01 / 0.12 |
+| Slope on its own outcome, 2018-24, rules from earlier seasons | 1.06 / 0.86 | 0.97 / 1.02 | 1.09 / 0.81 | 1.04 / 0.84 |
 
-Before sharing, the pieces match v2 at 0.986 on both ends, and the leftover's standard deviation is 0.49 on offense and 0.26 on defense. The finished rating **is** v2's rating, so it is exactly as accurate as v2.
+- Before sharing, the four match v2's rating at 0.972 on offense and 0.943 on defense. On December 23, 2026, they match the live JALEN v1 rating at 0.971 and 0.963 over all 655 players.
+- Sharing costs nothing: the likelihood gain on the factors' own outcomes is 4649 against 4635 before it.
+- Priors from per-stat skills raise that gain to 4697, 1% more. They need much more code, so they are left out.
+- The settings were chosen on these seasons, so the numbers are optimistic. The four factors describe a rating; they do not make a forecast better.
 
-The game formula can be readable too. Rating gap, home court, back-to-backs and a no-fans term score 13.228, against 13.215 for the full head. The difference is +0.013 [-0.016, +0.045]. Without back-to-backs or the no-fans term it is 13.274.
+## A readable forecast
 
-The terms and settings were chosen on these same seasons, so these numbers are optimistic.
+Rating gap, home court, back-to-backs and a no-fans term score 13.228 on 2018-24, against 13.215 for the full head: +0.013 [-0.016, +0.045].

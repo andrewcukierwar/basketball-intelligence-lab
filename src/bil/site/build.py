@@ -21,6 +21,7 @@ import numpy as np
 
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation.sub13_development import private_output
+from bil.live import factors
 from bil.site import (
     explore,
     fantasy,
@@ -39,7 +40,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.11"
+SCHEMA = "1.12"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -190,6 +191,7 @@ def explain_players(
     for r in rows("SELECT * FROM read_parquet(?)", e.file("prepare", "parts.parquet")):
         side = parts.setdefault(int(r["player_id"]), {}).setdefault(r["side"], {})
         side[r["part"]] = r["points"] * scale.SHOWN
+    four = factors.read(e.root, e.night) or {}
     rates = profiles.skills(logs, today, regular)
     tall = {i: lib.inches(p["height"]) for i, p in people.items()}
     at, z = profiles.current_style(logs, today, s.start, library, tall)
@@ -217,6 +219,7 @@ def explain_players(
                 "offense": {k: round(v, 2) for k, v in parts[p["id"]]["offense"].items()},
                 "defense": profiles.defense_parts(parts[p["id"]]["defense"], p["defense"]),
             },
+            "factors": profiles.factors(four.get(p["id"]), p),
             "on_court": round(sum(parts[p["id"]][s].get("on_court", 0.0) for s in parts[p["id"]]), 2),
             "skills": rates.get(p["id"], []), "regular_minutes": regular,
             "types": kinds[spot] if spot is not None else [],
