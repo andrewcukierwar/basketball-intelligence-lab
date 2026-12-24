@@ -545,9 +545,10 @@ export function Players({ data }) {
             later.
           </p>
           <p className="note">
-            <b>Ratings are shown 14% closer to zero</b> than the model’s own. In
-            eight past seasons the model’s ratings were further apart than
-            teams’ results. Forecasts do not change.
+            <b>Ratings are shown closer to zero</b> than the model’s own:
+            offense by 7% and defense by 15%. In eight past seasons the model’s
+            ratings were further apart than teams’ results, most of all on
+            defense. Forecasts do not change.
           </p>
           <p className="note">
             <b>Impact is a rate and WAR is a count.</b> WAR turns the rating,

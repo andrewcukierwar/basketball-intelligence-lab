@@ -19,7 +19,6 @@ from bil.data.pilot_sources import sha256_file
 from bil.models import four_factors
 from bil.site import library as lib
 from bil.site import scale
-from bil.site.scale import SHOWN
 from bil.site.source import SourceError, rows
 
 Rows = list[dict[str, Any]]
@@ -77,7 +76,9 @@ class Library:
         seasons, kinds = (_columns(folder / f"{n}.parquet") for n in ("seasons", "play_types"))
         if "team_id" not in seasons:
             raise SourceError("the player library has no teams: make it again (#892)")
-        seasons["net"] = seasons["net"] * scale.SHOWN
+        if "offense" not in seasons:
+            raise SourceError("the player library has no offense and defense: make it again (#921)")
+        seasons |= scale.shown(seasons)
         return cls(seasons, kinds, season - 1)
 
 
@@ -207,7 +208,7 @@ def factors(
         return None
     out = {}
     for side, name in enumerate(SIDES):
-        own = np.array([pieces[name]]) * SHOWN
+        own = np.array([pieces[name]]) * scale.SIDES[name]
         made = four_factors.ledger(np.array([shown[name]]), own, side)[0]
         out[name] = _tenths(
             dict(zip(four_factors.FACTORS, made.tolist(), strict=True)), shown[name]

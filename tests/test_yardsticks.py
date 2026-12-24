@@ -235,8 +235,8 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
         edition: str,
         held: str | None,
         schema: int = 2,
-        size: float = 0.86,
-        bench: float | None = 0.86,
+        size: object = (0.93, 0.85),
+        bench: object = (0.93, 0.85),
     ) -> Any:
         for name, page in (
             ("market", {"season": 2026, "schema": schema, "edition": edition, "windows": 1,
@@ -254,8 +254,8 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     assert pages(now, "x", 1)[0]["windows"] is None
     market, board = pages("old", "x")
     assert board["margins"] == own and market["windows"] is None
-    assert pages(now, "x", bench=None)[1]["margins"] == own  # market rows from the old scale
-    assert pages(now, "x", size=1.0)[1] is None  # it scored ratings on another scale
+    assert pages(now, "x", bench=0.86)[1]["margins"] == own  # market rows from the old scale
+    assert pages(now, "x", size=0.86)[1] is None  # it scored ratings on another scale
 
 
 # --- closing lines ----------------------------------------------------------------------------

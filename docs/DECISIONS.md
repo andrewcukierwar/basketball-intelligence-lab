@@ -1929,7 +1929,7 @@ V2 remains the event source of record.
 
 ## ADR-0118 — Show player ratings 14% closer to zero (#909)
 
-- **Status.** Accepted, 2026-12-23. The maintainer approved smaller displayed ratings. **Evidence class:** Original (method), Experimental (result).
+- **Status.** Superseded by ADR-0121. Accepted, 2026-12-23. The maintainer approved smaller displayed ratings. **Evidence class:** Original (method), Experimental (result).
 - **Context.** JALEN v1's ratings are too far apart. On HIB's rules with this project's box scores, team margins moved less than the ratings said in each of eight seasons (slopes 0.76 to 0.95). ADR-0117 mentions 0.79; that was JALEN v2's.
 - **Decision.**
   - The site multiplies every JALEN rating, its range, its parts and the replacement level by 0.86. That is the slope through zero over 2018-19 to 2025-26 together (season bootstrap 0.82 to 0.90). No 2026-27 result was used.
@@ -1960,3 +1960,16 @@ V2 remains the event source of record.
 - **Unchanged:** what is removed and what stays for good, the checks before anything goes, and the alert below 40 GB.
 - **Supersedes** the 14-day and low-disk retention in ADR-0115.
 - **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#922](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/922)
+
+## ADR-0121 — Give offense and defense their own shown scale (#921)
+
+- **Status.** Accepted, 2026-12-24. The maintainer asked for #921 and the new ratings on the site. **Evidence class:** Original (method), Experimental (result).
+- **Context.** One scale of 0.86 for both sides hid a difference. Offense ratings were nearly the right size, and defense ratings were too far apart.
+- **Decision.**
+  - The site shows offense × 0.93 and defense × 0.85. Impact is their sum. These are the slopes of teams' adjusted offense and defense on their players' ratings, 2018-19 to 2025-26. No 2026-27 result was used.
+  - Its range comes from both sides' ranges and how the sides move together. Numbers without sides, such as the replacement level, take the average, 0.89.
+  - Trades and rest are worked out in the model's own points, where they were tested.
+- **Evidence.** With scales learned only on earlier seasons, the average team net error over 2019-20 to 2025-26 fell from 1.68 with one scale to 1.65. Single possessions agree on defense (0.85) and put offense at 1.03. The choice was made after seeing these results.
+- **Consequences.** Offensive stars rise by up to about 0.5 and defense hardly moves. Forecasts, trades, exports and seals do not change. A new rating model needs its own scales. Benchmark files and the library of past seasons must be made again.
+- **Supersedes** ADR-0118.
+- **Links:** [results](research/side-scales-921.md), [site guide](site.md#players), [#921](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/921)

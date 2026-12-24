@@ -39,6 +39,8 @@ STYLE = (
     "usage", "threes", "free_throws", "assists", "turnovers", "offensive_rebounds",
     "defensive_rebounds", "steals", "blocks", "fouls", "height",
 )  # fmt: skip
+#: The model's own rating at the end of a season. ``bil.site.profiles`` puts it on the shown scale
+RATING = ("offense", "defense", "net", "offense_sd", "defense_sd", "net_sd")
 ROSTERS = "raw/player-identity-2026-11-29"
 PLAY_TYPES = "processed/synergy-673/v1/synergy_player_profile.parquet"
 TYPES = Path(__file__).with_name("player_types.json")
@@ -155,9 +157,10 @@ def past_seasons(data: Path, ratings: Path, last: int) -> Columns:
     """Every player-season of 500 minutes or more, with JALEN's rating at its end if it has one."""
     names, tall, born = people(data)
     with duckdb.connect() as db:
-        final = {(int(p), int(y)): (float(n), float(s)) for p, y, n, s in db.execute(
-            "SELECT player_id, y, last(net ORDER BY d), last(net_sd ORDER BY d) FROM ("
-            "SELECT player_id, net, net_sd, before_games_on AS d, "
+        last_day = ", ".join(f"last({k} ORDER BY d)" for k in RATING)
+        final = {(int(p), int(y)): tuple(map(float, found)) for p, y, *found in db.execute(
+            f"SELECT player_id, y, {last_day} FROM ("
+            f"SELECT player_id, {', '.join(RATING)}, before_games_on AS d, "
             "year(before_games_on) - CAST(month(before_games_on) < 9 AS INTEGER) AS y "
             "FROM read_parquet(?)) GROUP BY ALL", [str(ratings)],
         ).fetchall()}  # fmt: skip
@@ -175,9 +178,9 @@ def past_seasons(data: Path, ratings: Path, last: int) -> Columns:
             (end - np.datetime64(born[i])).astype(float) / 365.25 if i in born else np.nan
             for i in ids
         ]
-        rated = [final.get((i, season), (np.nan, np.nan)) for i in ids]
+        rated = np.array([final.get((i, season), (np.nan,) * len(RATING)) for i in ids])
         s |= {f"z_{name}": z[:, k] for k, name in enumerate(STYLE)}
-        s |= {"age": np.array(age), "net": np.array(rated)[:, 0], "net_sd": np.array(rated)[:, 1]}
+        s |= {"age": np.array(age)} | {k: rated[:, j] for j, k in enumerate(RATING)}
         s["name"] = np.array([names.get(i, "") for i in ids])
         s["height"] = np.array([tall.get(i, np.nan) for i in ids])
         parts.append({k: v[keep] for k, v in s.items()})

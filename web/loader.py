@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "1.12"  # of bil.site.build
+SCHEMA = "1.13"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
