@@ -133,7 +133,7 @@ function Trade({ data }) {
           <input
             aria-label="Rating per 100 possessions"
             type="number"
-            step="0.1"
+            step="0.01"
             min="-15"
             max="15"
             value={s.net}

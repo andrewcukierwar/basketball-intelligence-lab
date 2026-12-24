@@ -170,7 +170,8 @@ def bench(e: Edition, close: record.Made, allowed: Published) -> dict[str, Any] 
         held = impact_bench.bundle(folder)
         games, made = impact_bench.with_pregame(e, folder)
         priced = {**made, "close": {k: v[0] for k, v in close.items()}}
-        return {"hib_sha256": held, "windows": impact_bench.margin_windows(games, priced, allowed)}
+        windows = impact_bench.margin_windows(games, priced, allowed)
+        return {"hib_sha256": held, "scale": impact_bench.SHOWN, "windows": windows}
     except (OSError, ValueError):  # that page then goes without the close
         return None
 

@@ -377,6 +377,8 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
         board = {**board, "margins": None, "margins_why": "it was not made for this update"}
     held = (market or {}).get("bench")
     same = (held or {}).get("hib_sha256")
+    if held and held.get("scale") != scale.SHOWN:
+        same = None
     if held and same and board and board.get("margins") and board.get("hib_sha256") == same:
         # a window that may not show the close keeps its other rows, on all their games
         priced = {k: w for k, w in held["windows"].items() if w["rows"]}
