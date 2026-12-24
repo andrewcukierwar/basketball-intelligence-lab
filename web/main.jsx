@@ -18,7 +18,6 @@ import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
 import { Search } from "./search.jsx";
 import { Styles } from "./styles.jsx";
-import { Faces } from "./faces.jsx";
 import "./style.css";
 
 const routes = {
@@ -236,7 +235,6 @@ function App() {
           </About>
         </Edition>
       </main>
-      {import.meta.env.DEV && <Faces />}
       <footer>
         <p>
           <b>JALEN</b> stands for Joint Adaptive Latent Estimation of Net

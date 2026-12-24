@@ -138,7 +138,7 @@ const KEPT = new Set(
 );
 const withExt = (family) =>
   family.replace(
-    /"(Libre Franklin|Newsreader|Fraunces) Variable"/,
+    /"(Libre Franklin|Newsreader) Variable"/,
     '"$1 Variable", "$1 Variable Ext"',
   );
 

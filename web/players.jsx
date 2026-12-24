@@ -4,6 +4,7 @@ import { Card } from "./card.jsx";
 import { Explained } from "./profile.jsx";
 import { profile } from "./ai.js";
 import { placeLabels } from "./labels.js";
+import { Drawing } from "./emblem.jsx";
 import { Drawn, Stories } from "./front.jsx";
 import { lead, standing } from "./stories.js";
 import {
@@ -569,43 +570,48 @@ export function Profile({ id, data }) {
   if (!p) return <h1>No rating for this player</h1>;
   return (
     <>
-      <small>
-        {p.team ?? "—"} · {p.position} · JALEN profile
-      </small>
-      <h1>{p.name}</h1>
       <Load url={"/api/players/" + id}>
         {(d) => {
           const h = d.history;
           const column = (f) => h.map(f);
           return (
             <>
-              <p className="copy">
-                <Copy text={() => profile(p, d, edition)}>Copy for AI</Copy>
-              </p>
-              <p className="lede">
-                {[
-                  d.age && `${Math.round(d.age)} years old`,
-                  d.height,
-                  `${p.games} games`,
-                  `${p.minutes.toLocaleString("en-US")} minutes this season`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-              <dl className="tiles">
-                {[
-                  ["Season impact", p.net],
-                  ["Offense", p.offense],
-                  ["Defense", p.defense],
-                  ["Projected WAR", p.war],
-                  ["Preseason projection", p.projection],
-                ].map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{signed(value)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <div className="hero">
+                <div>
+                  <small>
+                    {p.team ?? "—"} · {position(p)}
+                  </small>
+                  <h1>{p.name}</h1>
+                  <p className="lede">
+                    {[
+                      d.age && `${Math.round(d.age)} years old`,
+                      d.height,
+                      `${p.games} games`,
+                      `${p.minutes.toLocaleString("en-US")} minutes this season`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <dl className="tiles">
+                    {[
+                      ["Season impact", p.net],
+                      ["Offense", p.offense],
+                      ["Defense", p.defense],
+                      ["Projected WAR", p.war],
+                      ["Preseason projection", p.projection],
+                    ].map(([label, value]) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{signed(value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="copy">
+                    <Copy text={() => profile(p, d, edition)}>Copy for AI</Copy>
+                  </p>
+                </div>
+                <Drawing name={p.name} team={p.team} skills={d.skills} />
+              </div>
               {d.war && (
                 <p className="note">
                   <b>Projected WAR</b> is wins above a replacement player over a

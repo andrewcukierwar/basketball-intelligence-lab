@@ -463,7 +463,7 @@ test("missing projection", async ({ page }) => {
   await expect(page.locator("aside")).toContainText("No projection");
   await page.getByText("View profile").click();
   await expect(page.locator("h1")).toHaveText("Sam Lane");
-  await expect(page.locator("figcaption")).toContainText("Dec 21");
+  await expect(page.locator(".card figcaption")).toContainText("Dec 21");
 });
 
 for (const width of [390, 1280])

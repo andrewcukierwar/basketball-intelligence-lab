@@ -59,3 +59,17 @@ export function Emblem({ name, team, skills }) {
     </svg>
   );
 }
+
+/** The emblem with a line that says how to read it. */
+export function Drawing({ skills, ...who }) {
+  return (
+    <figure className="drawn">
+      <Emblem {...who} skills={skills} />
+      <figcaption>
+        {skills && !petals(skills).length
+          ? "Too few minutes to draw this player’s skills yet."
+          : "Drawn from the player’s skills. A longer petal is a higher percentile."}
+      </figcaption>
+    </figure>
+  );
+}

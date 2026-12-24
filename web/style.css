@@ -9,7 +9,6 @@
   --hair: #0d12201f;
   --sans: "Libre Franklin Variable", Arial, sans-serif;
   --serif: "Newsreader Variable", Georgia, serif;
-  --display: var(--serif);
   --heavy: 640;
   --tight: -0.03em;
   --bar: 58px;
@@ -19,11 +18,6 @@
   font: 16px/1.45 var(--serif);
   font-optical-sizing: auto;
   font-variant-numeric: tabular-nums;
-}
-:root[data-headline="fraunces"] {
-  --display: "Fraunces Variable", Georgia, serif;
-  --heavy: 560;
-  --tight: -0.035em;
 }
 body {
   max-width: 1436px;
@@ -51,7 +45,7 @@ button {
 .logo,
 h1,
 h2 {
-  font: var(--heavy) 1.9rem/1.1 var(--display);
+  font: var(--heavy) 1.9rem/1.1 var(--serif);
   letter-spacing: -0.02em;
   margin: 10px 0;
 }
@@ -133,9 +127,9 @@ h1 {
   display: grid;
   grid-template-columns: 3fr 2fr;
   align-items: center;
-  gap: 4%;
-  border-top: 1px solid;
-  padding: 16px 0;
+  gap: 5%;
+  border-top: 1px solid var(--hair);
+  padding: 24px 0;
 }
 .story {
   display: grid;
@@ -168,23 +162,8 @@ h1 {
   font-family: var(--sans);
   color: var(--quiet);
 }
-/* Filters that read as a sentence. */
-.heading :is(select, input) {
-  border: 0;
-  border-bottom: 1.5px solid var(--ink);
-  border-radius: 0;
-  padding: 3px 0;
-  font-weight: 600;
-}
-.heading select {
-  field-sizing: content;
-  padding-right: 18px;
-  background-position: right 2px center;
-  cursor: pointer;
-}
 .heading input {
   width: 13em;
-  font-weight: 450;
 }
 .intro .controls {
   display: flex;
@@ -199,8 +178,8 @@ h1 {
   max-width: 50em;
   margin: 0 0 20px;
 }
-.note + h2 {
-  margin-top: 28px;
+:is(.note, .card, .copy, p, .scroll) + h2 {
+  margin-top: 44px;
 }
 .note {
   font: 0.85rem/1.55 var(--sans);
@@ -210,8 +189,9 @@ h1 {
 .notice,
 .disclosure {
   background: var(--stone);
-  border-left: 4px solid var(--blue);
-  padding: 10px 14px;
+  border-radius: 8px;
+  font: 0.92rem/1.5 var(--sans);
+  padding: 12px 18px;
   margin: 16px 0;
 }
 .plot,
@@ -219,7 +199,7 @@ h1 {
   width: 100%;
   display: block;
   fill: currentColor;
-  font-size: 11px;
+  font: 11px var(--sans);
 }
 figure .chart {
   max-width: 1000px;
@@ -326,20 +306,35 @@ figcaption span {
   border-left: 4px solid var(--series);
   padding-left: 6px;
 }
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 69fr) minmax(0, 31fr);
+  gap: 0 clamp(24px, 4.4vw, 68px);
+  align-items: center;
+}
+.hero .drawn {
+  margin-top: 26px;
+}
+.hero .tiles {
+  margin: 28px 0 14px;
+}
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 24px 32px;
 }
 .cards article {
-  border-top: 5px solid var(--blue);
-  padding-top: 10px;
+  border-top: 1px solid;
+  padding-top: 12px;
 }
 .chance {
   display: flex;
-  font-weight: 600;
+  gap: 2px;
+  font: 600 0.9rem/1.4 var(--sans);
   color: #fff;
   white-space: nowrap;
+  border-radius: 5px;
+  overflow: hidden;
 }
 .chance span {
   background: #6b6250;
@@ -353,8 +348,8 @@ figcaption span {
 }
 .answer {
   background: var(--stone);
-  border-top: 5px solid var(--pick);
-  padding: 16px 24px;
+  border-radius: 10px;
+  padding: 18px 24px;
 }
 .answer .tiles dd {
   font-size: 1.4rem;
@@ -363,10 +358,6 @@ td em {
   font-style: normal;
   font-size: 0.85em;
   color: #4a5160;
-}
-td select,
-td input {
-  padding-block: 4px;
 }
 .squad {
   font-size: 0.85rem;
@@ -407,7 +398,9 @@ fieldset label {
 }
 fieldset select,
 fieldset input {
-  padding-block: 5px;
+  min-width: 5.4em;
+}
+fieldset input {
   width: 6.4em;
 }
 .heat {
@@ -438,6 +431,10 @@ fieldset input {
 }
 h3 {
   margin: 14px 0 6px;
+}
+.bars,
+.plainlist {
+  font-family: var(--sans);
 }
 .bars {
   list-style: none;
@@ -492,16 +489,16 @@ h3 {
   color: #4a5160;
 }
 section + section {
-  margin-top: 28px;
+  margin-top: 56px;
 }
 .hindsight {
   background: var(--stone);
-  border-top: 5px solid var(--ink);
-  padding: 8px 24px 24px;
+  border-top: 3px solid var(--ink);
+  padding: 14px 28px 28px;
 }
 .hindsight th,
 .hindsight td {
-  border-color: #cfc9ba;
+  border-color: #0d122026;
 }
 summary {
   cursor: pointer;
@@ -514,15 +511,16 @@ summary {
   gap: 0 24px;
 }
 .tiles div {
-  border-top: 1px solid;
+  border-top: 1px solid var(--hair);
   padding: 10px 0;
 }
 .tiles dt {
-  font-size: 0.85rem;
+  font: 0.8rem/1.4 var(--sans);
+  color: var(--quiet);
 }
 .tiles dd {
   margin: 0;
-  font: var(--heavy) 2rem/1.1 var(--display);
+  font: var(--heavy) 2rem/1.1 var(--serif);
 }
 .plot circle {
   fill: var(--dot);
@@ -720,7 +718,7 @@ aside > div,
   align-items: center;
   flex-wrap: wrap;
   padding: 12px 0;
-  border-top: 1px solid;
+  border-top: 1px solid var(--hair);
 }
 aside strong {
   font-size: 1.4rem;
@@ -731,24 +729,33 @@ aside a {
   margin-top: 6px;
   text-decoration: none;
 }
+/* Controls that read as part of a sentence. */
 input,
 select,
 textarea {
-  padding: 8px 10px;
+  padding: 3px 0;
   background: transparent;
   color: var(--ink);
-  border: 1px solid #0d122066;
-  border-radius: 6px;
+  border: 0;
+  border-bottom: 1.5px solid var(--ink);
+  border-radius: 0;
   font: inherit;
   font-family: var(--sans);
   max-width: 100%;
 }
 select {
   appearance: none;
-  padding-right: 28px;
+  field-sizing: content;
+  font-weight: 600;
+  padding-right: 18px;
+  cursor: pointer;
   background: transparent
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%230d1220' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E")
-    no-repeat right 10px center;
+    no-repeat right 2px center;
+}
+textarea {
+  border: 1px solid #0d122066;
+  border-radius: 6px;
 }
 :is(input, select, textarea):hover {
   border-color: var(--blue);
@@ -965,7 +972,7 @@ header:has(.finding) nav {
   animation: appear 0.5s;
 }
 .stories h3 {
-  font: var(--heavy) 1.55rem/1.08 var(--display);
+  font: var(--heavy) 1.55rem/1.08 var(--serif);
   letter-spacing: -0.02em;
   text-wrap: balance;
   margin: 6px 0 18px;
@@ -1041,27 +1048,6 @@ header:has(.finding) nav {
   font-weight: 450;
   text-decoration: none;
 }
-.faces {
-  position: fixed;
-  z-index: 6;
-  right: 18px;
-  bottom: 18px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
-  border-radius: 99px;
-  background: var(--ink);
-  color: var(--paper);
-  font: 0.8rem var(--sans);
-}
-.faces button {
-  color: inherit;
-  opacity: 0.6;
-}
-.faces button[aria-pressed="true"] {
-  opacity: 1;
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -1100,6 +1086,7 @@ header:has(.finding) nav {
     display: inline;
   }
   .linked,
+  .hero,
   .story {
     display: block;
   }
@@ -1284,12 +1271,15 @@ button.plain {
   gap: 8px;
 }
 .presets button {
-  border: 1px solid var(--blue);
-  border-radius: 4px;
-  padding: 6px 12px;
+  border: 1px solid #0d122040;
+  border-radius: 99px;
+  padding: 6px 14px;
+  font-size: 0.9rem;
+  color: inherit;
 }
 .presets button[aria-pressed="true"] {
-  background: var(--blue);
+  background: var(--ink);
+  border-color: var(--ink);
   color: var(--paper);
 }
 .sql,

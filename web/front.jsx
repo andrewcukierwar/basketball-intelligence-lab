@@ -1,5 +1,5 @@
 import React, { useContext } from "react";
-import { Emblem } from "./emblem.jsx";
+import { Drawing } from "./emblem.jsx";
 import { Edition, percent, shortDay, signed, useApi } from "./lib.jsx";
 import { closest, riser, title } from "./stories.js";
 import { MADE } from "./forecasts.jsx";
@@ -183,17 +183,10 @@ export function Drawn({ p }) {
   );
   const mine = data?.id === p.id ? data : null;
   return (
-    <figure className="drawn">
-      <Emblem
-        name={p.name}
-        team={p.team}
-        skills={mine?.skills ?? (error ? [] : undefined)}
-      />
-      <figcaption>
-        {mine && !mine.skills.length
-          ? "Too few minutes to draw this player’s skills yet."
-          : "Drawn from the player’s skills. A longer petal is a higher percentile."}
-      </figcaption>
-    </figure>
+    <Drawing
+      name={p.name}
+      team={p.team}
+      skills={mine?.skills ?? (error ? [] : undefined)}
+    />
   );
 }
