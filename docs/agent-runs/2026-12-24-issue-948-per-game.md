@@ -1,7 +1,7 @@
 # Agent run: rank players by impact per game
 
 - **Date:** 2026-12-24
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #948; follows #921; opened #949
 - **Branch:** `claude/issue-948-per-game`
 
@@ -30,4 +30,5 @@ The maintainer approved points per game as the players page's default ranking, a
 
 ## Blockers and remaining risks
 
+- Review found that text copied for AI still called every number per 100. Fixed, with a test.
 - LEBRON's site refused the fetch; its unit is from search results only.

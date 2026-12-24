@@ -23,7 +23,7 @@ export function stamp(edition, kind) {
       "**INVENTED TEST DATA. Every name and number is made up.**",
     KINDS[kind],
     `Source: BILL, a private research site. ${edition.day} edition (${edition.id || "no id"}), model ${edition.model}, version ${edition.version}, information up to ${edition.as_of}. ${edition.label}; do not republish.`,
-    "Ratings are points per 100 possessions; 0 is the average rated player.",
+    "Ratings are points per 100 possessions unless this page says per game; 0 is the average rated player.",
   ]
     .filter(Boolean)
     .join("\n");
