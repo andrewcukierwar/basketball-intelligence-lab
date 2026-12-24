@@ -7,27 +7,33 @@ const touch = (a, b) =>
  * Places for `items` (`{key, name, x, y, r}`), the most important first. `dots` are all `{x, y, r}`,
  * `area` is the plot and `taken` are boxes that already hold text, all as `{x0, y0, x1, y1}`. A name
  * without a free place, or that would cover more than `most` dots, is left out. `size` is the font
- * size.
+ * size and `lead` the distance from dot to name;
+ * a long one prefers a slanted line.
  */
 export function placeLabels(
   items,
   dots,
   area,
-  { size = 12, taken = [], most = Infinity } = {},
+  { size = 12, taken = [], most = Infinity, lead = 5 } = {},
 ) {
   const used = [...taken],
     placed = [];
   for (const item of items) {
     const wide = item.name.length * size * 0.58,
-      gap = item.r + 5;
+      gap = item.r + lead;
     let best = null;
+    const beside = [
+        [gap, 0, "start"],
+        [-gap, 0, "end"],
+      ],
+      slanted = [
+        [gap * 0.7, -gap, "start"],
+        [-gap * 0.7, -gap, "end"],
+        [gap * 0.7, gap, "start"],
+        [-gap * 0.7, gap, "end"],
+      ];
     for (const [dx, dy, anchor] of [
-      [gap, 0, "start"],
-      [-gap, 0, "end"],
-      [gap * 0.7, -gap, "start"],
-      [-gap * 0.7, -gap, "end"],
-      [gap * 0.7, gap, "start"],
-      [-gap * 0.7, gap, "end"],
+      ...(lead > size / 2 ? [...slanted, ...beside] : [...beside, ...slanted]),
       [0, -gap - size * 0.6, "middle"],
       [0, gap + size * 0.6, "middle"],
     ]) {

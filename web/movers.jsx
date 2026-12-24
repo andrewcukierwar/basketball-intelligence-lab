@@ -97,7 +97,7 @@ export function Movers({ data }) {
   const made = timing([...swings.most, ...swings.undecided]);
   return (
     <>
-      <small>JALEN · {shortDay(data.day)}</small>
+      <small>JALEN / {shortDay(data.day)}</small>
       <h1>Movers and surprises</h1>
       <p className="lede">
         What stands out in today’s edition. Only the {data.players} players with{" "}

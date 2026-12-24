@@ -62,10 +62,10 @@ test("one player still has the line to compare with, and shows focus", async ({
     expect(long, name).toBeGreaterThan(200);
   }
   const dot = page.locator('.plot circle[aria-pressed="true"]');
-  await page.getByLabel("Minutes played").focus();
+  await page.getByRole("searchbox").focus();
   while (!(await dot.evaluate((d) => d === document.activeElement)))
-    await page.keyboard.press("Tab");
-  await expect(dot).toHaveCSS("stroke", "rgb(23, 43, 69)");
+    await page.keyboard.press("Shift+Tab");
+  await expect(dot).toHaveCSS("stroke", "rgb(13, 18, 32)");
 });
 
 const pages = [
@@ -84,7 +84,7 @@ const pages = [
   "/research/season",
   "/research/live",
 ];
-for (const width of [390, 1440])
+for (const width of [390, 1100, 1440])
   test(`every page fits and is quiet at ${width}`, async ({ page }) => {
     const errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -98,6 +98,10 @@ for (const width of [390, 1440])
         () => document.documentElement.scrollWidth - innerWidth,
       );
       expect(wide, url).toBeLessThanOrEqual(0);
+      const menu = await page
+        .locator("nav a")
+        .evaluateAll((all) => all.map((a) => a.getBoundingClientRect().top));
+      expect(new Set(menu).size, url).toBe(1);
     }
     expect(errors).toEqual([]);
   });

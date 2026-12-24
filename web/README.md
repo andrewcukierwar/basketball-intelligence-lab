@@ -51,7 +51,7 @@ Without tools, an assistant can read `/llms.txt` (what the numbers mean and ever
 - `mcp_server.py` holds the assistant's tools; each one calls a function of `api.py`. `llms.md` explains the numbers for `/llms.txt` and the OpenAPI file. `ai.js` writes the copied text.
 
 - `loader.py` finds the newest site data. `api.py` serves it, read-only.
-- `main.jsx` is the frame: masthead, menu, notices and footer. `players.jsx` and `record.jsx` are pages. `charts.jsx` and `lib.jsx` are shared.
+- `main.jsx` is the frame: masthead, menu, notices and footer. `players.jsx` and `record.jsx` are pages. `charts.jsx` and `lib.jsx` are shared. `search.jsx` is the masthead's finder. `portrait.jsx` draws the spotlight's figure; it is nobody in particular, because there is no licensed source of player photos.
 - Orange (`--pick`) marks only what the reader selected.
 
 ## Check

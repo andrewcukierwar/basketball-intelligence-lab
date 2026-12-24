@@ -84,7 +84,7 @@ export function Forecasts({ data }) {
   const edition = useContext(About);
   return (
     <>
-      <small>JALEN · Forecasts</small>
+      <small>JALEN / Forecasts</small>
       <h1>Today’s games</h1>
       <p className="lede">
         What JALEN expects before tip-off, from player ratings, projected

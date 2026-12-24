@@ -1,7 +1,7 @@
-import sans from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
-import sansExt from "@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2?url";
-import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2?url";
-import serifExt from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-ext-wght-normal.woff2?url";
+import sans from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url";
+import sansExt from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-ext-wght-normal.woff2?url";
+import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url";
+import serifExt from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-ext-opsz-normal.woff2?url";
 import React, { useContext, useRef, useState } from "react";
 import { card, citation, fileName, png, receipt } from "./card.js";
 import { About, Copy } from "./lib.jsx";
@@ -22,11 +22,11 @@ async function face(family, url) {
 async function fonts(text) {
   const wide = /[\u0100-\u024f\u1e00-\u1eff]/.test(text);
   const faces = await Promise.all([
-    face("Inter Variable", sans),
+    face("Source Sans 3 Variable", sans),
     face("Source Serif 4 Variable", serif),
     ...(wide
       ? [
-          face("Inter Variable Ext", sansExt),
+          face("Source Sans 3 Variable Ext", sansExt),
           face("Source Serif 4 Variable Ext", serifExt),
         ]
       : []),

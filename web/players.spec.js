@@ -10,7 +10,7 @@ for (const width of [390, 1280])
     await expect(page.locator(".selected")).toContainText("Miles Wells");
     await expect(page.locator(".selected .spark")).toHaveCSS(
       "color",
-      "rgb(245, 132, 38)",
+      "rgb(232, 105, 11)",
     );
     await page.locator("tbody").getByText("Kai Reid").click();
     await expect(page.locator("circle[aria-pressed=true]")).toHaveAttribute(
@@ -419,6 +419,39 @@ test("players sort by WAR, which the trade page counts the same way", async ({
   expect(ranks).not.toEqual([...ranks].sort((a, b) => a - b));
   await page.getByRole("button", { name: /^WAR/ }).click();
   await expect(cells).toHaveText([...shown.reverse(), "—"]);
+});
+
+test("the masthead finds players and teams from any page", async ({ page }) => {
+  await page.goto("/teams");
+  const open = page.getByRole("button", { name: "Search" });
+  await open.click();
+  const box = page.getByLabel("Find a player or team");
+  await expect(box).toBeFocused();
+  await box.fill("new york");
+  await expect(page.locator(".search a")).toHaveText(["New York"]);
+  await box.fill("nobody at all");
+  await expect(page.locator(".search")).toContainText("Nobody by that name");
+  await box.press("Escape");
+  await expect(box).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await open.click();
+  await box.fill("miles w");
+  await expect(page.locator(".search a")).toHaveText(["Miles Wells"]);
+  await box.press("Enter");
+  await expect(page.locator("h1")).toHaveText("Miles Wells");
+});
+
+test("a position leaves the same players in the chart and the table", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  const all = await page.locator("tbody tr").count();
+  await page.getByLabel("Position").selectOption("G");
+  const some = await page.locator("tbody tr").count();
+  expect(some).toBeGreaterThan(0);
+  expect(some).toBeLessThan(all);
+  await expect(page.locator(".who")).toContainText(/guard/i);
 });
 
 // A player without a preseason rating stays in the table but has no dot.

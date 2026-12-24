@@ -38,7 +38,7 @@ export function Teams({ data }) {
   }));
   return (
     <>
-      <small>JALEN · Teams</small>
+      <small>JALEN / Teams</small>
       <h1>Who plays their best players?</h1>
       <p className="lede">
         Strength adds up the ratings of the players a team has used in its last

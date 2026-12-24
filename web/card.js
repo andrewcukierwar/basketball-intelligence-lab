@@ -11,11 +11,12 @@ export const KINDS = {
   style: ["PLAYING STYLES", "How often, not how well"],
   explore: ["MODEL NUMBERS", "Estimates and season totals"],
 };
-const SANS = '"Inter Variable", "Inter Variable Ext", Arial, sans-serif';
+const SANS =
+  '"Source Sans 3 Variable", "Source Sans 3 Variable Ext", Arial, sans-serif';
 const SERIF =
   '"Source Serif 4 Variable", "Source Serif 4 Variable Ext", Georgia, serif';
-const INK = "#172b45",
-  PAPER = "#f8f5ee",
+const INK = "#0d1220",
+  PAPER = "#faf8f4",
   PAD = 28;
 const LEFT_OUT =
   "[data-no-card], .copy, button.more, select, input, details:not([open])";
@@ -137,7 +138,7 @@ const KEPT = new Set(
 );
 const withExt = (family) =>
   family.replace(
-    /"(Inter|Source Serif 4) Variable"/,
+    /"(Source Sans 3|Source Serif 4) Variable"/,
     '"$1 Variable", "$1 Variable Ext"',
   );
 
@@ -264,9 +265,9 @@ export function card(root, edition, about, fonts = "") {
   const [stamp, meaning] = KINDS[about.kind];
   const strip = {
     hindsight: INK,
-    estimate: "#0057a8",
-    explore: "#0057a8",
-    style: "#0057a8",
+    estimate: "#0a4fb3",
+    explore: "#0a4fb3",
+    style: "#0a4fb3",
   }[about.kind];
   out.push(`<rect width="${width}" height="34" fill="${strip ?? "#6b6250"}"/>`);
   text(PAD, 22, 13, stamp, 'fill="#fff" font-weight="700" letter-spacing="1"');
@@ -306,7 +307,7 @@ export function card(root, edition, about, fonts = "") {
     for (const line of wrap(
       part,
       inner,
-      '11.5px "Inter Variable", Arial, sans-serif',
+      '11.5px "Source Sans 3 Variable", Arial, sans-serif',
     )) {
       text(PAD, y, 11, line, 'fill="#46566b"');
       y += 15;

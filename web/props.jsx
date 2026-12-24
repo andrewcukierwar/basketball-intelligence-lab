@@ -313,7 +313,7 @@ export function Props({ data }) {
   );
   return (
     <>
-      <small>Research · Player chances</small>
+      <small>Research / Player chances</small>
       <h1>How likely is that line?</h1>
       <p className="lede">
         Pick stats for players in one game. BILL counts how often they happen,
