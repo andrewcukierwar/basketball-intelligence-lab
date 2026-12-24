@@ -13,3 +13,15 @@
 - The readable forecast is scored once on 2026-27 through December 23, as a replay at T-30, against v1 and v2 on the same games, with week-bootstrap intervals.
 - No constant changes in response to 2025-26 or 2026-27 results. A change makes a new candidate.
 - Outside ratings and closing lines are yardsticks only.
+
+## Score, added after the protocol was committed (4bb442bc)
+
+451 games, October 20 to December 23, 2026, replayed at T-30:
+
+| Forecast | RMSE | Readable forecast minus it |
+| --- | ---: | --- |
+| Readable forecast | 13.942 | |
+| JALEN v2 | 13.956 | -0.014 [-0.116, +0.096] |
+| JALEN v1 (live) | 13.991 | -0.049 [-0.134, +0.050] |
+
+All three are level within noise. These are replays, not forecasts saved before tip-off.
