@@ -19,7 +19,7 @@ for (const width of [390, 1280])
     );
     await expect(page.locator("aside")).toContainText("Kai Reid");
     await page.getByRole("button", { name: "Defense" }).click();
-    await expect(page.locator("tbody tr").first()).toContainText("Jesse Gray");
+    await expect(page.locator("tbody tr").first()).toContainText("Leon West");
     await page.getByRole("searchbox").fill("nyk");
     await expect(page.locator("tbody tr")).toHaveCount(2);
     await expect(page.locator(".plot circle")).toHaveCount(2);
@@ -409,7 +409,7 @@ test("players sort by WAR, which the trade page counts the same way", async ({
     .filter((p) => p.name !== "Jules Price") // no playing time expected
     .sort((a, b) => b.worth[0].wins - a.worth[0].wins)
     .map(text);
-  const cells = page.locator("tbody tr td:nth-child(9)");
+  const cells = page.locator("tbody tr td:nth-child(10)");
   await page.goto("/");
   await page.getByLabel("Minutes played").selectOption("0");
   await page.getByRole("button", { name: /^WAR/ }).click();
@@ -583,3 +583,31 @@ async function noOverflow(page, width) {
     width,
   );
 }
+
+test("the table ranks by impact per game, or per 100 possessions", async ({
+  page,
+}) => {
+  const { players } = await (await page.request.get("/api/players")).json();
+  const game = (p) => (p.net * (p.minutes / p.games) * 2.09) / 100;
+  const names = (f) =>
+    [...players].sort((a, b) => f(b) - f(a)).map((p) => p.name);
+  const shown = page.locator("tbody tr td:nth-child(2)");
+  await page.goto("/");
+  await page.getByLabel("Minutes played").selectOption("0");
+  await expect(shown).toHaveText(names(game));
+  await expect(
+    page.getByRole("columnheader", { name: "Per 100" }),
+  ).toBeVisible();
+  await page.getByLabel("Count").selectOption("");
+  await expect(shown).toHaveText(names((p) => p.net));
+  await expect(page.locator("tbody tr td:first-child").first()).toHaveText("1");
+  await expect(
+    page.getByRole("columnheader", { name: "Per game" }),
+  ).toBeVisible();
+  // a chosen column stays sorted when the unit changes
+  await page.getByRole("button", { name: /^Defense/ }).click();
+  await page.getByLabel("Count").selectOption("_game");
+  await expect(
+    page.getByRole("columnheader", { name: /^Defense/ }),
+  ).toHaveAttribute("aria-sort", "descending");
+});

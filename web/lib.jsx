@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { markdown, page } from "./ai.js";
 
-export { percent, seasonName, signed } from "./numbers.js";
+export { percent, perGame, seasonName, signed } from "./numbers.js";
 
 /** The finished season that the address asks for, by the year it began, or null for this one. */
 export const YEAR =

@@ -1984,3 +1984,11 @@ V2 remains the event source of record.
 - **Evidence.** On 2023-24 to 2025-26 the rule brought 33.29 points per player and week, against 33.14 for locking anything above average and 25.20 for never locking.
 - **Consequences.** Site schema 1.14 adds `schedule.json` and offensive rebounds. The nightly runner must run this version, or the server refuses its editions.
 - **Links:** [results](research/lock-in-927.md), [site guide](site.md#sleeper-927), [#927](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/927)
+
+## ADR-0123 — Rank players by impact per game (#948)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Decision:** The players page ranks by points per game: the rating per 100 possessions × minutes per game × 2.09 / 100. The rating per 100 keeps its own column, and a control switches the ranking back to it.
+- **Why:** A rate puts a 21-minute specialist beside 35-minute stars. Alex Caruso was 6th in impact per 100, 27th per game. The maintainer asked for this view of #921.
+- **Limits:** Every other public metric that states a unit offers a rating per 100 possessions, and most show playing time as wins ([comparison](research/impact-units-948.md)). Compare JALEN with them in the "Per 100" column. The model, forecasts, export and API do not change.
