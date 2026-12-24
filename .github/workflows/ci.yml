@@ -92,8 +92,8 @@ jobs:
           npx playwright install --with-deps chromium --only-shell
       - name: API tests and types
         run: |
-          .venv/bin/python -m pytest -q test_api.py test_mcp.py
-          .venv/bin/mypy --strict api.py loader.py invented.py mcp_server.py
+          .venv/bin/python -m pytest -q test_api.py test_mcp.py test_hosted.py
+          .venv/bin/mypy --strict api.py loader.py invented.py mcp_server.py hosted.py
       - name: Page tests
         run: |
           npx prettier --check "*.jsx" "*.js" style.css
