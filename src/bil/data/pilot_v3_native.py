@@ -139,19 +139,50 @@ def recovering_team(ordered: Sequence[Action], index: int, teams: Sequence[int])
     return None
 
 
+class Hints:
+    """Answers from outside the text, asked only when the text has none (#933). None: unknown."""
+
+    def player(self, action: Action, name: str, role: str, teams: Sequence[int]) -> int | None:
+        """Who ``name`` is: ``role`` is ``in`` for an incoming substitute, else ``on`` court."""
+        return None
+
+    def gained(self, ordered: Sequence[Action], index: int, teams: Sequence[int]) -> int | None:
+        """The team that gained the blank jump ball at ``index``."""
+        return None
+
+    def pair(self, ordered: Sequence[Action], index: int) -> list[int] | None:
+        """The players of the double foul at ``index``, whoever of them is a player."""
+        return None
+
+
 def live_from_v3(
     actions: Sequence[Action],
     forms: Mapping[int, set[str]],
     roster: Mapping[int, int],
     blank_jumps: bool = False,
+    hints: Hints | None = None,
 ) -> list[Action]:
     """liveData-shaped actions for one game, from its V3 descriptions. Raises GameIssue.
 
     With ``blank_jumps`` (revision 4, rule D3), a blank V3 jump ball whose recovering team
     ``recovering_team`` finds takes that team alone, in the liveData form for a ball tipped
     out of bounds: no recovering player, the team in ``teamId``. Otherwise it quarantines.
+
+    ``hints`` are asked before a game quarantines, never when the text settles the matter.
     """
     names = _Names(forms, roster)
+    hints = hints or Hints()
+
+    def who(action: Action, name: str, role: str, teams: Sequence[int]) -> int:
+        number = action.number("actionNumber")
+        try:
+            return names.resolve(name, teams, number)
+        except GameIssue:
+            known = hints.player(action, name, role, teams)
+            if known is None:
+                raise
+            return known
+
     live: list[Action] = []
     ordered = sorted(actions, key=lambda a: a.number("actionId"))
 
@@ -186,9 +217,10 @@ def live_from_v3(
                 add(action, "v3slot", "", assistPersonId=str(assister))
         elif kind == "Substitution":
             match = SUB_NAMES.fullmatch(text)
-            if match is None:
+            known = None if match else hints.player(action, "", "in", [team])
+            if match is None and known is None:
                 raise GameIssue("v3_native_unresolved", "Unreadable V3 substitution", number)
-            incoming = names.resolve(match[1], [team], number)
+            incoming = who(action, match[1], "in", [team]) if match else known
             add(action, "substitution", "out", **base)
             add(action, "substitution", "in", personId=str(incoming), teamId=str(team))
             add(action, "v3slot", "")  # ends the batch, so each substitution pairs alone
@@ -201,6 +233,8 @@ def live_from_v3(
                 if blank_jumps and match is None and not text
                 else None
             )
+            if match is None and gained is None and not text:
+                gained = hints.gained(ordered, index, names.teams)
             if match is None and gained is None:
                 raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             # The V3 actor is the first jumper; the other is on the opposing team.
@@ -211,8 +245,8 @@ def live_from_v3(
                 continue
             others = [t for t in names.teams if t != team]
             won = person
-            lost = names.resolve(match[2], others, number)
-            recovered = names.resolve(match[3], names.teams, number) if match[3] else 0
+            lost = who(action, match[2], "on", others)
+            recovered = who(action, match[3], "on", names.teams) if match[3] else 0
             add(
                 action,
                 "v3slot",
@@ -225,6 +259,10 @@ def live_from_v3(
             )
         elif (kind, sub) in DOUBLE_PAIRS:
             match = DOUBLE_NAMES.search(REFEREE.sub("", text))
+            known_pair = hints.pair(ordered, index)
+            if known_pair is not None:
+                add(action, "v3slot", "", personIdsFilter=f"{known_pair}", **base)
+                continue
             if match is None:
                 raise GameIssue("v3_native_unresolved", "Unreadable V3 double foul", number)
             pair = [FOUL_COUNT.sub("", n).strip() for n in match[1].split(",")]

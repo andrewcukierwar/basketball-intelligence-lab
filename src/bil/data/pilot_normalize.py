@@ -373,19 +373,16 @@ class CreditChoice:
     delta: int
     current: TimedEvent
     options: tuple[TimedEvent, ...]
-    # Same-clock states without the shooter. The box sometimes credits a free throw to the
-    # lineup its shooter had just joined (#933), which is an error in the box.
-    without_shooter: tuple[TimedEvent, ...] = ()
 
 
 def same_clock_states(
-    events: list[TimedEvent], index: int, side: int, shooter: int | None, present: bool = True
+    events: list[TimedEvent], index: int, side: int, shooter: int | None
 ) -> tuple[TimedEvent, ...]:
     """Return one event per distinct lineup state at this event's clock.
 
     The pool is every event at the same period and elapsed time, plus the next event, which
     carries the state after a substitution that ends the clock group. Only states with the
-    shooter on court for the scoring side qualify, or only those without if not ``present``.
+    shooter on court for the scoring side qualify.
     """
     item = events[index]
 
@@ -403,7 +400,7 @@ def same_clock_states(
         pool.append(events[high + 1])
     states: dict[Lineups, TimedEvent] = {}
     for other in pool:
-        if (shooter in other.lineups[side]) is present:
+        if shooter in other.lineups[side]:
             states.setdefault(other.lineups, other)
     return tuple(states.values())
 
@@ -597,11 +594,8 @@ def score_and_events(
                 }
             )
             options = same_clock_states(events, index, side, shooter)
-            benched = same_clock_states(events, index, side, shooter, present=False)
-            if len(options) + len(benched) > 1 and credit.lineups in {o.lineups for o in options}:
-                choices.append(
-                    CreditChoice(len(allocations) - 1, side, delta, credit, options, benched)
-                )
+            if len(options) > 1 and credit.lineups in {option.lineups for option in options}:
+                choices.append(CreditChoice(len(allocations) - 1, side, delta, credit, options))
             for player in credit.lineups[side]:
                 pm[player] += delta
             for player in credit.lineups[1 - side]:
@@ -649,21 +643,13 @@ def _credit_change(choice: CreditChoice, option: TimedEvent) -> Counter[int]:
 
 
 def choose_box_credits(
-    pm: Counter[int],
-    roster: dict[int, PlayerBox],
-    choices: list[CreditChoice],
-    tied: set[int] | None = None,
-    benched: bool = False,
+    pm: Counter[int], roster: dict[int, PlayerBox], choices: list[CreditChoice]
 ) -> list[tuple[CreditChoice, TimedEvent]]:
     """Find the unique smallest set of same-clock credit changes that matches box plus-minus.
 
     Actual lineups and minutes are unchanged. Only which same-clock lineup state carries a
     scoring event's official plus-minus credit may change. Raise when no set or several
     sets of the smallest size reproduce every player's box value.
-
-    With a ``tied`` set (#933), several smallest sets are accepted: the earliest is used, and
-    ``tied`` receives each allocation on which the sets differ, whose credit stays unknown.
-    With ``benched``, a score may also be credited to a same-clock lineup without its shooter.
     """
     gap = {player: box.plus_minus - pm[player] for player, box in roster.items()}
     gap = {player: value for player, value in gap.items() if value}
@@ -672,7 +658,7 @@ def choose_box_credits(
     moves = [
         (choice, option, _credit_change(choice, option))
         for choice in choices
-        for option in (*choice.options, *(choice.without_shooter if benched else ()))
+        for option in choice.options
         if option.lineups != choice.current.lineups
     ]
     by_choice: dict[int, list[tuple[CreditChoice, TimedEvent, Counter[int]]]] = {}
@@ -715,33 +701,12 @@ def choose_box_credits(
         }
         if len(signatures) == 1:
             return min(found, key=lambda solution: sorted(c.allocation for c, _ in solution))
-        if found and tied is not None:
-            sets = [
-                {(choice.allocation, option.lineups) for choice, option in solution}
-                for solution in found
-            ]
-            sure = set.intersection(*sets)
-            tied.update(allocation for allocation, _ in set.union(*sets) - sure)
-            return min(found, key=lambda solution: sorted(c.allocation for c, _ in solution))
         if found:
             raise GameIssue(
                 "player_plus_minus_mismatch",
                 f"{len(gap)} players; {len(found)} same-clock credit sets match the box",
             )
     raise GameIssue("player_plus_minus_mismatch", f"{len(gap)} players")
-
-
-def leave_unresolved(possessions: list[Row], allocations: list[Row], numbers: set[object]) -> int:
-    """Mark possessions unresolved and detach their scores. Return how many changed."""
-    changed = 0
-    for possession in possessions:
-        if possession["possession_seq"] in numbers and possession["status"] != "unresolved":
-            possession["status"] = "unresolved"
-            changed += 1
-    for score in allocations:
-        if score["possession_seq"] in numbers:
-            score.update(possession_seq=None, possession_reason="unresolved")
-    return changed
 
 
 def normalize_game(
@@ -756,8 +721,6 @@ def normalize_game(
     report: dict[str, int] | None = None,
     control_ownership: bool = False,
     team_heaves: bool = False,
-    credit_ties: bool = False,
-    box_errors: list[tuple[int, Counter[int]]] | None = None,
 ) -> Rows:
     """Normalize one game's parsed stream into the canonical pilot tables.
 
@@ -765,13 +728,6 @@ def normalize_game(
     field-goal attempt or turnover by the other team is left unresolved, as one that a score
     contradicts is. ``report`` then counts as ``control_conflicts`` the possessions left
     unresolved by control evidence alone, not those a score also contradicts.
-
-    With ``credit_ties`` (#933), a score whose same-clock credit the box cannot settle leaves its
-    possession unresolved instead of rejecting the game. ``report`` counts them as ``credit_ties``.
-
-    With a ``box_errors`` list (#933), the box may be found to credit a score to the same-clock
-    lineup its shooter had just joined, which cannot be right. The allocation keeps the shooter's
-    lineup, and the list receives the event and the box's error for each player.
     """
     scope: Row = {"game_id": game.game_id, "stream_revision": 1}
     teams = game.home_id, game.away_id
@@ -821,27 +777,10 @@ def normalize_game(
                 for seq in control_conflicts - score_conflicts
             )
     reconcile_minutes(minutes, roster, truncated_boundaries(events, raw))
-    tied: set[int] | None = set() if credit_ties else None
-    try:
-        credits = choose_box_credits(pm, roster, choices, tied)
-    except GameIssue:
-        if box_errors is None:
-            raise
-        credits = choose_box_credits(pm, roster, choices, tied, benched=True)
-    for choice, option in credits:
-        if option in choice.without_shooter:
-            # The shooter was on court, so the box is wrong and the allocation stays.
-            assert box_errors is not None
-            box_errors.append((choice.current.source.event_num, _credit_change(choice, option)))
-            continue
+    for choice, option in choose_box_credits(pm, roster, choices):
         allocation = allocations[choice.allocation]
         allocation["credited_stint_seq"] = by_stint[option.seq]
         allocation["attribution_rule"] = "same_clock_box_credit"
-    if tied:
-        doubtful = {allocations[index]["possession_seq"] for index in tied} - {None}
-        leave_unresolved(possessions, allocations, doubtful)
-        if report is not None:
-            report["credit_ties"] = len(tied)
     return {
         "event": canonical,
         "event_actor": actors,

@@ -13,7 +13,7 @@ import pytest
 
 from bil.data import pilot_recovery as pr
 from bil.data.pilot_inputs import GameBox, PlayerBox, RawEvent, V3Game
-from bil.data.pilot_normalize import CreditChoice, Rows, TimedEvent, choose_box_credits
+from bil.data.pilot_normalize import Rows
 from bil.data.pilot_recovery import Evidence, Inputs
 
 HOME, AWAY = 1610612738, 1610612766
@@ -124,21 +124,26 @@ def test_box_plus_minus_is_replaced_only_when_impossible_and_v3_is_possible() ->
 def test_counted_no_turnover_with_a_foul_becomes_a_foul_turnover() -> None:
     foul = row(1, "6", "5:00", 1, HOME, action="1")
     counted = row(2, "5", "5:00", 1, HOME, text="Davis No Turnover (P2.T8)")
-    assert actions(pr.labels(inputs(foul, counted))) == ["1", pr.FOUL_TURNOVER]
+    before = row(4, "5", "8:00", 3, HOME, action="1", text="Smith Bad Pass Turnover (P1.T7)")
+    assert actions(pr.labels(inputs(before, foul, counted)))[1:] == ["1", pr.FOUL_TURNOVER]
+    # A number that does not follow the one before it is not a count.
+    assert pr.labels(inputs(foul, counted)).notes == ()
     # Without the foul, or when another turnover already has that number, nothing is inferred.
-    assert pr.labels(inputs(counted)).notes == ()
+    assert pr.labels(inputs(before, counted)).notes == ()
     same = row(3, "5", "4:00", 2, HOME, action="1", text="Price Bad Pass Turnover (P1.T8)")
-    assert pr.labels(inputs(foul, counted, same)).notes == ()
+    assert pr.labels(inputs(before, foul, counted, same)).notes == ()
 
 
 def test_free_throw_codes_follow_the_trip() -> None:
     first = row(1, "3", "5:00", 1, HOME, action="10")
     second = row(2, "3", "5:00", 1, HOME, action="12")
     assert actions(pr.labels(inputs(first, second))) == ["11", "12"]
-    assert actions(pr.labels(inputs(first, row(2, "3", "5:00", 1, HOME, action="10")))) == [
-        "11",
-        "12",
-    ]
+    foul = row(6, "6", "5:00", 21, AWAY, action="2", second=1)
+    again = row(2, "3", "5:00", 1, HOME, action="10")
+    assert actions(pr.labels(inputs(foul, first, again))) == ["2", "11", "12"]
+    # Two fouls may each have given one throw.
+    other = row(7, "6", "5:00", 22, AWAY, action="11")
+    assert pr.labels(inputs(foul, other, first, again)).notes == ()
     # Numbered throws are sorted, and a miss keeps its rebound.
     late = row(3, "3", "5:00", 1, HOME, action="12")
     miss = row(4, "3", "5:00", 1, HOME, action="11", text="MISS Davis Free Throw 1 of 2")
@@ -161,6 +166,45 @@ def test_single_throw_is_a_technical_an_and_one_or_left_alone() -> None:
     # A basket more than three seconds away is another play.
     far = row(1, "1", "5:04", 1, HOME)
     assert pr.labels(inputs(far, foul, throw)).notes == ()
+
+
+def test_and_one_is_never_taken_for_the_technical_beside_it() -> None:
+    # 0021700231: the shooting foul is filed after its free throw, beside a technical.
+    basket = row(1, "1", "9:13", 1, HOME)
+    technical = row(2, "6", "9:13", 21, AWAY, action="11")
+    throw = row(3, "3", "9:13", 1, HOME, action="10", text="Simmons Free Throw 1 of 1 (3 PTS)")
+    foul = row(4, "6", "9:13", 21, AWAY, action="2", second=1)
+    other = row(5, "3", "9:13", 2, HOME, action="10", text="Redick Free Throw 1 of 1 (1 PTS)")
+    fixed = pr.labels(inputs(basket, technical, throw, foul, other))
+    assert actions(fixed) == ["0", "11", "10", "2", pr.TECHNICAL_THROW]
+    # Two throws that one technical could explain: neither is chosen.
+    third = row(6, "3", "9:13", 3, HOME, action="10", text="Covington Free Throw 1 of 1 (1 PTS)")
+    assert pr.labels(inputs(technical, other, third)).notes == ()
+
+
+def test_only_a_second_delay_of_game_costs_a_free_throw() -> None:
+    # 0021700471: a delay of game between a basket's foul and its free throw.
+    basket = row(1, "1", "7:14", 1, HOME)
+    foul = row(2, "6", "7:14", 21, AWAY, action="2", second=1)
+    delay = row(3, "7", "7:14", AWAY, text="PISTONS Violation:Delay of game Violation")
+    throw = row(4, "3", "7:14", 1, HOME, action="10", text="Porzingis Free Throw 1 of 1 (3 PTS)")
+    early = row(5, "7", "9:00", AWAY, text="PISTONS Violation:Delay of game Violation")
+    assert pr.labels(inputs(early, basket, foul, delay, throw)).notes == ()
+    assert pr.labels(inputs(delay, throw)).notes == ()
+    assert actions(pr.labels(inputs(early, delay, throw)))[-1] == pr.TECHNICAL_THROW
+    # The charged team does not shoot its own technical.
+    own = row(6, "3", "7:14", 21, AWAY, action="10", text="Drummond Free Throw 1 of 1 (3 PTS)")
+    assert pr.labels(inputs(early, delay, own)).notes == ()
+
+
+def test_away_from_play_foul_is_a_penalty_only_when_the_throws_are_its_own() -> None:
+    away = row(1, "6", "5:00", 21, AWAY, action="6")
+    last = row(3, "3", "5:00", 1, HOME, action="12")
+    assert actions(pr.labels(inputs(away, last))) == ["1", "12"]
+    second_foul = row(2, "6", "5:00", 22, AWAY, action="2", second=1)
+    assert pr.labels(inputs(away, second_foul, last)).notes == ()
+    theirs = row(3, "3", "5:00", 21, AWAY, action="12")
+    assert pr.labels(inputs(away, theirs)).notes == ()
 
 
 def test_shot_clock_violation_shows_who_kept_the_ball() -> None:
@@ -287,6 +331,43 @@ def test_orders_that_pass_equally_leave_their_differences_unresolved() -> None:
     assert settled["possession"][0]["offense_team_id"] == "b"
 
 
+def test_a_contradiction_elsewhere_settles_nothing() -> None:
+    tied = inputs(
+        row(1, "12", "12:00"),
+        row(3, "2", "11:40", 1, HOME),
+        row(2, "7", "11:40", 21, AWAY),
+        row(4, "4", "11:40", 21, AWAY),
+        row(5, "13", "0:00"),
+    )
+
+    def build(given: Inputs) -> Rows:
+        if given is tied:
+            return built(False)
+        if numbers(given.events)[1] == 2:
+            return built(True, ("accepted", "accepted"), "a")
+        rows = built(True, ("accepted", "unresolved"), "b")
+        rows["possession"][1]["offense_team_id"] = "a"
+        return rows
+
+    # The order data.nba.com supports has one more contradiction, in the second possession.
+    rows = pr.recover(tied, Evidence(order={3: 1, 4: 2, 2: 3}), 2017, build)
+    assert [p["status"] for p in rows["possession"]] == ["unresolved", "accepted"]
+    assert "event_order_disputed" in rows["game_review"][0]["strata"]
+
+
+def test_orders_report_the_clock_change_they_make() -> None:
+    # 0020000002: the rebound follows its miss only at a clock one second later.
+    rows = inputs(
+        row(1, "12", "12:00"),
+        row(3, "4", "0:06", 21, AWAY),
+        row(2, "2", "0:05", 1, HOME),
+        row(4, "13", "0:00"),
+    )
+    found = pr.orders(rows)
+    assert found[0][0] == 1
+    assert "clocks moved at most 1 s: 3 6->5 after 2" in found[0][1].notes[0][1]
+
+
 def test_game_that_never_passes_keeps_its_first_failure() -> None:
     first = built(False)
     results = iter([first])
@@ -304,72 +385,47 @@ def test_repair_must_start_periods_with_the_listed_players() -> None:
     assert not pr.recover(OUT_OF_ORDER, bad, 2003, build)["game_review"][0]["accepted"]
 
 
-class Scored:
-    """The parts of a parser event that credit search reads."""
-
-    def __init__(self, number: int) -> None:
-        self.event_num, self.period = number, 1
-
-
-def test_credit_ties_and_credits_without_the_shooter() -> None:
-    rival = (21, 22, 23, 24, 25)
-    before, after = ((1, 2, 3, 4, 5), rival), ((1, 2, 3, 4, 6), rival)
-
-    def state(number: int, clock: int, lineup: tuple[tuple[int, ...], ...]) -> TimedEvent:
-        return TimedEvent(Scored(number), number, clock, 720_000 - clock, lineup)  # type: ignore[arg-type]
-
-    def choice(index: int, clock: int, *, benched: bool = False) -> CreditChoice:
-        now, other = state(index, clock, before), state(index + 10, clock, after)
-        return CreditChoice(
-            index, 0, 1, now, (now,) if benched else (now, other), (other,) if benched else ()
-        )
-
-    pm = Counter({5: 2, 6: 0})
-    roster = {5: PlayerBox(HOME, 0, 1), 6: PlayerBox(HOME, 0, 1)}
-    tied: set[int] = set()
-    pair = [choice(0, 600_000), choice(1, 500_000)]
-    assert choose_box_credits(pm, roster, pair, tied)[0][0].allocation == 0
-    assert tied == {0, 1}
-
-    lone = [choice(0, 600_000, benched=True)]
-    with pytest.raises(Exception, match="2 players"):
-        choose_box_credits(pm, roster, lone, set())
-    ((_, used),) = choose_box_credits(pm, roster, lone, set(), benched=True)
-    assert used.lineups == after
-
-
-def test_check_reads_recorded_box_corrections_without_touching_the_snapshot(
-    tmp_path: Path,
+def test_check_verifies_box_corrections_without_touching_the_snapshot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output, snapshot = tmp_path / "out", tmp_path / "snap"
     output.mkdir()
     snapshot.mkdir()
     (snapshot / "snapshot.json").write_text("{}")
     log = snapshot / pr.BOX_LOG
+    # Home won 6-4, so its values must sum to 10. The log's sum to 9.
+    logged = [(1, HOME, 4, 6), (2, HOME, 5, 0), (21, AWAY, -10, 4)]
+    values = ", ".join(f"('0029600001', {p}, {t}, {v}, {n})" for p, t, v, n in logged)
     duckdb.sql(
-        "SELECT '0029600001' AS game_id, 7 AS player_id, -10 AS plus_minus "
-        "UNION ALL SELECT '0029600001', 8, 4"
+        f"SELECT * FROM (VALUES {values}) AS t(game_id, player_id, team_id, plus_minus, pts)"
     ).write_parquet(str(log))
     raw = log.read_bytes()
+    box = {1: 4, 2: 6, 21: -10}
+    monkeypatch.setattr(
+        pr, "load_evidence", lambda _, games: {g: Evidence(plus_minus=box) for g in games}
+    )
 
-    def manifest(*details: tuple[str, str]) -> None:
-        games = [{"game_id": "0029600001", "code": c, "detail": d} for c, d in details]
+    def manifest(*details: str) -> None:
+        games = [{"game_id": "0029600001", "code": pr.BOX_CORRECTED, "detail": d} for d in details]
         (output / "manifest.json").write_text(json.dumps({"recovery": {"games": games}}))
 
     manifest()
     with pr.corrected_snapshot(output, snapshot) as same:
         assert same == snapshot
 
-    manifest(
-        (pr.BOX_CREDIT_ERROR, "Box credits event 460, 461 to a lineup without its shooter: 7 -9->-8"),
-        (pr.BOX_CORRECTED, "7 -10->-9"),
-    )  # fmt: skip
-    with pr.corrected_snapshot(output, snapshot) as overlay:
+    manifest("2 5->6")
+    with pytest.raises(ValueError, match="needs the mirror"):
+        pr.corrected_snapshot(output, snapshot).__enter__()
+    with pr.corrected_snapshot(output, snapshot, tmp_path) as overlay:
         query = f"SELECT player_id, plus_minus FROM '{overlay / pr.BOX_LOG}' ORDER BY 1"
-        assert duckdb.sql(query).fetchall() == [(7, -8), (8, 4)]
+        assert duckdb.sql(query).fetchall() == [(1, 4), (2, 6), (21, -10)]
         assert (overlay / "snapshot.json").exists()
     assert log.read_bytes() == raw
 
-    manifest((pr.BOX_CORRECTED, "7 -11->-9"))
-    with pytest.raises(ValueError, match="does not match"), pr.corrected_snapshot(output, snapshot):
-        pass
+    # The manifest's word is not evidence: the mirror and the identity decide.
+    manifest("2 5->7")
+    with pytest.raises(ValueError, match="not the mirror's"):
+        pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()
+    box[2] = 7
+    with pytest.raises(ValueError, match="not justified"):
+        pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()

@@ -4,8 +4,9 @@ Example:
     uv run python scripts/rotation_audit.py BUILD_DIR MIRROR_TABLES
 
 For each game it adds up the seconds in which a player is on court in one source but not the
-other. A rotation file whose own minutes are impossible (negative, or more than ten seconds from
-the build's, which already match the box) is listed as unusable instead of compared.
+other. A rotation file is listed instead of compared when it is missing, when it has a negative or
+overlapping stay, or when its minutes are more than ten seconds from the NBA's own V3 box. The
+build has no say in which files are left out.
 """
 
 from __future__ import annotations
@@ -39,10 +40,22 @@ SELECT game_id, player_id, coalesce(m.t, 0) AS mine, coalesce(h.t, 0) AS theirs,
   (coalesce(m.t, 0) + coalesce(h.t, 0) - 2 * coalesce(both_on.t, 0)) / 1000.0 AS apart
 FROM m FULL JOIN h USING (game_id, player_id) LEFT JOIN both_on USING (game_id, player_id)
 WHERE game_id IN (SELECT game_id FROM theirs);
+CREATE TABLE broken AS
+SELECT DISTINCT game_id FROM (
+  SELECT game_id, a, b, lag(b) OVER (PARTITION BY game_id, player_id ORDER BY a) AS before
+  FROM theirs) WHERE b < a OR before > a;
+CREATE TABLE off_box AS
+SELECT DISTINCT game_id
+FROM (SELECT game_id, player_id, sum(b - a) AS t FROM theirs GROUP BY ALL) h
+JOIN box USING (game_id, player_id) WHERE abs(h.t - box.played_ms) > 10000;
 CREATE TABLE game AS
-SELECT game_id, sum(apart) AS apart, max(apart) AS worst,
-  bool_or(shortest < 0 OR abs(mine - theirs) > 10000) AS unusable
-FROM player GROUP BY game_id;
+SELECT game_id, CASE WHEN p.game_id IS NULL THEN 'missing'
+  WHEN game_id IN (SELECT game_id FROM broken) THEN 'invalid'
+  WHEN game_id IN (SELECT game_id FROM off_box) THEN 'differs from the box'
+  ELSE 'compared' END AS state, p.apart, p.worst
+FROM (SELECT DISTINCT game_id FROM mine) LEFT JOIN (
+  SELECT game_id, sum(apart) AS apart, max(apart) AS worst FROM player GROUP BY game_id) p
+USING (game_id);
 """
 
 
@@ -52,7 +65,8 @@ def audit(build: Path, tables: Path) -> dict[str, object]:
     with duckdb.connect() as db:
         for name in ("lineup", "stint"):
             db.read_parquet(str(build / f"{name}.parquet")).create_view(name)
-        stats_mirror.load(tables, "rotation", db)
+        for name in ("rotation", "box"):
+            stats_mirror.load(tables, name, db)
         db.execute(ON_COURT)
         db.execute(
             "CREATE TABLE repaired AS SELECT unnest(?::VARCHAR[]) AS game_id", [sorted(repaired)]
@@ -60,15 +74,22 @@ def audit(build: Path, tables: Path) -> dict[str, object]:
         rows = db.execute(
             "SELECT game_id IN (SELECT game_id FROM repaired) AS r, count(*), median(apart), "
             "quantile_cont(apart, 0.99), max(worst), count(*) FILTER (worst > 10) "
-            "FROM game WHERE NOT unusable GROUP BY r ORDER BY r"
+            "FROM game WHERE state = 'compared' GROUP BY r ORDER BY r"
         ).fetchall()
-        unusable = db.execute("SELECT game_id FROM game WHERE unusable ORDER BY 1").fetchall()
+        left_out = db.execute(
+            "SELECT state, count(*), list(game_id ORDER BY game_id)[:20] FROM game "
+            "WHERE state <> 'compared' GROUP BY state ORDER BY state"
+        ).fetchall()
+        off = db.execute(
+            "SELECT game_id, worst FROM game WHERE state = 'compared' AND worst > 10 ORDER BY 1"
+        ).fetchall()
     names = ("games", "median_seconds", "p99_seconds", "worst_player_seconds", "players_off_games")
     return {
         "rotation_never_read_by_build": True,
         **{("repaired" if r else "untouched"): dict(zip(names, found, strict=True))
            for r, *found in rows},
-        "unusable_rotation_games": [game for (game,) in unusable],
+        "players_off": [list(row) for row in off],
+        "not_compared": {state: {"games": n, "first": some} for state, n, some in left_out},
     }  # fmt: skip
 
 

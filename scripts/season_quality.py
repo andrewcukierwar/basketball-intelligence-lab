@@ -39,6 +39,12 @@ def main() -> None:
         help="Season start years of the primary training cohort for the sensitivity table",
     )
     parser.add_argument(
+        "--recovery",
+        type=Path,
+        metavar="MIRROR_TABLES",
+        help="The mirror tables that recovered builds read (#933)",
+    )
+    parser.add_argument(
         "--run-checks",
         action="store_true",
         help="Also run the hard correctness checks (pilot check) on each build",
@@ -62,6 +68,7 @@ def main() -> None:
         replicates=args.bootstrap,
         primary_years=args.primary_years,
         run_checks=args.run_checks,
+        recovery=args.recovery,
         conditional=args.conditional_v3,
         bronze=args.bronze,
     )

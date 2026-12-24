@@ -66,7 +66,6 @@ from bil.data.pilot_order_v2 import (
 from bil.data.pilot_output import read_game_reviews, write_tables
 from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_game
 from bil.data.pilot_recovery import (
-    BOX_CREDIT_ERROR,
     Inputs,
     corrected_snapshot,
     load_evidence,
@@ -95,6 +94,7 @@ from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
 from bil.data.pilot_v3_heave import FALLBACK_VERSION, HEAVE_VERSION, heave_games
 from bil.data.pilot_v3_native import V3_NATIVE_VERSION, native_games
 from bil.data.pilot_v3_r4 import R4_VERSION, ClockOffer, r4_games
+from bil.data.pilot_v3_r5 import R5_VERSION, r5_games
 from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
 SUFFIXES = {"regular": "", "playoffs": "_po"}
@@ -111,9 +111,6 @@ class Reconstruction:
     livedata_starters: frozenset[tuple[int, int]]
     relabeled_possessions: int
     control_conflicts: int = 0
-    credit_ties: int = 0
-    # Events the box credited to a lineup without the shooter, and its error for each player.
-    box_errors: tuple[tuple[int, Counter[int]], ...] = ()
 
 
 def period_scores(events: list[ParserEvent], game: GameBox) -> dict[int, tuple[int, int]]:
@@ -307,7 +304,6 @@ def _build_game(
     conditional: bool = False,
     clock_offer: ClockOffer | None = None,
     extra_labels: tuple[str, ...] = (),
-    credit_ties: bool = False,
 ) -> Rows:
     kind = GAME_PREFIXES[game.game_id[:3]]
     cross = cross or CrossFeed()
@@ -466,7 +462,6 @@ def _build_game(
                     if not match and not defect:
                         raise PeriodScoreMismatch(reconciled)
                     report: dict[str, int] = {}
-                    box_errors: list[tuple[int, Counter[int]]] | None = [] if credit_ties else None
                     rows = normalize_game(
                         game,
                         roster,
@@ -479,8 +474,6 @@ def _build_game(
                         report,
                         control_ownership,
                         HEAVE_VERSION in parser_version,  # team_heaves (#191)
-                        credit_ties,
-                        box_errors,
                     )
                 return Reconstruction(
                     result.events,
@@ -491,8 +484,6 @@ def _build_game(
                     result.livedata_starters,
                     report.get("relabeled_possessions", 0),
                     report.get("control_conflicts", 0),
-                    report.get("credit_ties", 0),
-                    tuple(box_errors or ()),
                 )
 
             return choose_starters(
@@ -625,30 +616,6 @@ def _build_game(
                 "control_ownership_conflicts",
                 f"{built.control_conflicts} possessions left unresolved: a field-goal attempt or "
                 "turnover by the other team contradicts the parser offense",
-            )
-            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
-        if built.box_errors:
-            labels.append(BOX_CREDIT_ERROR)
-            total: Counter[int] = Counter()
-            for _, error_by_player in built.box_errors:
-                total.update(error_by_player)
-            events_text = ", ".join(str(number) for number, _ in built.box_errors)
-            changes = ", ".join(
-                f"{player} {roster[player].plus_minus}->{roster[player].plus_minus - wrong}"
-                for player, wrong in sorted(total.items())
-                if wrong
-            )
-            warning = GameIssue(
-                BOX_CREDIT_ERROR,
-                f"Box credits event {events_text} to a lineup without its shooter: {changes}",
-            )
-            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
-        if built.credit_ties:
-            labels.append("same_clock_credit_tie")
-            warning = GameIssue(
-                "same_clock_credit_tie",
-                f"{built.credit_ties} scores fit the box under several same-clock lineups; "
-                "their possessions are left unresolved",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         if missed_free_throws is not None:
@@ -848,7 +815,7 @@ def _build_game(
 
 
 # Sources that read no V2 rows, so a conditional season (ADR-0044) can use them.
-V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb", "v3r4"})
+V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb", "v3r4", "v3r5"})
 
 
 def _season_games(
@@ -873,7 +840,7 @@ def _season_games(
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
             f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
-            "v3heavefb or v3r4"
+            "v3heavefb, v3r4 or v3r5"
         )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
@@ -949,13 +916,16 @@ def _season_games(
                 for game_id in wanted
             }
             stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
-        elif event_source == "v3r4":
+        elif event_source in ("v3r4", "v3r5"):
             # #191: the revision-4 candidate, v3heavefb plus bench technicals, blank jump balls
             # in fallback games and the liveData-clock retry (pilot_v3_r4). Unlike v3/v3heave,
             # it tolerates a season with no liveData archive (#490): live_path is then None and
             # every game takes the v3-native fallback, labeled no_livedata/v3_native_fallback.
+            # v3r5 (#933) also asks the mirror's rotations, and later plays, where V3's text has
+            # gaps (pilot_v3_r5).
             raw_name = v3_name
-            parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{R4_VERSION}"
+            revision = R4_VERSION if event_source == "v3r4" else R5_VERSION
+            parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{revision}"
             boxes = {
                 game_id: (
                     (games[game_id].home_id, games[game_id].away_id),
@@ -964,13 +934,15 @@ def _season_games(
                 )
                 for game_id in wanted
             }
-            stream = r4_games(
-                snapshot_dir / v3_name,
-                snapshot_dir / live_name if live_name else None,
-                boxes,
-                offers,
-                provenance,
-            )
+            live_path = snapshot_dir / live_name if live_name else None
+            if event_source == "v3r4":
+                stream = r4_games(snapshot_dir / v3_name, live_path, boxes, offers, provenance)
+            elif recovery is None:
+                raise ValueError("The v3r5 event source needs --recovery tables")
+            else:
+                stream = r5_games(
+                    snapshot_dir / v3_name, live_path, boxes, recovery, offers, provenance
+                )
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
             parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
@@ -1054,7 +1026,6 @@ def _season_games(
                         conditional=conditional,
                         clock_offer=offer,
                         extra_labels=extra_labels,
-                        credit_ties=recovery is not None,
                     )
 
                 inputs = Inputs(
@@ -1170,7 +1141,7 @@ def build_pilot(
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
             f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
-            "v3heavefb or v3r4"
+            "v3heavefb, v3r4 or v3r5"
         )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}
@@ -1225,6 +1196,7 @@ def build_pilot(
             "v3heave": f"{EVENT_SOURCE_VERSION}+{HEAVE_VERSION}",
             "v3heavefb": f"{EVENT_SOURCE_VERSION}+{FALLBACK_VERSION}",
             "v3r4": f"{EVENT_SOURCE_VERSION}+{R4_VERSION}",
+            "v3r5": f"{EVENT_SOURCE_VERSION}+{R5_VERSION}",
         }.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
@@ -1323,7 +1295,7 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb", "v3r4"),
+        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb", "v3r4", "v3r5"),
         default="v2",
         help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
         "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163); "
@@ -1331,7 +1303,8 @@ def main() -> None:
         "v3heave (development): v3 with 2025-26 team heaves as team missed shots (#191); "
         "v3heavefb (development): v3heave, with v3native slots for games without liveData; "
         "v3r4 (revision-4 candidate): v3heavefb with bench technicals, blank jump balls in "
-        "fallback games and a liveData-clock retry",
+        "fallback games and a liveData-clock retry; "
+        "v3r5: v3r4 with rotations and later plays filling V3's gaps, needs --recovery (#933)",
     )
     build.add_argument(
         "--order-repair",
@@ -1370,6 +1343,12 @@ def main() -> None:
     check = subcommands.add_parser("check", help="check an exported build's invariants")
     check.add_argument("output_dir", type=Path)
     check.add_argument("snapshot_dir", type=Path)
+    check.add_argument(
+        "--recovery",
+        type=Path,
+        metavar="MIRROR_TABLES",
+        help="the tables a recovered build read; needed if it corrected box plus-minus",
+    )
     check.add_argument("--conditional-v3", action="store_true", help=flag_help)
     ownership = subcommands.add_parser(
         "ownership", help="report control-event coverage of possession offense (#138)"
@@ -1383,7 +1362,7 @@ def main() -> None:
     )
     args = cli.parse_args()
     if args.action == "check":
-        with corrected_snapshot(args.output_dir, args.snapshot_dir) as snapshot_dir:
+        with corrected_snapshot(args.output_dir, args.snapshot_dir, args.recovery) as snapshot_dir:
             results = check_build(args.output_dir, snapshot_dir, conditional=args.conditional_v3)
         failed = {name: count for name, count in results.items() if count}
         for name, count in results.items():

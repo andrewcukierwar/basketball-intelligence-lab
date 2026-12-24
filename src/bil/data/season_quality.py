@@ -1026,6 +1026,7 @@ def run(
     run_checks: bool = False,
     conditional: bool = False,
     bronze: bool = False,
+    recovery: Path | None = None,
 ) -> dict[str, Any]:
     """Diagnose each build and write aggregate CSV and JSON files to a new directory.
 
@@ -1037,6 +1038,9 @@ def run(
     ``bronze_classification.csv`` table plus a ``bronze`` summary block. It
     requires ``run_checks`` (bronze never waives the hard per-game checks).
     With ``bronze=False`` every gold output is byte-identical to before.
+
+    ``recovery`` names the mirror tables that builds made with ``--recovery`` read. The checks
+    need them where such a build replaced an impossible box plus-minus.
     """
     if bronze and not run_checks:
         raise ValueError("--bronze requires --run-checks: bronze never waives the hard checks")
@@ -1077,7 +1081,7 @@ def run(
             from bil.data.pilot_check import check_build
             from bil.data.pilot_recovery import corrected_snapshot
 
-            with corrected_snapshot(build, snapshot) as checked:
+            with corrected_snapshot(build, snapshot, recovery) as checked:
                 results = check_build(build, checked, conditional=conditional)
             failed = sum(1 for v in results.values() if v != 0)
         m1 = m1_classification(season, failed)

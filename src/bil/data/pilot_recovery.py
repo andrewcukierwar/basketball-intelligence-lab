@@ -22,8 +22,8 @@ Rules, in the order they are tried (:func:`recover`):
    move clocks by at most a stated number of seconds.
 
 Candidates are ranked by contradictions left, then by size. data.nba.com's event sequence (from
-2017-18) settles ties. Possessions on which equals still disagree are marked ``unresolved``. An
-accepted game must also start every period with players the NBA lists on court at that moment.
+2017-18) settles ties. Possessions that another passing candidate tells differently, with as good a
+claim, are marked ``unresolved``. An accepted game must also start every period with players the NBA lists on court at that moment.
 """
 
 from __future__ import annotations
@@ -43,11 +43,11 @@ import duckdb
 
 from bil.data import stats_mirror
 from bil.data.pilot_inputs import GameBox, PlayerBox, RawEvent, V3Game
-from bil.data.pilot_normalize import Row, Rows, leave_unresolved
+from bil.data.pilot_normalize import Row, Rows
 from bil.data.pilot_sources import sha256_file
 from bil.data.pilot_v3_native import SUFFIX, fold
 
-VERSION = "recovery-m15-1"
+VERSION = "recovery-m15-2"
 CHARLOTTE, NEW_ORLEANS = "1610612766", "1610612740"
 CHARLOTTE_YEARS = range(1996, 2002)
 ID_COLUMNS = tuple(f"PLAYER{n}{end}" for n in (1, 2, 3) for end in ("_ID", "_TEAM_ID"))
@@ -57,8 +57,6 @@ SHIFTS = (0, 3, 8, 24)
 # Larger corrections are not tried once some order passes.
 SMALL_SHIFT = 3
 BOX_LOG, BOX_CORRECTED = "player_game_logs.parquet", "box_plus_minus_corrected"
-# The box credited a score to a lineup without its shooter.
-BOX_CREDIT_ERROR = "box_credit_without_shooter"
 # One entry of a box correction's detail: player, logged value, corrected value.
 CORRECTION = re.compile(r"(\d+) (-?\d+)->(-?\d+)")
 CODES = (
@@ -70,8 +68,6 @@ CODES = (
     BOX_CORRECTED,
     "event_order_repair",
     "event_order_disputed",
-    BOX_CREDIT_ERROR,
-    "same_clock_credit_tie",
 )
 # Team IDs are above every player ID.
 TEAM_IDS = 1_610_000_000
@@ -84,6 +80,10 @@ TECHNICAL_FOULS = frozenset({"11", "12", "13", "18", "19", "25", "30"})
 TRIP = ("11", "12", "13", "14", "15")
 # The team's running count in "Davis No Turnover (P2.T8)".
 TURNOVER_COUNT = re.compile(r"\(P\d+\.T(\d+)\)")
+# Rows that can stand between a basket and its and-one.
+DEAD = frozenset({"6", "7", "8", "9", "18"})
+# A miss that touched no rim runs the shot clock out within this many seconds.
+SHOT_CLOCK_S = 5
 # Rows that can stand between a miss and its rebound.
 BETWEEN = frozenset({"6", "7", "8", "9", "10", "11", "18"})
 # Rows that say nothing about who has the ball, ignored when two reconstructions are compared.
@@ -277,7 +277,7 @@ def player_ids(inputs: Inputs, evidence: Evidence) -> Inputs:
                 continue
             if int(text) not in inputs.roster and text != team:
                 strangers[text, team].add(_printed(event, n))
-    alias: dict[str, str] = {}
+    alias: dict[tuple[str, str], str] = {}
     for (text, team), printed in strangers.items():
         surnames = {_surname(name) for name in printed if name} - {""}
         fits = [
@@ -288,27 +288,32 @@ def player_ids(inputs: Inputs, evidence: Evidence) -> Inputs:
             and _surname(evidence.names.get(player, "")) in surnames
         ]
         if len(surnames) == 1 and len(fits) == 1:
-            alias[text] = str(fits[0])
+            alias[text, team] = str(fits[0])
     if not alias:
         return inputs
     events = [
         _with(
             e,
             **{
-                c: alias[e.fields[c]]
-                for c in ("PLAYER1_ID", "PLAYER2_ID", "PLAYER3_ID")
-                if e.fields[c] in alias
+                f"PLAYER{n}_ID": alias[key]
+                for n in (1, 2, 3)
+                if (key := (e.fields[f"PLAYER{n}_ID"], e.fields[f"PLAYER{n}_TEAM_ID"])) in alias
             },
         )
         for e in inputs.events
     ]
     reference = inputs.reference
     if reference is not None:
-        substitutions = Counter(
-            {(p, t, alias.get(who, who)): n for (p, t, who), n in reference.substitutions.items()}
-        )
+        # V3's substitutions carry no team, so an ID that means two players there stays as it is.
+        meant = {old: new for (old, _), new in alias.items()}
+        for (old, _), new in alias.items():
+            if meant.get(old) != new:
+                meant.pop(old, None)
+        substitutions: Counter[tuple[str, str, str]] = Counter()
+        for (p, t, who), n in reference.substitutions.items():
+            substitutions[p, t, meant.get(who, who)] += n
         reference = replace(reference, substitutions=substitutions)
-    detail = ", ".join(f"{old} is {new}" for old, new in sorted(alias.items()))
+    detail = ", ".join(f"{old} is {new}" for (old, _), new in sorted(alias.items()))
     return inputs.noted("player_id_alias", detail, events=events, reference=reference)
 
 
@@ -364,10 +369,6 @@ def box_plus_minus(inputs: Inputs, evidence: Evidence) -> Inputs:
     return inputs.noted(BOX_CORRECTED, detail, roster=roster)
 
 
-def _description(event: RawEvent) -> str:
-    return next((event.fields[c] for c in DESCRIPTIONS if event.fields[c]), "")
-
-
 def _moment(event: RawEvent) -> tuple[str, str]:
     return event.fields["PERIOD"], event.fields["PCTIMESTRING"]
 
@@ -375,89 +376,87 @@ def _moment(event: RawEvent) -> tuple[str, str]:
 def labels(inputs: Inputs) -> Inputs:
     """Type codes that contradict the row's own text or its neighbours, mostly in 2017-18.
 
-    * A turnover coded "No Turnover" that raises the team's printed turnover count, by a player who
-      fouled at that clock, is an offensive foul. The parser would otherwise miss the change of
-      possession.
+    * A turnover coded "No Turnover" that raises the team's printed turnover count by one, by a
+      player who fouled at that clock, is an offensive foul. The parser would otherwise miss the
+      change of possession.
     * A free throw coded "1 of 1" beside the same shooter's "2 of 2" is the first of two.
     * An and-one belongs at the clock of its basket, which is at most three seconds away.
-    * A single free throw with no basket to complete, beside a technical foul or a delay of game
-      that has no free throw of its own, is that technical's.
-    * A shooter's two free throws coded "1 of 1" at one clock are the first and second of two. So is
-      a single one followed by his team's lane violation, which cost the second.
+    * A single free throw that completes no basket, against a team just charged with a technical
+      that has no free throw of its own, is that technical's. If more throws than technicals are
+      unexplained, none is relabeled.
+    * A shooter's two free throws coded "1 of 1" at one clock, after a single foul, are the first
+      and second of two. So is a single one followed by his team's lane violation, which cost the
+      second.
     * A team that runs out the shot clock right after its miss still had the ball, so the team
       rebound between them was not the other side's.
-    * An away-from-play foul that gives two free throws is an ordinary penalty foul. The real
-      penalty is one free throw, and the team keeps the ball.
+    * An away-from-play foul that alone gives the other team two free throws is an ordinary
+      penalty foul. The real penalty is one free throw, and the team keeps the ball.
     * The free throws of one trip are taken in the order they are numbered.
     """
     events, fixes = _free_throw_order(inputs.events)
     fouls = {(_moment(e), e.fields["PLAYER1_ID"]) for e in events if _kind(e) == "6"}
     counts = Counter(
-        (e.fields["PLAYER1_TEAM_ID"] or e.fields["PLAYER1_ID"], found[1])
-        for e in events
-        if _kind(e) == "5" and (found := TURNOVER_COUNT.search(_description(e)))
+        (_side(e), n) for e in events if _kind(e) == "5" and (n := _turnover_count(e)) is not None
     )
     thrown: dict[tuple[object, str], list[str]] = defaultdict(list)
     for event in events:
         if _kind(event) == "3":
             key = (_moment(event), event.fields["PLAYER1_ID"])
             thrown[key].append(event.fields["EVENTMSGACTIONTYPE"])
-    technicals = Counter(_moment(e) for e in events if _technical(e))
-    technicals.subtract(
-        _moment(e)
-        for e in events
-        if _kind(e) == "3" and e.fields["EVENTMSGACTIONTYPE"] == TECHNICAL_THROW
-    )
+    technical = _technical_throws(events, thrown)
     lanes = {
         (_moment(e), e.fields["PLAYER1_TEAM_ID"])
         for e in events
         if _kind(e) == "5" and e.fields["EVENTMSGACTIONTYPE"] == LANE_VIOLATION
     }
     opened: set[tuple[object, str]] = set()
-    pairs = {_moment(e) for e in events
-             if _kind(e) == "3" and e.fields["EVENTMSGACTIONTYPE"] == TWO_OF_TWO}  # fmt: skip
     for i, event in enumerate(events):
         kind, action = _kind(event), event.fields["EVENTMSGACTIONTYPE"]
         player = event.fields["PLAYER1_ID"]
         if kind == "5" and action == "0" and (_moment(event), player) in fouls:
-            count = TURNOVER_COUNT.search(_description(event))
-            if count and counts[event.fields["PLAYER1_TEAM_ID"], count[1]] == 1:
+            count = _turnover_count(event)
+            raises = count == 1 or (count is not None and counts[_side(event), count - 1] > 0)
+            if count is not None and raises and counts[_side(event), count] == 1:
                 events[i] = _with(event, EVENTMSGACTIONTYPE=FOUL_TURNOVER)
                 fixes.append(f"{_number(event)} is a foul turnover")
         elif kind == "3" and action == ONE_OF_ONE:
-            others = [a for a in thrown[_moment(event), player] if a not in (ONE_OF_ONE, "16")]
-            if others == [TWO_OF_TWO]:
+            trip = thrown[_moment(event), player]
+            others = [a for a in trip if a not in (ONE_OF_ONE, TECHNICAL_THROW)]
+            basket = _and_one(events, i)
+            if others == [TWO_OF_TWO] and trip.count(ONE_OF_ONE) == 1:
                 events[i] = _with(event, EVENTMSGACTIONTYPE=ONE_OF_TWO)
                 fixes.append(f"{_number(event)} is free throw 1 of 2")
-            elif thrown[_moment(event), player].count(ONE_OF_ONE) == 2:
-                first = (_moment(event), player) not in opened
-                opened.add((_moment(event), player))
-                events[i] = _with(event, EVENTMSGACTIONTYPE=ONE_OF_TWO if first else TWO_OF_TWO)
-                fixes.append(f"{_number(event)} is free throw {1 if first else 2} of 2")
-            elif not others:
-                basket = _basket(events, i)
-                if basket is not None and _moment(events[basket]) != _moment(event):
+            elif others:
+                continue
+            elif trip.count(ONE_OF_ONE) == 2:
+                if basket is None and _awards(events, event) == 1:
+                    first = (_moment(event), player) not in opened
+                    opened.add((_moment(event), player))
+                    events[i] = _with(event, EVENTMSGACTIONTYPE=ONE_OF_TWO if first else TWO_OF_TWO)
+                    fixes.append(f"{_number(event)} is free throw {1 if first else 2} of 2")
+            elif basket is not None:
+                late = basket < i and _moment(events[basket]) != _moment(event)
+                if late and all(_kind(e) in DEAD for e in events[basket + 1 : i]):
                     fixes.append(f"{_number(events[basket])} at the clock of its and-one")
                     for j in range(basket, i):
                         events[j] = _reclock(events[j], _clock(event))
-                elif basket is None and technicals[_moment(event)] > 0:
-                    technicals[_moment(event)] -= 1
-                    # The parser reads "Technical" from the text.
-                    text = {
-                        c: event.fields[c].replace("Free Throw 1 of 1", "Free Throw Technical")
-                        for c in DESCRIPTIONS
-                    }
-                    events[i] = _with(event, EVENTMSGACTIONTYPE=TECHNICAL_THROW, **text)
-                    fixes.append(f"{_number(event)} is a technical free throw")
-                elif basket is None and (_moment(event), event.fields["PLAYER1_TEAM_ID"]) in lanes:
-                    events[i] = _with(event, EVENTMSGACTIONTYPE=ONE_OF_TWO)
-                    fixes.append(f"{_number(event)} is free throw 1 of 2")
+            elif _number(event) in technical:
+                # The parser reads "Technical" from the text.
+                text = {
+                    c: event.fields[c].replace("Free Throw 1 of 1", "Free Throw Technical")
+                    for c in DESCRIPTIONS
+                }
+                events[i] = _with(event, EVENTMSGACTIONTYPE=TECHNICAL_THROW, **text)
+                fixes.append(f"{_number(event)} is a technical free throw")
+            elif (_moment(event), event.fields["PLAYER1_TEAM_ID"]) in lanes:
+                events[i] = _with(event, EVENTMSGACTIONTYPE=ONE_OF_TWO)
+                fixes.append(f"{_number(event)} is free throw 1 of 2")
         elif kind == "5" and action == SHOT_CLOCK:
             rebound = _lost_rebound(events, i)
             if rebound is not None:
                 events[rebound] = _with(events[rebound], PLAYER1_ID=player)
                 fixes.append(f"{_number(events[rebound])} is a rebound by the team that ran out")
-        elif kind == "6" and action == AWAY_FROM_PLAY and _moment(event) in pairs:
+        elif kind == "6" and action == AWAY_FROM_PLAY and _penalty(events, event):
             events[i] = _with(event, EVENTMSGACTIONTYPE="1")
             fixes.append(f"{_number(event)} is a penalty foul")
     if not fixes:
@@ -465,11 +464,85 @@ def labels(inputs: Inputs) -> Inputs:
     return inputs.noted("event_label_repair", "; ".join(fixes), events=events)
 
 
+def _side(event: RawEvent) -> str:
+    """The team of a row's first actor, who may be the team itself."""
+    return event.fields["PLAYER1_TEAM_ID"] or event.fields["PLAYER1_ID"]
+
+
+def _turnover_count(event: RawEvent) -> int | None:
+    """The team's running turnover count. The opponent's column may describe the steal."""
+    for column in DESCRIPTIONS:
+        if "STEAL" not in event.fields[column]:
+            found = TURNOVER_COUNT.search(event.fields[column])
+            if found:
+                return int(found[1])
+    return None
+
+
 def _technical(event: RawEvent) -> bool:
-    """A foul or violation that costs one technical free throw."""
-    if _kind(event) == "7":
-        return "delay of game" in _description(event).lower()
     return _kind(event) == "6" and event.fields["EVENTMSGACTIONTYPE"] in TECHNICAL_FOULS
+
+
+def _technical_throws(
+    events: Sequence[RawEvent], thrown: Mapping[tuple[object, str], list[str]]
+) -> set[int]:
+    """Free throws coded "1 of 1" that only a technical can explain.
+
+    A team's first delay of game is a warning, so only a later one costs a free throw. A
+    technical that already has its free throw explains no other.
+    """
+    owed: Counter[tuple[object, str]] = Counter()
+    delays: Counter[str] = Counter()
+    late: list[tuple[object, str]] = []
+    for event in events:
+        if _technical(event):
+            owed[_moment(event), _side(event)] += 1
+        elif _kind(event) == "7" and any(
+            "delay of game" in event.fields[c].lower() for c in DESCRIPTIONS
+        ):
+            delays[_side(event)] += 1
+            if delays[_side(event)] > 1:
+                late.append((_moment(event), _side(event)))
+    for key in late:
+        owed[key] = max(owed[key], 1)
+    waiting: dict[tuple[object, str], list[int]] = defaultdict(list)
+    for i, event in enumerate(events):
+        if _kind(event) != "3":
+            continue
+        charged = [k for k in owed if k[0] == _moment(event) and k[1] != _side(event)]
+        if event.fields["EVENTMSGACTIONTYPE"] == TECHNICAL_THROW:
+            for key in charged[:1]:
+                owed[key] -= 1
+        elif (
+            event.fields["EVENTMSGACTIONTYPE"] == ONE_OF_ONE
+            and thrown[_moment(event), event.fields["PLAYER1_ID"]] == [ONE_OF_ONE]
+            and _and_one(events, i) is None
+            and len(charged) == 1
+        ):
+            waiting[charged[0]].append(_number(event))
+    return {n for key, numbers in waiting.items() if len(numbers) <= owed[key] for n in numbers}
+
+
+def _awards(events: Sequence[RawEvent], throw: RawEvent) -> int:
+    """Fouls and violations at a free throw's clock that could have given it."""
+    return sum(
+        _moment(e) == _moment(throw) and _kind(e) in ("6", "7") and _side(e) != _side(throw)
+        for e in events
+    )
+
+
+def _penalty(events: Sequence[RawEvent], foul: RawEvent) -> bool:
+    """Whether an away-from-play foul is the only one its two free throws can belong to."""
+    now = [e for e in events if _moment(e) == _moment(foul)]
+    others = [
+        e for e in now if _kind(e) == "6" and _side(e) == _side(foul) and not _technical(e)
+    ]  # fmt: skip
+    ends = [
+        e for e in now
+        if _kind(e) == "3" and e.fields["EVENTMSGACTIONTYPE"] == TWO_OF_TWO
+        and _side(e) != _side(foul)
+    ]  # fmt: skip
+    return len(others) == 1 and len(ends) == 1
 
 
 def _free_throw_order(rows: Sequence[RawEvent]) -> tuple[list[RawEvent], list[str]]:
@@ -520,32 +593,42 @@ def _lost_rebound(events: Sequence[RawEvent], turnover: int) -> int | None:
                 return None
             rebound = i
         elif rebound is not None:
-            return rebound if _kind(event) == "2" and _team(event) == team else None
+            soon = _clock(event) - _clock(events[turnover]) <= SHOT_CLOCK_S
+            return rebound if _kind(event) == "2" and _side(event) == team and soon else None
         elif _kind(event) not in (SUBSTITUTION, "9", "18"):
             return None
     return None
 
 
-def _team(event: RawEvent) -> str:
-    return event.fields["PLAYER1_TEAM_ID"]
+def _and_one(events: Sequence[RawEvent], free_throw: int) -> int | None:
+    """The shooter's basket that a single free throw completes.
 
-
-def _basket(events: Sequence[RawEvent], free_throw: int) -> int | None:
-    """The shooter's basket just before an and-one, with a foul and only dead-ball rows between."""
+    It needs an opponent's foul on him between the two, wherever the file lists it, and at most
+    three seconds. A foul without a fouled player may be the one.
+    """
     thrown = events[free_throw]
-    shooting = False
-    for i in range(free_throw - 1, -1, -1):
-        event = events[i]
-        gap = _clock(event) - _clock(thrown)
-        if event.fields["PERIOD"] != thrown.fields["PERIOD"] or gap > SMALL_SHIFT:
-            return None
-        if _kind(event) == "1":
-            same = event.fields["PLAYER1_ID"] == thrown.fields["PLAYER1_ID"]
-            return i if same and shooting else None
-        if _kind(event) not in ("6", SUBSTITUTION, "9", "18"):
-            return None
-        shooting |= _kind(event) == "6" and not _technical(event)
-    return None
+    shooter, period = thrown.fields["PLAYER1_ID"], thrown.fields["PERIOD"]
+    near = [
+        (i, e)
+        for i, e in enumerate(events)
+        if e.fields["PERIOD"] == period and 0 <= _clock(e) - _clock(thrown) <= SMALL_SHIFT
+    ]
+    fouls = [
+        _clock(e)
+        for _, e in near
+        if _kind(e) == "6"
+        and not _technical(e)
+        and _side(e) != _side(thrown)
+        and e.fields["PLAYER2_ID"] in (shooter, "", "0")
+    ]
+    baskets = [
+        i
+        for i, e in near
+        if _kind(e) == "1"
+        and e.fields["PLAYER1_ID"] == shooter
+        and any(clock <= _clock(e) for clock in fouls)
+    ]
+    return baskets[-1] if baskets else None
 
 
 def facts(inputs: Inputs, evidence: Evidence) -> Inputs:
@@ -675,7 +758,8 @@ def attach_rebounds(
         at = next(i for i, e in enumerate(body) if e is out[miss]) + 1
         low = _clock(body[at]) if at < len(body) else 0
         clock = min(max(_clock(rebound), low), _clock(body[at - 1]))
-        moves.append(f"{_number(rebound)} after {_number(body[at - 1])}")
+        moved = f" {_clock(rebound)}->{clock}" if clock != _clock(rebound) else ""
+        moves.append(f"{_number(rebound)}{moved} after {_number(body[at - 1])}")
         out = [*body[:at], _reclock(rebound, clock), *body[at:]]
     return out, moves
 
@@ -685,11 +769,14 @@ def orders(
     only: str | None = None,
     shifts: Sequence[int] = SHIFTS,
     sequence: Mapping[int, int] | None = None,
-) -> Iterator[tuple[int, Inputs]]:
-    """Candidate event orders and their largest clock change, smallest first.
+    source: Sequence[RawEvent] | None = None,
+) -> list[tuple[int, Inputs]]:
+    """Candidate event orders and their largest clock change from ``source``, smallest first.
 
-    With ``only``, just that period is reordered.
+    ``source`` is by default the events given. With ``only``, just that period is reordered.
     """
+    clocks = {_number(e): _clock(e) for e in source or inputs.events}
+    found: list[tuple[int, Inputs]] = []
     by_period: dict[str, list[RawEvent]] = defaultdict(list)
     for event in inputs.events:
         by_period[event.fields["PERIOD"]].append(event)
@@ -720,15 +807,15 @@ def orders(
             reference = inputs.reference
             if reference is not None:
                 reference = replace(reference, order=list(dict.fromkeys(map(_number, events))))
-            yield (
-                limit,
-                inputs.noted(
-                    "event_order_repair",
-                    f"{f'period {only}, ' if only else ''}{label}, clocks moved at most {limit} s: {'; '.join(moves) or 'same clocks'}",
-                    events=events,
-                    reference=reference,
-                ),
+            change = max(abs(_clock(e) - clocks[_number(e)]) for e in events)
+            where = f"period {only}, " if only else ""
+            detail = f"{where}{label}, clocks moved at most {change} s: "
+            detail += "; ".join(moves) or "same clocks"
+            candidate = inputs.noted(
+                "event_order_repair", detail, events=events, reference=reference
             )
+            found.append((change, candidate))
+    return sorted(found, key=lambda item: item[0])
 
 
 def _same(left: Sequence[RawEvent], right: Sequence[RawEvent]) -> bool:
@@ -780,12 +867,56 @@ def _possessions(rows: Rows) -> dict[int, tuple[object, ...]]:
     return out
 
 
-def agree(chosen: Rows, others: Sequence[Rows]) -> int:
-    """Mark as unresolved each possession of ``chosen`` that another reconstruction disputes."""
-    mine = _possessions(chosen)
-    theirs = [set(_possessions(rows).values()) for rows in others]
-    disputed = {n for n, said in mine.items() if any(said not in other for other in theirs)}
-    return leave_unresolved(chosen["possession"], chosen["score_allocation"], set(disputed))
+def leave_unresolved(possessions: list[Row], allocations: list[Row], numbers: set[object]) -> int:
+    """Mark possessions unresolved and detach their scores. Return how many changed."""
+    changed = 0
+    for possession in possessions:
+        if possession["possession_seq"] in numbers and possession["status"] != "unresolved":
+            possession["status"] = "unresolved"
+            changed += 1
+    for score in allocations:
+        if score["possession_seq"] in numbers:
+            score.update(possession_seq=None, possession_reason="unresolved")
+    return changed
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A reconstruction that passed every check."""
+
+    contradictions: int
+    # Largest clock change; -1 for repaired facts alone, -2 for the game as filed.
+    change: int
+    rows: Rows
+    inputs: Inputs
+
+    @property
+    def rank(self) -> tuple[int, int]:
+        return self.contradictions, self.change
+
+
+def _disputed(chosen: Candidate, other: Candidate, order: Mapping[int, int]) -> set[int]:
+    """The possessions of ``chosen`` that ``other`` tells differently, with as good a claim.
+
+    ``other`` has none in a period where it runs against data.nba.com's sequence more often. Nor,
+    if it has more contradictions, where its own telling is one of them. Elsewhere its
+    contradictions prove nothing.
+    """
+    mine, theirs = _possessions(chosen.rows), _possessions(other.rows)
+    told = set(theirs.values())
+    here, there = _descents(chosen.inputs, order), _descents(other.inputs, order)
+    out = set()
+    for number, said in mine.items():
+        period, _, _, plays, _ = said
+        if said in told or there[str(period)] > here[str(period)]:
+            continue
+        if other.contradictions > chosen.contradictions and any(
+            status == "unresolved" and plays & where  # type: ignore[operator]
+            for _, _, status, where, _ in theirs.values()
+        ):
+            continue
+        out.add(number)
+    return out
 
 
 Build = Callable[[Inputs], Rows]
@@ -795,18 +926,14 @@ def _accepted(rows: Rows) -> bool:
     return bool(rows["game_review"][0]["accepted"])
 
 
-def _rank(candidate: tuple[int, int, Rows, Inputs]) -> tuple[int, int]:
-    return candidate[0], candidate[1]
-
-
 def _unresolved(rows: Rows) -> int:
     return sum(p["status"] == "unresolved" for p in rows["possession"])
 
 
-def _descents(inputs: Inputs, order: Mapping[int, int]) -> int:
-    """How often neighbouring events run against data.nba.com's sequence."""
-    ords = [order[n] for n in map(_number, inputs.events) if n in order]
-    return sum(later < earlier for earlier, later in pairwise(ords))
+def _descents(inputs: Inputs, order: Mapping[int, int]) -> Counter[str]:
+    """How often neighbouring events of each period run against data.nba.com's sequence."""
+    known = [(e.fields["PERIOD"], order[_number(e)]) for e in inputs.events if _number(e) in order]
+    return Counter(p for (p, one), (q, two) in pairwise(known) if p == q and two < one)
 
 
 def _doubtful(rows: Rows) -> set[str]:
@@ -817,56 +944,62 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
     """Build one game, repairing its inputs only as far as it takes to pass every check.
 
     An unresolved possession is a contradiction in the log: one team has the ball and the other
-    shoots. So the order that passes with the fewest of them is the best supported. A game that
-    already passes is reordered only when that strictly removes contradictions.
+    shoots. So the order that passes with the fewest of them is chosen, then the one that moves
+    clocks least. What the other orders dispute with as good a claim is left unresolved.
     """
     inputs = franchise_ids(inputs, year)
     first = build(inputs)
     if _accepted(first) and not _unresolved(first):
         return _annotate(first, inputs.notes)
-    # Each candidate: contradictions, largest clock change, rows, inputs.
-    passed: list[tuple[int, int, Rows, Inputs]] = []
-    repaired = inputs
+    passed: list[Candidate] = []
+
+    def attempt(candidate: Inputs, change: int) -> None:
+        rows = build(candidate)
+        if _accepted(rows) and starters_agree(rows, evidence):
+            passed.append(Candidate(_unresolved(rows), change, rows, candidate))
+
     if _accepted(first):
-        passed.append((_unresolved(first), -2, first, inputs))
+        passed.append(Candidate(_unresolved(first), -2, first, inputs))
         repaired = labels(inputs)
     else:
         repaired = facts(inputs, evidence)
     if repaired.notes != inputs.notes:
-        rows = build(repaired)
-        if _accepted(rows) and starters_agree(rows, evidence):
-            passed.append((_unresolved(rows), -1, rows, repaired))
-    for limit, candidate in orders(repaired, sequence=evidence.order):
+        attempt(repaired, -1)
+    for change, candidate in orders(repaired, sequence=evidence.order):
         # Every order of one size is tried, because equals that disagree must be found.
         if passed:
-            fewest, size = _rank(min(passed, key=_rank))
-            if limit > (size if fewest == 0 else max(SMALL_SHIFT, passed[0][1])):
+            best = min(passed, key=lambda c: c.rank)
+            if change > (best.change if not best.contradictions
+                         else max(SMALL_SHIFT, passed[0].change)):  # fmt: skip
                 break
-        rows = build(candidate)
-        if _accepted(rows) and starters_agree(rows, evidence):
-            passed.append((_unresolved(rows), limit, rows, candidate))
+        attempt(candidate, change)
     if not passed:
         return _annotate(first, inputs.notes)
-    best = min(passed, key=_rank)
-    for period in sorted(_doubtful(best[2])) if best[0] else ():
-        for limit, candidate in orders(best[3], period, (0, SMALL_SHIFT), evidence.order):
-            rows = build(candidate)
-            if _accepted(rows) and starters_agree(rows, evidence):
-                passed.append((_unresolved(rows), max(limit, best[1]), rows, candidate))
-        best = min(passed, key=_rank)
-    fewest, limit = min((count, limit) for count, limit, _, _ in passed)
-    finalists = [
-        (rows, used) for count, size, rows, used in passed if (count, size) == (fewest, limit)
-    ]
+    best = min(passed, key=lambda c: c.rank)
+    for period in sorted(_doubtful(best.rows)):
+        for change, candidate in orders(
+            best.inputs, period, (0, SMALL_SHIFT), evidence.order, repaired.events
+        ):
+            attempt(candidate, change)
+        best = min(passed, key=lambda c: c.rank)
+
     # data.nba.com numbers its events independently, so it can settle a tie between orders.
-    descents = [_descents(used, evidence.order) for _, used in finalists]
-    finalists = [f for f, n in zip(finalists, descents, strict=True) if n == min(descents)]
-    chosen, used = finalists[0]
-    disputed = agree(chosen, [rows for rows, _ in finalists[1:]])
-    notes = used.notes
-    if disputed:
-        notes = (*notes, ("event_order_disputed", f"{disputed} possessions left unresolved"))
-    return _annotate(chosen, notes)
+    def against(candidate: Candidate) -> int:
+        return _descents(candidate.inputs, evidence.order).total()
+
+    chosen = min(passed, key=lambda c: (*c.rank, against(c)))
+    disputed: set[int] = set()
+    for other in passed:
+        # A larger clock change has a claim only if data.nba.com's sequence speaks for it.
+        if other is not chosen and (
+            other.change <= chosen.change or against(other) < against(chosen)
+        ):
+            disputed |= _disputed(chosen, other, evidence.order)
+    rows, notes = chosen.rows, chosen.inputs.notes
+    count = leave_unresolved(rows["possession"], rows["score_allocation"], set(disputed))
+    if count:
+        notes = (*notes, ("event_order_disputed", f"{count} possessions left unresolved"))
+    return _annotate(rows, notes)
 
 
 def recovery_log(db: duckdb.DuckDBPyConnection, output: Path, tables: Path) -> dict[str, object]:
@@ -888,47 +1021,73 @@ def recovery_log(db: duckdb.DuckDBPyConnection, output: Path, tables: Path) -> d
 
 
 @contextmanager
-def corrected_snapshot(output: Path, snapshot: Path) -> Iterator[Path]:
-    """The snapshot, with the box plus-minus values this build's manifest says it corrected.
+def corrected_snapshot(output: Path, snapshot: Path, tables: Path | None = None) -> Iterator[Path]:
+    """The snapshot, with the impossible box plus-minus this build replaced by the V3 box's.
 
-    The checks compare plus-minus with the box log. In the corrected games that log cannot be
-    true: a team's values do not sum to five times its margin, or a free throw is credited to a
-    lineup without its shooter. The snapshot is never changed.
+    The checks compare plus-minus with the box log. In these games the log cannot be true: a
+    team's values do not sum to five times its margin. The manifest only says which games. Their
+    values are read again from the mirror ``tables``, and must satisfy the identity that the
+    log breaks. The snapshot is never changed.
     """
     recovery = json.loads((output / "manifest.json").read_text(encoding="utf-8")).get("recovery")
-    corrections = {
-        code: [
-            (row["game_id"], int(player), int(old), int(new))
-            for row in (recovery or {}).get("games", [])
-            if row["code"] == code
-            for player, old, new in CORRECTION.findall(row["detail"].rpartition(": ")[2])
-        ]
-        for code in (BOX_CORRECTED, BOX_CREDIT_ERROR)  # the second is relative to the first
+    claims = {
+        (row["game_id"], int(player), int(old), int(new))
+        for row in (recovery or {}).get("games", [])
+        if row["code"] == BOX_CORRECTED
+        for player, old, new in CORRECTION.findall(row["detail"])
     }
-    if not any(corrections.values()):
+    if not claims:
         yield snapshot
         return
+    if tables is None:
+        raise ValueError("This build corrected box plus-minus; checking it needs the mirror tables")
+    games = {claim[0] for claim in claims}
+    evidence = load_evidence(tables, games)
     with TemporaryDirectory() as temp, duckdb.connect() as db:
         overlay = Path(temp)
         for path in snapshot.iterdir():
             if path.name != BOX_LOG:
                 (overlay / path.name).symlink_to(path.resolve())
-        db.execute("CREATE TABLE log AS SELECT * FROM read_parquet(?)", [str(snapshot / BOX_LOG)])
-        for rows in corrections.values():
-            if not rows:
-                continue
-            db.execute(
-                "CREATE OR REPLACE TABLE fix (game VARCHAR, player BIGINT, old BIGINT, new BIGINT)"
-            )
-            db.executemany("INSERT INTO fix VALUES (?, ?, ?, ?)", rows)
-            changed = db.execute(
-                "UPDATE log SET plus_minus = fix.new FROM fix "
-                "WHERE lpad(log.game_id::VARCHAR, 10, '0') = fix.game "
-                "AND log.player_id::BIGINT = fix.player AND log.plus_minus = fix.old"
+        db.execute(
+            "CREATE TABLE log AS SELECT *, lpad(game_id::VARCHAR, 10, '0') AS game "
+            "FROM read_parquet(?)",
+            [str(snapshot / BOX_LOG)],
+        )
+        found = set()
+        for game in sorted(games):
+            logged = db.execute(
+                "SELECT player_id::BIGINT, team_id::BIGINT, plus_minus::INTEGER, pts::INTEGER "
+                "FROM log WHERE game = ?",
+                [game],
             ).fetchall()
-            if changed != [(len(rows),)]:
-                raise ValueError("A recorded box correction does not match the snapshot's box log")
-        db.execute("COPY log TO ? (FORMAT parquet)", [str(overlay / BOX_LOG)])
+            box = evidence[game].plus_minus
+            points: Counter[int] = Counter()
+            for _, team, _, scored in logged:
+                points[team] += scored
+            for new, holds in ((False, False), (True, True)):
+                sums: Counter[int] = Counter()
+                for player, team, value, _ in logged:
+                    sums[team] += box.get(player, value) if new else value
+                margins = {t: 5 * (2 * points[t] - points.total()) for t in points}
+                if (len(points) == 2 and all(sums[t] == margins[t] for t in points)) != holds:
+                    raise ValueError(f"The plus-minus correction of {game} is not justified")
+            found |= {
+                (game, player, value, box[player])
+                for player, _, value, _ in logged
+                if box.get(player, value) != value
+            }
+        if found != claims:
+            raise ValueError("The manifest's box corrections are not the mirror's")
+        db.execute("CREATE TABLE fix (game VARCHAR, player BIGINT, old BIGINT, new BIGINT)")
+        db.executemany("INSERT INTO fix VALUES (?, ?, ?, ?)", sorted(found))
+        db.execute(
+            "UPDATE log SET plus_minus = fix.new FROM fix "
+            "WHERE log.game = fix.game AND log.player_id::BIGINT = fix.player"
+        )
+        db.execute(
+            "COPY (SELECT * EXCLUDE (game) FROM log) TO ? (FORMAT parquet)",
+            [str(overlay / BOX_LOG)],
+        )
         yield overlay
 
 
@@ -940,6 +1099,8 @@ def _annotate(rows: Rows, notes: Sequence[tuple[str, str]]) -> Rows:
     labels = review["strata"]
     assert isinstance(labels, list)
     refs = [{"artifact_id": VERSION, "locator": f"game_id={review['game_id']}"}]
+    if any(code == "official_line_score" for code, _ in notes):
+        review["v3_periods_match"] = False  # the line score matched, V3's own markers did not
     for code, detail in notes:
         labels.append(code)
         rows["quality_issue"].append(
