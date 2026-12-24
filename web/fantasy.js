@@ -30,6 +30,9 @@ export const SPANS = {
 
 const KEYS = [...STATS, ...SHOTS];
 
+/** For a finished season: `left` is then the games played. */
+export const PAST_SPANS = { season: "Season total", game: "Per game" };
+
 /** A player's expected stats over a span, or null if the player has no game in it. */
 export function line(p, span) {
   // Today's game has its own forecast, for players who may play. The usual chance of

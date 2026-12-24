@@ -624,4 +624,52 @@ def synthetic() -> dict[str, object]:
     held_games = {k.split("/")[1]: v for k, v in pages.items() if k.startswith("games/")}
     people = {p["id"]: pages[f"players/{p['id']}"] for p in players}
     pages["movers"] = movers.page(players, people, held_games, today.isoformat())
-    return pages
+    return pages | past(players, pages)
+
+
+def past(players: list[dict[str, Any]], pages: dict[str, Any]) -> dict[str, Any]:
+    """Two made-up finished seasons in the shape of ``bil.site.seasons``; only one has forecasts."""
+    out: dict[str, Any] = {"seasons/index": dict(seasons=[2025, 2017], forecasts_from=2018)}
+    for season in (2025, 2017):
+        # The best player of this season was not the best then, and one had not started.
+        listed: list[dict[str, Any]] = [
+            p | dict(offense=round(p["offense"] / (3 if p["id"] == 0 else 1), 2), games=70 - p["id"],
+                     minutes=2400 - 150 * p["id"], war=round(9.0 - p["id"], 2), debut=None)
+            for p in players if p["id"] != 3
+        ]  # fmt: skip
+        for p in listed:
+            p["net"] = round(p["offense"] + p["defense"], 2)
+        kept = ("skills", "types", "similar", "play_types", "id", "age", "height", "history",
+                "projection", "regular_minutes")  # fmt: skip
+        moves: list[dict[str, Any]] = sorted(
+            (p | dict(change=round(p["net"] - p["projection"], 2))
+             for p in listed if p["projection"] is not None),
+            key=lambda p: -p["change"],
+        )  # fmt: skip
+        out |= {
+            f"seasons/{season}/players": dict(
+                season=season, opening=f"{season}-10-21", day=f"{season + 1}-04-12", days=[],
+                players=listed, last=f"{season}–{season % 100 + 1}",
+            ),
+            f"seasons/{season}/teams": pages["teams"],
+            f"seasons/{season}/fantasy": dict(
+                players=[p | dict(share=1.0, left=70, week=0, today=None)
+                         for p in pages["fantasy"]["players"]], alerts=[],
+            ),
+            f"seasons/{season}/movers": dict(
+                since=f"{season}-10-21", day=f"{season + 1}-04-12", regular=1000,
+                players=len(moves), up=moves[:3], down=moves[::-1][:3],
+            ),
+            **{f"seasons/{season}/players/{p['id']}": {
+                k: pages[f"players/{p['id']}"][k] for k in kept} for p in listed},
+        }  # fmt: skip
+    out["seasons/2025/record"] = pages["record"] | dict(season=2025, past=True, market=None)
+    names = ("season", "player_id", "name", "impact")
+    rows = [[2025, p["id"], p["name"], p["net"]] for p in out["seasons/2025/players"]["players"]]
+    out["seasons/explore"] = dict(
+        about=dict(name="past_seasons", about="One row per player and season", hindsight=False, rows=len(rows),
+                   columns=[dict(name=n, type="text" if n == "name" else "number", about=n) for n in names],
+                   sample=rows[:3]),
+        table=dict(columns=list(names), values=[list(v) for v in zip(*rows, strict=True)]),
+    )  # fmt: skip
+    return out

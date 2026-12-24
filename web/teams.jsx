@@ -1,5 +1,13 @@
 import React, { useState } from "react";
-import { shortDay, signed, sorted, Table } from "./lib.jsx";
+import {
+  seasonName,
+  shortDay,
+  signed,
+  sorted,
+  Table,
+  to,
+  YEAR,
+} from "./lib.jsx";
 
 const columns = [
   { key: "rank", title: "Rank", up: true },
@@ -7,7 +15,7 @@ const columns = [
     key: "name",
     title: "Team",
     text: true,
-    show: (t) => <a href={"/teams/" + t.abbreviation}>{t.name}</a>,
+    show: (t) => <a href={to("/teams/" + t.abbreviation)}>{t.name}</a>,
   },
   {
     key: "share",
@@ -30,25 +38,34 @@ const columns = [
 ];
 
 export function Teams({ data }) {
-  const [sort, setSort] = useState({ key: "strength", dir: -1 });
-  const rows = data.teams.map((t, i) => ({
-    ...t,
-    rank: i + 1,
-    share: t.wins / (t.wins + t.losses),
-  }));
+  const [sort, setSort] = useState({
+    key: YEAR ? "share" : "strength",
+    dir: -1,
+  });
+  const share = (t) => t.wins / (t.wins + t.losses);
+  // A finished season has standings; this one is ranked by what teams are now.
+  const order = YEAR
+    ? [...data.teams].sort((a, b) => share(b) - share(a) || b.margin - a.margin)
+    : data.teams;
+  const rows = order.map((t, i) => ({ ...t, rank: i + 1, share: share(t) }));
   return (
     <>
-      <small>JALEN / Teams</small>
-      <h1>Who plays their best players?</h1>
+      <small>{YEAR ? seasonName(YEAR) : "JALEN / Teams"}</small>
+      <h1>
+        {YEAR
+          ? `The teams of ${seasonName(YEAR)}`
+          : "Who plays their best players?"}
+      </h1>
       <p className="lede">
         Strength adds up the ratings of the players a team has used in its last
         10 games, by minutes, and compares the sum with the average team. It
         says how good the team should be with that rotation; the margin says how
-        it has done all season.
+        it {YEAR ? "did" : "has done"} all season.
+        {YEAR && " Everything here is from the regular season."}
       </p>
       <Table
         copy={{
-          title: "NBA teams: results and JALEN strength",
+          title: `NBA teams${YEAR ? ` in ${seasonName(YEAR)}` : ""}: results and JALEN strength`,
           kind: "estimate",
         }}
         columns={columns}
@@ -72,11 +89,11 @@ export function Team({ data, id }) {
   const t = data.teams.find((x) => x.abbreviation === id);
   if (!t) return <h1>No such team</h1>;
   const name = (p) =>
-    p.name ? <a href={"/players/" + p.id}>{p.name}</a> : "Unrated player";
+    p.name ? <a href={to("/players/" + p.id)}>{p.name}</a> : "Unrated player";
   return (
     <>
       <small>
-        {t.wins}–{t.losses} · Team profile
+        {t.wins}–{t.losses} · {YEAR ? seasonName(YEAR) : "Team profile"}
       </small>
       <h1>{t.name}</h1>
       <dl className="tiles">
@@ -146,7 +163,11 @@ export function Team({ data, id }) {
           rows={t.lineups.map((r) => ({ ...r, id: r.players.join("-") }))}
         />
       ) : (
-        <p>No five has played 60 possessions together yet.</p>
+        <p>
+          {YEAR
+            ? "No five played 60 possessions together."
+            : "No five has played 60 possessions together yet."}
+        </p>
       )}
       <p className="note">
         Points scored and allowed per 100 possessions, all season, in the{" "}
@@ -155,7 +176,7 @@ export function Team({ data, id }) {
         average team. A few hundred possessions are mostly noise, so trust it
         more than the net.
       </p>
-      <h2>Games</h2>
+      <h2>{YEAR ? "Last games of the season" : "Games"}</h2>
       <Table
         columns={[
           {
@@ -163,14 +184,14 @@ export function Team({ data, id }) {
             title: "Game",
             text: true,
             show: (g) =>
-              `${shortDay(g.date)} ${g.where === "home" ? "vs" : "at"} ${g.opponent}`,
+              `${shortDay(g.date)} ${g.where === "away" ? "at" : "vs"} ${g.opponent}`,
           },
           { key: "margin", title: "Margin", show: (g) => signed(g.margin, 0) },
         ]}
         rows={t.games.slice(0, 10).map((g) => ({ ...g, id: g.game_id }))}
       />
       <p>
-        <a href="/teams">← All teams</a>
+        <a href={to("/teams")}>← All teams</a>
       </p>
     </>
   );

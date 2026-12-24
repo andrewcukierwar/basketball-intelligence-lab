@@ -4,3 +4,6 @@ export const signed = (n, digits = 1) => {
   return (Number(text) === 0 ? "" : n > 0 ? "+" : "−") + text;
 };
 export const percent = (n) => `${Math.round(100 * n)}%`;
+/** 2025 is 2025–26. */
+export const seasonName = (y) =>
+  `${y}–${String((y + 1) % 100).padStart(2, "0")}`;

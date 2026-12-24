@@ -3,6 +3,7 @@ import { Card } from "./card.jsx";
 import { Lines } from "./charts.jsx";
 import {
   percent,
+  seasonName,
   shortDay,
   signed,
   Table,
@@ -226,9 +227,7 @@ export function Record({ data }) {
   const sealed = listed.filter((g) => g.sealed).length;
   return (
     <>
-      <small>
-        Track record · {data.season}–{(data.season + 1) % 100}
-      </small>
+      <small>Track record · {seasonName(data.season)}</small>
       <h1>How good are the forecasts?</h1>
       <p className="lede">
         Every forecast of {data.games} games from {shortDay(data.first)} to{" "}
@@ -243,24 +242,27 @@ export function Record({ data }) {
         {data.sealed > 0 &&
           `Of those, ${data.signed} ${data.signed === 1 ? "has" : "have"} a timestamp from an outside service from before the scheduled tip-off, so any later change would show. `}
         {data.sealed < data.games &&
-          `${data.sealed ? `The other ${data.games - data.sealed}` : "They"} ${data.games - data.sealed === 1 ? "was" : "were"} made later, using only games, ratings and injury reports dated before each game. `}
-        The model was chosen partly on this season’s games, so its score here
-        can flatter it a little.
+          `${data.sealed ? `The other ${data.games - data.sealed}` : "They"} ${data.games - data.sealed === 1 ? "was" : "were"} made later, using only ${data.past ? "information" : "games, ratings and injury reports"} dated before each game. `}
+        {data.past
+          ? "The model was built and tuned on past seasons, this one included, so its score here flatters it."
+          : "The model was chosen partly on this season’s games, so its score here can flatter it a little."}
         {left > 0 &&
           ` ${left} finished ${left === 1 ? "game is" : "games are"} missing because the model has no forecast for ${left === 1 ? "it" : "them"}.`}
       </div>
-      {data.windows && (
+      {data.windows && !data.past && (
         <div className="leg">
           <WindowPicker value={period} choose={setPeriod} />
         </div>
       )}
       <p>
-        <b>{WINDOWS[period]}:</b> {shown.games} games, {shortDay(shown.first)}{" "}
-        to {shortDay(shown.last)}. Every row is scored on the same games.
+        <b>{data.past ? "The whole season" : WINDOWS[period]}:</b> {shown.games}{" "}
+        games, {shortDay(shown.first)} to {shortDay(shown.last)}. Every row is
+        scored on the same games.
         {priced?.without_line > 0 &&
           shown === priced &&
           ` ${priced.without_line} without a closing line ${priced.without_line === 1 ? "is" : "are"} left out.`}
         {shown !== priced &&
+          !data.past &&
           (priced
             ? " The closing line is left out here, because these totals could reveal the line of a few games."
             : " The closing line is not available for this update.")}
@@ -286,7 +288,12 @@ export function Record({ data }) {
         favored the winner. <b>BIL-Joint</b> is JALEN’s simpler sister model,
         without game context. <b>Simple Elo</b> knows only past results.{" "}
         <b>Home edge</b> gives every home team the average margin of the last
-        three seasons. The <b>closing line</b> may use news up to tip-off.
+        three seasons.{" "}
+        {!data.past && (
+          <>
+            The <b>closing line</b> may use news up to tip-off.
+          </>
+        )}
       </p>
       {data.sealed_rows.length > 0 && (
         <>
@@ -297,12 +304,16 @@ export function Record({ data }) {
           />
         </>
       )}
-      <Market data={data.market} />
-      <p>
-        How good are the player ratings themselves?{" "}
-        <a href="/research/ratings">JALEN against other public ratings</a> is a
-        separate test with different numbers.
-      </p>
+      {!data.past && (
+        <>
+          <Market data={data.market} />
+          <p>
+            How good are the player ratings themselves?{" "}
+            <a href="/research/ratings">JALEN against other public ratings</a>{" "}
+            is a separate test with different numbers.
+          </p>
+        </>
+      )}
       <div className="bar">
         <h2>Error so far</h2>
         <label>
@@ -352,7 +363,10 @@ export function Record({ data }) {
           bars are the 95% range for the true share of home wins in each group.
         </p>
       </section>
-      <h2>Game by game, {WINDOWS[period].toLowerCase()}</h2>
+      <h2>
+        Game by game
+        {!data.past && `, ${WINDOWS[period].toLowerCase()}`}
+      </h2>
       <Table
         rows={log.map((g) => ({ ...g, id: g.game_id }))}
         columns={[

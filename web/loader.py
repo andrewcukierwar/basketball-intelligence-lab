@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = "1.13"  # of bil.site.build
+PAST_SCHEMA = "1"  # of bil.site.seasons
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
 
@@ -35,6 +36,37 @@ def page(name: str, edition: str | None = None) -> object:
     """A page of the newest edition, or of the one that the reader's other pages came from."""
     found = _find(f"{name}.json", edition)
     return json.loads(found) if isinstance(found, bytes) else found
+
+
+def past(name: str) -> object:
+    """A page of ``bil.site.seasons``: finished seasons, which no nightly edition changes.
+
+    ``KeyError`` if there is no such page.
+    """
+    source = os.environ.get("BILL_LIVE")
+    if not source:
+        raise NoData("Set BILL_LIVE to the nightly runner's output folder")
+    if source == "synthetic":
+        return synthetic()[f"seasons/{name}"]
+    folder = Path(source) / "seasons"
+    if not folder.exists():
+        raise NoData("No past seasons yet: run python -m bil.site.seasons")
+    try:
+        index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+        if index["schema"] != PAST_SCHEMA:
+            raise NoData("Past seasons have another schema: run python -m bil.site.seasons")
+        if name == "index":
+            return index
+        if (wanted := index["files"].get(f"{name}.json")) is None:
+            raise Unlisted(name)
+        data = (folder / f"{name}.json").read_bytes()
+        if _digest(data) != wanted:
+            raise ValueError(name)
+        return json.loads(data)
+    except Unlisted:
+        raise
+    except (OSError, ValueError, KeyError) as error:
+        raise NoData("Past seasons are damaged: run python -m bil.site.seasons") from error
 
 
 def newest() -> str | None:

@@ -1,25 +1,25 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useApi } from "./lib.jsx";
+import { to, useApi } from "./lib.jsx";
 
 const plain = (text) =>
   text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
 
 function Finder({ close }) {
   const [query, setQuery] = useState("");
-  const players = useApi("/api/players"),
-    teams = useApi("/api/teams");
+  const players = useApi(to("/api/players")),
+    teams = useApi(to("/api/teams"));
   const wanted = plain(query.trim());
   const found = !wanted
     ? []
     : [
         ...(teams.data?.teams ?? []).map((t) => ({
-          url: `/teams/${t.abbreviation}`,
+          url: to(`/teams/${t.abbreviation}`),
           name: t.name,
           about: t.abbreviation,
           size: Infinity,
         })),
         ...(players.data?.players ?? []).map((p) => ({
-          url: `/players/${p.id}`,
+          url: to(`/players/${p.id}`),
           name: p.name,
           about: [p.team, p.position].filter(Boolean).join(" · "),
           size: p.minutes,
