@@ -12,8 +12,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-from invented import synthetic
-
 SCHEMA = "1.12"  # of bil.site.build
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
@@ -24,6 +22,13 @@ class NoData(Exception):
 
 class Unlisted(KeyError):
     """The edition never had this page."""
+
+
+def synthetic() -> dict[str, Any]:
+    """The made-up pages. The hosted site has no such module."""
+    from invented import synthetic as made
+
+    return made()
 
 
 def page(name: str, edition: str | None = None) -> object:

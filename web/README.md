@@ -57,8 +57,8 @@ Without tools, an assistant can read `/llms.txt` (what the numbers mean and ever
 ## Check
 
 ```sh
-.venv/bin/python -m pytest -q test_api.py test_mcp.py
-.venv/bin/mypy --strict api.py loader.py invented.py mcp_server.py
+.venv/bin/python -m pytest -q test_api.py test_mcp.py test_hosted.py
+.venv/bin/mypy --strict api.py loader.py invented.py mcp_server.py hosted.py
 npx prettier --check "*.jsx" "*.js" style.css
 npx playwright install chromium --only-shell
 npm test

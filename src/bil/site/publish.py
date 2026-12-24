@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-SERVER = ("api.py", "hosted.py", "invented.py", "loader.py", "llms.md")
+SERVER = ("api.py", "hosted.py", "loader.py", "llms.md")
 SHARED = (
     "__init__.py",
     "inplay.py",
@@ -48,7 +48,7 @@ services:
 
 def _edition(live: Path) -> Path:
     """The newest edition, with every file checked against its list."""
-    folder = live / "site" / json.loads((live / "site/latest.json").read_text())["folder"]
+    folder: Path = live / "site" / json.loads((live / "site/latest.json").read_text())["folder"]
     about = json.loads((folder / "edition.json").read_text())
     listed = (folder / "files.json").read_bytes()
     if about["synthetic"] or hashlib.sha256(listed).hexdigest() != about["files_sha256"]:
