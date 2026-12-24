@@ -7,12 +7,15 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
+import loader
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from loader import SCHEMA, NoData, draws, live, newest, page, past, salaries
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
+import sleeper  # noqa: E402
+
 from bil.site import inplay, props, roster, scale, scenario  # noqa: E402
 
 app = FastAPI(
@@ -296,6 +299,29 @@ def fantasy(edition: str | None = None, season: Started = None) -> object:
     For a finished ``season``, the rates and minutes that really happened; ``left`` is games played.
     """
     return page("fantasy", edition) if season is None else _then("fantasy", season)
+
+
+@app.get("/api/sleeper")
+def sleeper_league(
+    league: str | None = None, username: str | None = None, edition: str | None = None
+) -> object:
+    """Lock-or-wait advice and pickups for a Sleeper Lock-In league. It only reads."""
+    invented = os.environ.get("BILL_LIVE") == "synthetic"
+    known = loader.sleeper()
+    league, username = league or known.get("league"), username or known.get("username")
+    if not invented and not (league and username):
+        raise HTTPException(404, "Which league? Give its id and your user name in Sleeper.")
+    names = ("edition", "fantasy", "schedule")
+    held: dict[str, Any] = {k: page(k, edition) for k in names}
+    try:
+        if invented:
+            made = loader.synthetic()["sleeper"]
+            now = datetime.fromisoformat(made["now"])
+            return sleeper.advise(made["raw"], held, username or "tester", now)
+        assert league and username
+        return sleeper.advise(sleeper.gather(league), held, username, datetime.now(UTC))
+    except sleeper.SleeperError as error:
+        raise HTTPException(502, str(error)) from error
 
 
 @app.get("/api/teams")

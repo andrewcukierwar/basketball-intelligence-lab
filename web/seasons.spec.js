@@ -42,6 +42,7 @@ test("pages without a past say so", async ({ page }) => {
     "/research/roster",
     "/research/props",
     "/research/ratings",
+    "/research/sleeper",
     "/track-record", // its forecasts start later
   ]) {
     await page.goto(path + "?season=2017");

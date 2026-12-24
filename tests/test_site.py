@@ -238,11 +238,19 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     _parquet(capture / "rosters.parquet", "SELECT * FROM (VALUES (7, 'G', 25.0, '6-3', '4'), "
              "(8, 'C', 20.0, '7-0', 'R')) v(player_id, position, age, height, exp)")  # fmt: skip
     _parquet(
+        capture / "espn_schedule.parquet",
+        """
+        SELECT * FROM (VALUES ('2026-12-30', '2026-12-31T00:30Z', 'NY', 'UTAH', true),
+          ('2026-12-31', '2026-12-31T20:00Z', 'BOS', 'GS', false),
+          ('2026-10-01', '2026-10-01T23:00Z', 'BOS', 'GS', true))
+          v(game_date, date, home_abbreviation, away_abbreviation, time_valid)""",
+    )
+    _parquet(
         capture / "player_logs.parquet",
         """
         SELECT *, 60.0 AS poss, 20 AS pts, 15 AS fga, 5 AS fg3a, 2 AS fg3m, 4 AS fta, 2 AS tov,
           1 AS stl, 0 AS blk, 3 AS pf, 0.2 AS usg_pct, 0.1 AS ast_pct, 0.05 AS oreb_pct,
-          0.15 AS dreb_pct
+          0.15 AS dreb_pct, 1 AS oreb, 4 AS reb
         FROM (VALUES (7, 1610612738, '0022600000', '2026-10-20', 60.0),
           (7, 1610612738, '0022600001', '2026-10-21', 61.0),
           (7, 1610612738, '0022600004', '2026-10-24', 40.0),
@@ -413,8 +421,9 @@ def test_fantasy_page(tmp_path: Path) -> None:
             {"id": 7, "name": "Vet", "position": "G"},
             {"id": 8, "name": "R", "position": "C"},
         ]
-        [one] = fantasy.rows(e, listed, {TEAMS[0]: "T0"})  # the rookie is on no team
+        [one] = fantasy.rows(e, listed, {TEAMS[0]: "T0"}, {7: 0.25})  # the rookie is on no team
         assert (one["team"], one["left"], one["rates"]["pts"]) == ("T0", 50, 3.6)
+        assert one["rates"]["oreb"] == 0.9
         assert one["today"]["minutes"] == 30.0 and one["today"]["pts"] == 2.0
         [alert] = fantasy.alerts(e, [])
     assert alert["team"] == "T3" and alert["out"][0]["id"] == 100
@@ -440,7 +449,7 @@ def test_todays_game_is_not_counted_twice(tmp_path: Path) -> None:
             held.write_text(
                 json.dumps({"players": [{"player_id": player, "team_id": team, **row}]})
             )
-            [one] = fantasy.rows(e, listed, names)
+            [one] = fantasy.rows(e, listed, names, {})
             assert one["left"] == left, (player, team)
             assert (one["today"] is None) == (player == 9)  # listed out, so nothing today
 
@@ -459,6 +468,8 @@ def test_build(tmp_path: Path) -> None:
     assert _page(made, "files") == {
         k: v for k, v in kept.items() if k not in ("edition.json", "files.json")
     }  # noqa: E501
+    tip = {"day": "2026-12-30", "tip": "2026-12-31T00:30Z", "home": "NYK", "away": "UTA"}
+    assert _page(made, "schedule") == {"games": [tip]}  # not the old game or the one without a time
     page = _page(made, "players")
     vet, rookie = page["players"]
     assert page["days"] == [f"2026-10-{d}" for d in range(20, 25)]

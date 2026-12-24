@@ -77,6 +77,7 @@ const pages = [
   "/explore",
   "/research/styles",
   "/research/fantasy",
+  "/research/sleeper",
   "/research/roster",
   "/research/props",
   "/research/ratings",

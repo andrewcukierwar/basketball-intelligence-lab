@@ -387,8 +387,8 @@ def impact() -> dict[str, object]:
 
 
 def fantasy(players: list[dict[str, Any]]) -> dict[str, object]:
-    stats = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta")
-    base = (20.0, 7.0, 5.0, 2.0, 1.2, 0.8, 2.5, 7.5, 16.0, 3.0, 4.0)
+    stats = ("pts", "reb", "ast", "fg3m", "stl", "blk", "tov", "fgm", "fga", "ftm", "fta", "oreb")
+    base = (20.0, 7.0, 5.0, 2.0, 1.2, 0.8, 2.5, 7.5, 16.0, 3.0, 4.0, 1.5)
     rows = [
         dict(
             id=p["id"], name=p["name"], position=p["position"], team=p["team"] or "NYK",
@@ -530,6 +530,55 @@ def in_play(today: date) -> dict[str, object]:
     return pages
 
 
+def sleeper(players: list[dict[str, Any]]) -> tuple[dict[str, object], dict[str, object]]:
+    """A Lock-In league halfway through a week, and the tip-off times."""
+    who = {str(100 + p["id"]): p for p in players}
+    games = [
+        ("2026-12-22", "NYK", "BOS"), ("2026-12-22", "DEN", "OKC"),
+        ("2026-12-25", "NYK", "DET"), ("2026-12-25", "BOS", "DEN"), ("2026-12-25", "SAS", "DAL"),
+        ("2026-12-26", "MIA", "PHX"), ("2026-12-27", "OKC", "NYK"), ("2026-12-27", "BOS", "DAL"),
+        ("2026-12-29", "NYK", "BOS"), ("2026-12-30", "DEN", "DET"), ("2026-12-31", "DAL", "MIA"),
+        ("2027-01-02", "DAL", "NYK"), ("2027-01-03", "BOS", "SAS"),
+    ]  # fmt: skip
+    slate = [
+        dict(game_id=str(900 + n), date=day, week=10 if day < "2026-12-28" else 11,
+             status="complete" if day < "2026-12-24" else "pre_game",
+             home=dict(team=home), away=dict(team=away))
+        for n, (day, home, away) in enumerate(games)
+    ]  # fmt: skip
+
+    def box(sid: str, game: str, pts: int) -> dict[str, object]:
+        return dict(player_id=sid, game_id=game, stats=dict(min=33.0, pts=pts, reb=4, ast=2))
+
+    def roster(number: int, held: list[int], starters: list[int]) -> dict[str, object]:
+        return dict(
+            roster_id=number, owner_id=f"u{number}", players=[str(100 + i) for i in held],
+            starters=[str(100 + i) for i in starters], reserve=None, settings=dict(waiver_budget_used=10),
+        )  # fmt: skip
+
+    rosters = [roster(1, [0, 1, 2, 3, 4], [0, 1, 2, 3]), roster(2, [5, 6, 7, 8], [6, 7, 5, 8])]
+    raw: dict[str, object] = dict(
+        league=dict(name="The Invented League", season="2026", sport="nba",
+                    roster_positions=["G", "F", "C", "UTIL", "BN"],
+                    settings=dict(game_mode=1, waiver_budget=100),
+                    scoring_settings=dict(pts=1.0, reb=1.25, ast=1.5, stl=3.0, blk=3.0, to=-1.5,
+                                          fgmi=-0.5, oreb=0.25, dd=0.0)),
+        week=10, users=[dict(user_id="u1", display_name="Tester"), dict(user_id="u2", display_name="Rival")],
+        rosters=rosters,
+        matchups=[dict(roster_id=n, matchup_id=1, starters=r["starters"]) for n, r in enumerate(rosters, 1)],
+        locks=[dict(roster_id=1, starters=rosters[0]["starters"], starters_games={"102": "901"}),
+               dict(roster_id=2, starters=rosters[1]["starters"], starters_games="{}")],
+        players={sid: dict(full_name=p["name"], team=p["team"], injury_status="Out" if p["id"] == 3 else None,
+                           fantasy_positions=dict(G=["PG", "SG"], F=["SF", "PF"], C=["C"])[p["position"]])
+                 for sid, p in who.items()},
+        stats=[box("100", "900", 52), box("101", "900", 9), box("102", "901", 33), box("106", "900", 20)],
+        schedule=slate, trending=[dict(player_id="109", count=1234)],
+    )  # fmt: skip
+    tips = [dict(day=day, tip=f"{day}T23:00Z", home=home, away=away) for day, home, away in games]
+    return dict(now="2026-12-24T17:00:00+00:00", raw=raw), dict(games=tips)
+
+
+@cache
 def synthetic() -> dict[str, object]:
     """Invented players and results in the real files' shape."""
     today = date(2026, 12, 21)
@@ -570,6 +619,7 @@ def synthetic() -> dict[str, object]:
             full, minutes=r["minutes"], share=r["share"]
         )
     grouped = teams(players, days)
+    pages["sleeper"], pages["schedule"] = sleeper(players)
     pages |= explore.pages(
         players, {p["id"]: pages[f"players/{p['id']}"] for p in players}, grouped["teams"],
         today.isoformat(),

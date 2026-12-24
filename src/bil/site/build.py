@@ -40,7 +40,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.13"
+SCHEMA = "1.14"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -459,7 +459,10 @@ def build(root: Path, now: datetime) -> Path:
     )  # fmt: skip
     wins(held, listed, people, e.table("impact"))
     slate, today = forecasts(e)
-    stats = fantasy.rows(e, listed, {i: t["abbreviation"] for i, t in s.teams.items()})
+    stats = fantasy.rows(
+        e, listed, {i: t["abbreviation"] for i, t in s.teams.items()},
+        fantasy.offensive_boards(capture),
+    )  # fmt: skip
     odds, draws = chances(e, listed)
     live, replays = tonight.page(
         e.table("games"), json.loads(e.file("replays", "inplay.json").read_text()), schedule,
@@ -478,6 +481,7 @@ def build(root: Path, now: datetime) -> Path:
         "teams": grouped,
         "games": slate,
         "fantasy": {"players": stats, "alerts": fantasy.alerts(e, stats)},
+        "schedule": {"games": fantasy.tips(capture, e.day)},
         "season": season_page.page(e, listed, s.teams, results),
         "roster": held,
         "styles": style_map,

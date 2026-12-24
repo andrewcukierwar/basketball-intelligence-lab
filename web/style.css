@@ -1476,3 +1476,24 @@ pre.warn {
 .save [role="status"] {
   margin-right: 14px;
 }
+
+/* Sleeper (#927) */
+.tag {
+  color: var(--quiet);
+  font-size: 0.75em;
+}
+.says {
+  white-space: nowrap;
+}
+.says.lock {
+  color: #b84c00;
+  font-weight: 700;
+}
+.says.wait {
+  color: var(--blue);
+  font-weight: 700;
+}
+.says small {
+  color: var(--quiet);
+  font-weight: 400;
+}

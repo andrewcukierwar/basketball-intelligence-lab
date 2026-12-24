@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "1.13"  # of bil.site.build
+SCHEMA = "1.14"  # of bil.site.build
 PAST_SCHEMA = "1"  # of bil.site.seasons
 FOLDER = re.compile(r"\d{8}T\d{6}Z")
 
@@ -98,6 +98,18 @@ def live(name: str) -> object:
         return json.loads((Path(source) / "inplay" / f"{name}.json").read_text())
     except (OSError, ValueError):
         return None
+
+
+def sleeper() -> dict[str, str]:
+    """The league that the Sleeper page opens: ``sleeper.json`` with ``league`` and ``username``."""
+    source = os.environ.get("BILL_LIVE")
+    if not source or source == "synthetic":
+        return {}
+    try:
+        found = json.loads((Path(source) / "sleeper.json").read_text(encoding="utf-8"))
+        return {k: str(found[k]) for k in ("league", "username")}
+    except (OSError, ValueError, KeyError):
+        return {}
 
 
 def salaries() -> dict[str, Any] | None:
