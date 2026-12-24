@@ -1,0 +1,382 @@
+{
+ "seasons": [
+  2018,
+  2025
+ ],
+ "teams": {
+  "scales": [
+   0.928,
+   0.855
+  ],
+  "one_scale": 0.845,
+  "range": {
+   "offense": [
+    0.84,
+    1.015
+   ],
+   "defense": [
+    0.792,
+    0.903
+   ],
+   "offense_larger": 0.883
+  }
+ },
+ "possessions": {
+  "scales": [
+   1.034,
+   0.852
+  ],
+  "error": [
+   0.017,
+   0.021
+  ],
+  "by_season": {
+   "2018": [
+    0.917,
+    0.811
+   ],
+   "2019": [
+    1.018,
+    0.858
+   ],
+   "2020": [
+    1.178,
+    0.718
+   ],
+   "2021": [
+    0.959,
+    0.886
+   ],
+   "2022": [
+    1.018,
+    0.779
+   ],
+   "2023": [
+    1.09,
+    0.904
+   ],
+   "2024": [
+    1.083,
+    0.847
+   ],
+   "2025": [
+    1.026,
+    0.959
+   ]
+  }
+ },
+ "past_only": {
+  "raw": {
+   "2019": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.15,
+    "defense_rmse": 1.142,
+    "net_rmse": 1.4091,
+    "game_r2": 0.1823
+   },
+   "2020": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.1774,
+    "defense_rmse": 1.8459,
+    "net_rmse": 1.9856,
+    "game_r2": 0.1781
+   },
+   "2021": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.2141,
+    "defense_rmse": 1.4251,
+    "net_rmse": 1.5305,
+    "game_r2": 0.2183
+   },
+   "2022": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.2922,
+    "defense_rmse": 1.2439,
+    "net_rmse": 1.8338,
+    "game_r2": 0.1597
+   },
+   "2023": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.3662,
+    "defense_rmse": 1.2275,
+    "net_rmse": 1.5774,
+    "game_r2": 0.241
+   },
+   "2024": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.3874,
+    "defense_rmse": 1.4689,
+    "net_rmse": 2.0709,
+    "game_r2": 0.2458
+   },
+   "2025": {
+    "scales": [
+     1.0,
+     1.0
+    ],
+    "offense_rmse": 1.3393,
+    "defense_rmse": 1.4569,
+    "net_rmse": 1.9547,
+    "game_r2": 0.274
+   },
+   "mean": {
+    "offense_rmse": 1.2752,
+    "defense_rmse": 1.4015,
+    "net_rmse": 1.766,
+    "game_r2": 0.2142
+   }
+  },
+  "one scale": {
+   "2019": {
+    "scales": [
+     0.747,
+     0.747
+    ],
+    "offense_rmse": 1.1979,
+    "defense_rmse": 1.1645,
+    "net_rmse": 1.3827,
+    "game_r2": 0.1823
+   },
+   "2020": {
+    "scales": [
+     0.791,
+     0.791
+    ],
+    "offense_rmse": 1.533,
+    "defense_rmse": 1.6692,
+    "net_rmse": 1.9682,
+    "game_r2": 0.1781
+   },
+   "2021": {
+    "scales": [
+     0.813,
+     0.813
+    ],
+    "offense_rmse": 1.1961,
+    "defense_rmse": 1.4364,
+    "net_rmse": 1.356,
+    "game_r2": 0.2183
+   },
+   "2022": {
+    "scales": [
+     0.822,
+     0.822
+    ],
+    "offense_rmse": 1.1642,
+    "defense_rmse": 1.1847,
+    "net_rmse": 1.4737,
+    "game_r2": 0.1597
+   },
+   "2023": {
+    "scales": [
+     0.809,
+     0.809
+    ],
+    "offense_rmse": 1.5739,
+    "defense_rmse": 1.2295,
+    "net_rmse": 1.7153,
+    "game_r2": 0.241
+   },
+   "2024": {
+    "scales": [
+     0.831,
+     0.831
+    ],
+    "offense_rmse": 1.4777,
+    "defense_rmse": 1.3537,
+    "net_rmse": 1.9177,
+    "game_r2": 0.2458
+   },
+   "2025": {
+    "scales": [
+     0.837,
+     0.837
+    ],
+    "offense_rmse": 1.2571,
+    "defense_rmse": 1.4851,
+    "net_rmse": 1.929,
+    "game_r2": 0.274
+   },
+   "mean": {
+    "offense_rmse": 1.3428,
+    "defense_rmse": 1.3604,
+    "net_rmse": 1.6775,
+    "game_r2": 0.2142
+   }
+  },
+  "teams": {
+   "2019": {
+    "scales": [
+     0.774,
+     0.824
+    ],
+    "offense_rmse": 1.1742,
+    "defense_rmse": 1.0998,
+    "net_rmse": 1.2754,
+    "game_r2": 0.1827
+   },
+   "2020": {
+    "scales": [
+     0.825,
+     0.855
+    ],
+    "offense_rmse": 1.4606,
+    "defense_rmse": 1.7091,
+    "net_rmse": 1.9386,
+    "game_r2": 0.1776
+   },
+   "2021": {
+    "scales": [
+     0.931,
+     0.805
+    ],
+    "offense_rmse": 1.1749,
+    "defense_rmse": 1.4403,
+    "net_rmse": 1.3974,
+    "game_r2": 0.2162
+   },
+   "2022": {
+    "scales": [
+     0.922,
+     0.827
+    ],
+    "offense_rmse": 1.2175,
+    "defense_rmse": 1.1843,
+    "net_rmse": 1.5365,
+    "game_r2": 0.16
+   },
+   "2023": {
+    "scales": [
+     0.9,
+     0.829
+    ],
+    "offense_rmse": 1.4475,
+    "defense_rmse": 1.2185,
+    "net_rmse": 1.5998,
+    "game_r2": 0.2408
+   },
+   "2024": {
+    "scales": [
+     0.93,
+     0.842
+    ],
+    "offense_rmse": 1.3965,
+    "defense_rmse": 1.3552,
+    "net_rmse": 1.9321,
+    "game_r2": 0.2447
+   },
+   "2025": {
+    "scales": [
+     0.939,
+     0.838
+    ],
+    "offense_rmse": 1.2827,
+    "defense_rmse": 1.484,
+    "net_rmse": 1.8364,
+    "game_r2": 0.2747
+   },
+   "mean": {
+    "offense_rmse": 1.3077,
+    "defense_rmse": 1.3559,
+    "net_rmse": 1.6452,
+    "game_r2": 0.2138
+   }
+  },
+  "possessions": {
+   "2019": {
+    "scales": [
+     0.917,
+     0.811
+    ],
+    "offense_rmse": 1.1209,
+    "defense_rmse": 1.1073,
+    "net_rmse": 1.2338,
+    "game_r2": 0.1812
+   },
+   "2020": {
+    "scales": [
+     0.957,
+     0.832
+    ],
+    "offense_rmse": 1.2296,
+    "defense_rmse": 1.6934,
+    "net_rmse": 1.8768,
+    "game_r2": 0.1795
+   },
+   "2021": {
+    "scales": [
+     1.031,
+     0.8
+    ],
+    "offense_rmse": 1.2427,
+    "defense_rmse": 1.4424,
+    "net_rmse": 1.4967,
+    "game_r2": 0.2145
+   },
+   "2022": {
+    "scales": [
+     1.011,
+     0.82
+    ],
+    "offense_rmse": 1.3045,
+    "defense_rmse": 1.1849,
+    "net_rmse": 1.6137,
+    "game_r2": 0.16
+   },
+   "2023": {
+    "scales": [
+     1.012,
+     0.812
+    ],
+    "offense_rmse": 1.361,
+    "defense_rmse": 1.2274,
+    "net_rmse": 1.5507,
+    "game_r2": 0.2402
+   },
+   "2024": {
+    "scales": [
+     1.026,
+     0.829
+    ],
+    "offense_rmse": 1.3946,
+    "defense_rmse": 1.3535,
+    "net_rmse": 2.004,
+    "game_r2": 0.2432
+   },
+   "2025": {
+    "scales": [
+     1.036,
+     0.832
+    ],
+    "offense_rmse": 1.3852,
+    "defense_rmse": 1.4884,
+    "net_rmse": 1.8018,
+    "game_r2": 0.2751
+   },
+   "mean": {
+    "offense_rmse": 1.2912,
+    "defense_rmse": 1.3568,
+    "net_rmse": 1.6539,
+    "game_r2": 0.2134
+   }
+  }
+ }
+}

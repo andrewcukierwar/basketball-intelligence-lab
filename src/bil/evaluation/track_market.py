@@ -27,7 +27,7 @@ import numpy as np
 from bil.data import market_eval_season as stored
 from bil.data.pilot_sources import sha256_file
 from bil.site import build, impact_bench, record
-from bil.site.scale import SHOWN
+from bil.site.scale import PAIR
 from bil.site.source import Edition
 
 FRESH = timedelta(hours=3)
@@ -172,7 +172,7 @@ def bench(e: Edition, close: record.Made, allowed: Published) -> dict[str, Any] 
         games, made = impact_bench.with_pregame(e, folder)
         priced = {**made, "close": {k: v[0] for k, v in close.items()}}
         windows = impact_bench.margin_windows(games, priced, allowed)
-        return {"hib_sha256": held, "scale": SHOWN, "windows": windows}
+        return {"hib_sha256": held, "scale": PAIR, "windows": windows}
     except (OSError, ValueError):  # that page then goes without the close
         return None
 

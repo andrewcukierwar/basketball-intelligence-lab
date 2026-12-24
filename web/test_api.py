@@ -45,12 +45,12 @@ def test_what_if(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "whatif" not in page and len(page["squads"]["home"]) == 9
     held = api._game(games[0]["id"], None)["whatif"]
     raw = held["game"]["home"]["players"][0]
-    assert page["squads"]["home"][0]["offense"] == pytest.approx(raw["offense"] * api.scale.SHOWN)
+    assert page["squads"]["home"][0]["offense"] == pytest.approx(raw["offense"] * api.scale.OFFENSE)
     same = client.get(url + "/whatif").json()
     plain = api.scenario.forecast(held["game"], held["margin_errors"])
     assert same["before"]["margin"] == plain["margin"]  # only the ratings are rescaled
     assert same["before"]["home"]["defense"] == pytest.approx(
-        plain["home"]["defense"] * api.scale.SHOWN
+        plain["home"]["defense"] * api.scale.DEFENSE
     )
     assert same["before"] == same["after"]
     made = client.get(url + "/whatif?status=100:out&cap=101:20").json()

@@ -40,7 +40,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.12"
+SCHEMA = "1.13"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -84,7 +84,8 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
     usable game, and ``debut`` is that day.
     """
     history = [scale.shown(r) for r in rows(
-        "SELECT before_games_on AS day, player_id, offense, defense, net, net_sd "
+        "SELECT before_games_on AS day, player_id, offense, defense, net, offense_sd, defense_sd, "
+        "net_sd "
         "FROM read_parquet(?) WHERE before_games_on BETWEEN ? AND ? ORDER BY 1, 2",
         e.file("prepare", "ratings.parquet"), s.opening, e.day,
     )]  # fmt: skip
@@ -190,7 +191,7 @@ def explain_players(
     parts: dict[int, dict[str, dict[str, float]]] = {}
     for r in rows("SELECT * FROM read_parquet(?)", e.file("prepare", "parts.parquet")):
         side = parts.setdefault(int(r["player_id"]), {}).setdefault(r["side"], {})
-        side[r["part"]] = r["points"] * scale.SHOWN
+        side[r["part"]] = r["points"] * scale.SIDES[r["side"]]
     four = factors.read(e.root, e.night) or {}
     rates = profiles.skills(logs, today, regular)
     tall = {i: lib.inches(p["height"]) for i, p in people.items()}
@@ -258,13 +259,13 @@ def team_pages(
     e: Edition, s: Season, listed: list[Made], results: Mapping[int, Made], logs: list[Made]
 ) -> Made:
     """Every team's results, rotation and lineups."""
-    before = {(int(r["player_id"]), str(r["day"])): r["net"] * scale.SHOWN for r in rows(
-        "SELECT player_id, before_games_on AS day, net FROM read_parquet(?) "
+    before = {(int(r["player_id"]), str(r["day"])): scale.net(r["offense"], r["defense"]) for r in rows(
+        "SELECT player_id, before_games_on AS day, offense, defense FROM read_parquet(?) "
         "WHERE before_games_on >= ?", e.file("prepare", "ratings.parquet"), s.opening,
     )}  # fmt: skip
-    before |= {(int(r["player_id"]), str(r["day"])): r["net"] * scale.SHOWN for r in rows(
+    before |= {(int(r["player_id"]), str(r["day"])): scale.net(r["offense"], r["defense"]) for r in rows(
         "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, "
-        "offense + defense AS net FROM read_parquet(?)", e.file("prepare", "debuts.parquet"),
+        "offense, defense FROM read_parquet(?)", e.file("prepare", "debuts.parquet"),
     )}  # fmt: skip
     now = {p["id"]: p["net"] for p in listed}
     used, average = teams.rotations(logs, before, now)
@@ -370,7 +371,7 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
     """The market totals and the ratings table. Rows are joined only if made from the same files."""
     market = benchmark(e.root, "market", s.start)
     board = benchmark(e.root, "impact", f"{s.start}-{(s.start + 1) % 100:02d}")
-    if board and board.get("scale") != scale.SHOWN:
+    if board and board.get("scale") != scale.PAIR:
         board = None  # it scored ratings that the site no longer shows
     now = sha256_file(e.export / "manifest.json")
     # Its windows may end on another day, or be from before the overlap rule.
@@ -380,7 +381,7 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
         board = {**board, "margins": None, "margins_why": "it was not made for this update"}
     held = (market or {}).get("bench")
     same = (held or {}).get("hib_sha256")
-    if held and held.get("scale") != scale.SHOWN:
+    if held and held.get("scale") != scale.PAIR:
         same = None
     if held and same and board and board.get("margins") and board.get("hib_sha256") == same:
         # a window that may not show the close keeps its other rows, on all their games

@@ -292,7 +292,7 @@ def roster(players: list[dict[str, Any]]) -> dict[str, Any]:
     ]  # fmt: skip
     points = {str(y): [round(60 / (n + 1) ** 0.6 + 8 * y, 1) for n in range(30)] for y in range(1, 5)}  # fmt: skip
     return dict(
-        day="2026-12-21", spare=-1.29, move=0.767, move_sd=0.256, win_per_point=0.03, teams=teams,
+        day="2026-12-21", scales=[0.93, 0.85], spare=-1.335, move=0.66, move_sd=0.22, win_per_point=0.03, teams=teams,
         picks={"drafted": 600, "from": 2003, "to": 2022, "points": points}, players=rows, games=games,
     )  # fmt: skip
 

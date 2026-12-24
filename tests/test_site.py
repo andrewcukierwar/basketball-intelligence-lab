@@ -119,11 +119,25 @@ def test_the_shown_scale_changes_ratings_but_no_trade() -> None:
     }  # fmt: skip
     shown = scale.roster(held)
     assert held["players"][0]["net"][0] == 3.0  # the file itself stays
-    assert shown["players"][0]["net"][0] == pytest.approx(3 * scale.SHOWN)
-    assert shown["picks"] == {"points": {"1": [2 * scale.SHOWN]}, "from": 2010}
+    assert shown["players"][0]["net"][0] == pytest.approx(2 * 0.93 + 0.85)
+    assert shown["picks"] == {"points": {"1": [2 * scale.EVEN]}, "from": 2010}
     assert roster.trade(shown, {7: "T1"}) == roster.trade(held, {7: "T1"})
     wins = [roster.worth(h["players"][0], h)[0]["wins"] for h in (held, shown)]
-    assert wins[1] == pytest.approx(scale.SHOWN * wins[0], abs=0.01)
+    assert wins[1] / wins[0] == pytest.approx((2.71 + 1.5 * scale.EVEN) / 4.5, abs=0.01)
+    # a player typed in at a shown rating is the same player as one typed in at the model's own
+    typed = roster.trade(shown, {}, [("T1", 2 * scale.EVEN, 30.0)])
+    assert typed == roster.trade(held, {}, [("T1", 2.0, 30.0)])
+    assert roster.rest(shown, 7, 1) == roster.rest(held, 7, 1)
+
+
+def test_the_shown_range_follows_both_sides() -> None:
+    row = {"offense": 2.0, "defense": 1.0, "net": 3.0, "offense_sd": 0.8, "defense_sd": 0.6}
+    alone = scale.shown({**row, "net_sd": 1.0})  # sides that move apart: 0.8² + 0.6² = 1²
+    assert alone["net"] == pytest.approx(alone["offense"] + alone["defense"])
+    assert alone["net_sd"] == pytest.approx(((0.93 * 0.8) ** 2 + (0.85 * 0.6) ** 2) ** 0.5)
+    both = scale.shown({**row, "net_sd": 1.4})  # sides that move as one
+    assert both["net_sd"] == pytest.approx(0.93 * 0.8 + 0.85 * 0.6)
+    assert scale.shown({"name": "New", "offense": None, "defense": None})["offense"] is None
 
 
 def test_joint_uses_its_own_saved_forecast_or_no_row(tmp_path: Path) -> None:
@@ -194,7 +208,7 @@ def _library(folder: Path) -> None:
     sums = ", ".join(f"1000.0::DOUBLE AS {k}" for k in library.SUMS)
     _parquet(folder / "seasons.parquet",
              f"SELECT 2025 - CAST(n AS INTEGER) AS season, 50 + n AS player_id, 'Past ' || n AS name, "  # noqa: E501
-             f"25.0::DOUBLE AS age, 1.0::DOUBLE AS net, 1 AS team_id, 78.0::DOUBLE + n AS height, {zeros}, {sums} FROM range(6) t(n)")  # fmt: skip
+             f"25.0::DOUBLE AS age, 0.6::DOUBLE AS offense, 0.4::DOUBLE AS defense, 1.0::DOUBLE AS net, 0.8::DOUBLE AS offense_sd, 0.6::DOUBLE AS defense_sd, 1.0::DOUBLE AS net_sd, 1 AS team_id, 78.0::DOUBLE + n AS height, {zeros}, {sums} FROM range(6) t(n)")  # fmt: skip
     _parquet(folder / "play_types.parquet",
              "SELECT 7 AS player_id, 300 AS off_poss_listed, 200 AS off_isolation_poss, "
              "210 AS off_isolation_pts, 0.67 AS off_isolation_share")  # fmt: skip
@@ -248,7 +262,8 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
         """
         SELECT DATE '2026-10-20' + CAST(d AS INTEGER) AS before_games_on, p AS player_id,
           (1.0 + d)::DOUBLE AS offense, 0.5::DOUBLE AS defense,
-          (1.5 + d)::DOUBLE AS net, 1.0::DOUBLE AS net_sd
+          (1.5 + d)::DOUBLE AS net, 0.8::DOUBLE AS offense_sd,
+          0.6::DOUBLE AS defense_sd, 1.0::DOUBLE AS net_sd
         FROM range(-3, 5) t(d), (VALUES (7), (8)) v(p) WHERE p = 7 OR d >= 3""",
     )
     _parquet(run / "parts.parquet", "SELECT * FROM (VALUES (7, 'offense', 'scoring', 5.0::DOUBLE), "
@@ -326,7 +341,15 @@ def _live(root: Path, *, early: bool = False, clock_given: bool = False) -> Path
     ))  # fmt: skip
     folder = root / "exports/2026-10-24/20261024T160000Z-nightly"
     folder.mkdir(parents=True)
-    rating = {"offense": 5.0, "defense": 0.5, "net": 5.5, "net_sd": 1.0, "rated": True}
+    rating = {
+        "offense": 5.0,
+        "defense": 0.5,
+        "net": 5.5,
+        "offense_sd": 0.8,
+        "defense_sd": 0.6,
+        "net_sd": 1.0,
+        "rated": True,
+    }
     files = export.save(folder, {
         "games": [{
             "game_id": "0022600003", "margin": 9.0, "home_win_probability": 0.8, "total": 220.0,
@@ -422,6 +445,10 @@ def test_todays_game_is_not_counted_twice(tmp_path: Path) -> None:
             assert (one["today"] is None) == (player == 9)  # listed out, so nothing today
 
 
+#: ratings of 1 to 5 on offense and 0.5 on defense, as the site shows them
+SHOWN = [round(scale.net(1.0 + d, 0.5), 2) for d in range(5)]
+
+
 def test_build(tmp_path: Path) -> None:
     _live(tmp_path)
     made = build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
@@ -436,13 +463,13 @@ def test_build(tmp_path: Path) -> None:
     vet, rookie = page["players"]
     assert page["days"] == [f"2026-10-{d}" for d in range(20, 25)]
     assert (vet["games"], vet["minutes"], vet["team"]) == (2, 121, "T0")  # not preseason or today
-    assert vet["projection"] == 1.29 and vet["spark"] == [1.29, 2.15, 3.01, 3.87, 4.73]
-    assert (rookie["projection"], rookie["debut"], vet["debut"]) == (0.43, "2026-10-22", None)
-    assert rookie["spark"] == [None, None, None, 3.87, 4.73]
+    assert vet["projection"] == 1.35 and vet["spark"] == SHOWN
+    assert (rookie["projection"], rookie["debut"], vet["debut"]) == (0.51, "2026-10-22", None)
+    assert rookie["spark"] == [None, None, None, *SHOWN[3:]]
     assert rookie["team"] is None
     assert len(_page(made, "players/8")["history"]) == 2
     d = _page(made, "players/7")
-    assert d["parts"] == {"offense": {"scoring": 4.3}, "defense": {"on_court": 0.4}}  # as shown
+    assert d["parts"] == {"offense": {"scoring": 4.65}, "defense": {"on_court": 0.4}}  # as shown
     assert {r["name"]: r["value"] for r in d["skills"]}["Points per 75"] == 25.0
     assert d["types"][0]["name"] == vet["type"] and rookie["type"] is None  # 5 minutes
     assert [r["season"] for r in d["similar"]][:1] and len(d["similar"]) == profiles.COMPARED
@@ -481,7 +508,9 @@ def test_build(tmp_path: Path) -> None:
     assert (held["id"][-1], held["season"][-1], held["team"][-1]) == (7, 2026, "T0")
     assert len(held["id"]) == 7 and all(len(v) == 7 for k, v in held.items() if k != "z")
     assert [len(c) for c in held["z"]] == [7] * len(library.STYLE) == [7] * len(chart["style"])
-    assert held["team"][0] is None and held["net"] == [scale.SHOWN] * 6 + [vet["net"]]  # no team 1
+    assert held["team"][0] is None and held["net"] == [round(0.6 * 0.93 + 0.4 * 0.85, 2)] * 6 + [
+        vet["net"]
+    ]  # no team 1
     assert chart["types"][held["type"][-1]]["name"] == vet["type"]
     style = np.array(held["z"]).T / 100 - chart["middle"]
     for axis, at in zip(chart["axes"], ("x", "y"), strict=True):  # the build places every player
@@ -494,7 +523,7 @@ def test_build(tmp_path: Path) -> None:
         vet["war"]
         == d["war"]["wins"]
         == full["wins"]
-        == round(scale.SHOWN * 3.0 * 30 / 48 * 0.8 * 82 * 0.03, 2)
+        == round((0.93 + 0.5 * 0.85 + 1.5 * scale.EVEN) * 30 / 48 * 0.8 * 82 * 0.03, 2)
     )
     assert d["war"]["low"] == full["low"] and rookie["war"] is None  # no playing time expected
     for t in _page(made, "explore")["tables"]:
@@ -509,7 +538,7 @@ def test_build(tmp_path: Path) -> None:
     flat = _page(made, "explore/players")
     row = {c: v[0] for c, v in zip(flat["columns"], flat["values"], strict=True)}
     assert (row["name"], row["impact"], row["war"]) == ("Vet", vet["net"], vet["war"])
-    assert (row["on_court"], row["box_prior"]) == (0.43, 4.3)
+    assert (row["on_court"], row["box_prior"]) == (0.42, 4.66)
     assert row["change_14"] is None and row["position_group"] == "G"  # no rating 14 days ago
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
@@ -529,7 +558,7 @@ def test_a_debut_the_model_saw_late_is_no_projection(tmp_path: Path) -> None:
     capture.write_text(json.dumps(listed))
     e = build.Edition.open(tmp_path)
     made, _, _ = build.players(e, build.season(run / "capture", e.day), run / "capture")
-    assert [p["projection"] for p in made] == [1.29, None]
+    assert [p["projection"] for p in made] == [1.35, None]
 
 
 @pytest.mark.parametrize("clock_given", [False, True])

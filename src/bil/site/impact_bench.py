@@ -35,8 +35,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bil.data.pilot_sources import sha256_file
-from bil.site import build, record
-from bil.site.scale import SHOWN
+from bil.site import build, record, scale
 from bil.site.source import Edition, rows
 
 SITE = "https://hoopimpactbench.org/"
@@ -354,13 +353,16 @@ def board(folder: Path, name: str, ratings: Ratings) -> dict[str, Any]:
 def morning_ratings(e: Edition) -> Ratings:
     """JALEN, as the site shows it, before the games of every day this season."""
     found = rows(
-        "SELECT CAST(before_games_on AS VARCHAR) AS day, player_id, net FROM read_parquet(?) "
+        "SELECT CAST(before_games_on AS VARCHAR) AS day, player_id, offense, defense "
+        "FROM read_parquet(?) "
         "WHERE before_games_on >= ?",
         e.file("prepare", "ratings.parquet"), date(int(SEASON[:4]), 10, 1),
     )  # fmt: skip
     if not found:
         raise BenchError("the export has no ratings for this season")
-    return {(r["day"], int(r["player_id"])): float(r["net"]) * SHOWN for r in found}
+    return {
+        (r["day"], int(r["player_id"])): float(scale.net(r["offense"], r["defense"])) for r in found
+    }
 
 
 def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> dict[str, Any]:
@@ -379,7 +381,7 @@ def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> d
     e = Edition.open(root)
     ratings = morning_ratings(e)
     page = {
-        "season": SEASON, "model": e.manifest["model"], "url": SITE, "scale": SHOWN,
+        "season": SEASON, "model": e.manifest["model"], "url": SITE, "scale": scale.PAIR,
         "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
         "boards": {k: board(folder, k, ratings) for k in BOARDS},
         "edition": sha256_file(e.export / "manifest.json"), "hib_sha256": held_files,

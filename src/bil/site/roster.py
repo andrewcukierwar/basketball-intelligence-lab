@@ -16,7 +16,7 @@ from math import erf, sqrt
 from pathlib import Path
 from typing import Any
 
-from bil.site.scale import SHOWN
+from bil.site.scale import model as in_model_points
 
 SEASON = 82
 WIDE = 1.2816  # standard deviations to the edge of an 80% range
@@ -63,10 +63,7 @@ ROOKIES = (
     (2.927, 3.073, 3.220, 5.812),
 )
 LINES = ("cap", "tax", "first_apron", "second_apron")
-NEW_SHARE, NEW_SD = (
-    0.8,
-    2.0 * SHOWN,
-)  # share of games of a player typed in, and doubt about the rating
+NEW_SHARE, NEW_SD = 0.8, 2.0  # share of games of a player typed in, and doubt about the rating
 
 
 class Impossible(ValueError):
@@ -266,8 +263,10 @@ def trade(
     A team's change is the points above replacement that come in less those that go out, times what
     such changes were worth in past seasons (``held["move"]``). Minutes stay what they were.
     ``signed`` are players on no team: where they go, their rating and their minutes, which stay the
-    same in later seasons.
+    same in later seasons. Ratings come in as shown; the sums use the model's own.
     """
+    typed = sum(held["scales"]) / 2 if "scales" in held else 1.0
+    held = in_model_points(held)
     if not 1 <= len(moves) + len(signed) <= MOST_MOVES:
         raise Impossible(f"move 1 to {MOST_MOVES} players")
     players = {p["id"]: p for p in held["players"]}
@@ -287,6 +286,7 @@ def trade(
     for to, net, minutes in signed:
         if not -15 <= net <= 15 or not 1 <= minutes <= 44:
             raise Impossible("a rating is -15 to 15 and minutes are 1 to 44")
+        net /= typed
         new = {"net": [net] * years, "offense": [net / 2] * years, "defense": [net / 2] * years,
                "sd": [NEW_SD] * years, "minutes": minutes, "share": NEW_SHARE}  # fmt: skip
         change.setdefault(_team(held, to), []).append((1, new))
@@ -379,6 +379,7 @@ def rest(held: Mapping[str, Any], who: int, days: int, first: str = "") -> dict[
     game of every four in six days, even if that takes more than ``days``. The cost is the drop in the
     chance to win, with replacements in the player's minutes. Any gain in health is **not** counted.
     """
+    held = in_model_points(held)
     p = next((p for p in held["players"] if p["id"] == who), None)
     if p is None or p["team"] is None:
         raise Impossible(f"no such player on a team: {who}")
