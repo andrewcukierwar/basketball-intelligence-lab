@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -44,7 +45,7 @@ SEALED = "docs/research/m12-bil-joint-context-stress.json"  # #868: joint, joint
 CACHE = "2512d659b8383f626645a34225141d86afec00d6f4a8e2835a5d9244d3876f6c"
 APPEARANCES = "e2213616d2c378ebd6af53a49f3f470fa69d0c63662cb5804534456f937b3647"
 LOCKED = STRESS[-1]  # 2025-26
-OPENED = "opened-2025-26"  # left in the build folder by the one allowed scoring
+OPENED = "jalen-v2-opened-2025-26"  # left in the shared git folder by the one allowed scoring
 CANDIDATE, FIVES, PLAIN = "jalen_v2", "jalen_v2_fives", "jalen_v2_additive"
 CHAMPION = "joint_context"
 BASES = (CHAMPION, "joint", "v10")
@@ -334,7 +335,6 @@ def build(paths: argparse.Namespace) -> dict[str, Any]:
     net = {d: (s.players, s.offense + s.defense) for d, s in rated.snapshots.items()}
     record = {
         "stage": "build",
-        "selected": CANDIDATE,
         "source_tree": tree,
         "protocol_sha256": digest(protocol),
         "cache_sha256": CACHE,
@@ -368,13 +368,22 @@ def verdict(card: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def claim(folder: Path) -> None:
-    """Allow one opening per sealed build, whatever the output folder, even if it then fails."""
+def marker() -> Path:
+    """One place for every worktree of this repository, whatever the build or output folder."""
+    found = subprocess.run(
+        ["git", "-C", str(weekly.ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        check=True, capture_output=True, text=True,
+    )  # fmt: skip
+    return Path(found.stdout.strip()) / OPENED
+
+
+def claim(path: Path) -> None:
+    """Allow one opening, even if it then fails."""
     try:
-        with (folder / OPENED).open("x") as f:
+        with path.open("x") as f:
             f.write(datetime.now(UTC).isoformat() + "\n")
     except FileExistsError:
-        raise ValueError("2025-26 was already opened for this build") from None
+        raise ValueError(f"2025-26 was already opened: {path}") from None
 
 
 def final(paths: argparse.Namespace) -> dict[str, Any]:
@@ -402,12 +411,12 @@ def final(paths: argparse.Namespace) -> dict[str, Any]:
     locked = [g for g in games if g.season == LOCKED]
     made = common(games, made)
     seen, net = played(paths.appearances), nets(paths.build)
-    claim(paths.build)
+    claim(marker())
     card = summary(locked, made)
     cards = player_cards(games, seen, net, range(weekly.SUPPORT[0], LOCKED + 1))
     record = {
         "stage": "final",
-        "selected": CANDIDATE,
+        "selected": CANDIDATE,  # `bil_xrapm_pure_run close` needs this, so it cannot read a build
         "source_tree": design["source_tree"],
         "build_results_sha256": digest(paths.build / "results.json"),
         "locked_season": card,
@@ -416,7 +425,6 @@ def final(paths: argparse.Namespace) -> dict[str, Any]:
         "rmse_by_season": by_season(games, made),
         "player_card": cards[str(LOCKED)],
     }
-    # Sealed with the forecasts, so that `bil_xrapm_pure_run close` can read this folder afterwards.
     return before.seal(paths.output, made, record, issue=909)
 
 

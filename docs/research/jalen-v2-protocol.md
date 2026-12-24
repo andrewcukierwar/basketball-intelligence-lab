@@ -40,7 +40,7 @@ Selection favors the candidate on the design seasons. That is what 2025-26 is fo
 
 1. Commit this file and the code, and get independent review.
 2. `build` forecasts every game, seals the forecasts and ratings by hash, and scores only through 2024-25. Commit its record as `jalen-v2-design.json`.
-3. `final` checks that record, this file, `src` and every sealed file first. It then leaves a marker in the build folder and scores 2025-26. A second attempt is refused, even if the first one failed.
+3. `final` checks that record, this file, `src` and every sealed file first. It then leaves a marker in the git folder that all worktrees share, and scores 2025-26. A second attempt is refused, from any copy and even if the first one failed.
 
 **Primary:** margin RMSE of `jalen_v2` minus `joint_context` on 2025-26, on #863's games, with a 95% paired week bootstrap (10,000 draws, seed 535).
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from dataclasses import replace
 from datetime import date, timedelta
 from itertools import combinations, product
@@ -10,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import duckdb
 import numpy as np
 import pytest
 from test_bil_xrapm_pure import DAYS, MONDAY, PLAYERS, N, box, panel
@@ -334,7 +336,7 @@ def sealed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespac
     joint.write_ratings({MONDAY: snapshot(MONDAY)}, ratings)
     record = {
         "source_tree": "tree", "protocol_sha256": run.digest(run.weekly.ROOT / run.PROTOCOL),
-        "ratings_sha256": run.digest(ratings), "selected": run.CANDIDATE,
+        "ratings_sha256": run.digest(ratings),
     }  # fmt: skip
     run.before.seal(tmp_path / "build", made, record, issue=909)
     ratings.rename(tmp_path / "build/ratings.parquet")
@@ -347,6 +349,7 @@ def sealed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespac
     monkeypatch.setattr(run, "APPEARANCES", run.digest(blank))
     monkeypatch.setattr(run.fr, "load_shared", lambda *_: shared)
     monkeypatch.setattr(run, "played", lambda _: run.Played({}, {}))
+    monkeypatch.setattr(run, "marker", lambda: tmp_path / run.OPENED)
     monkeypatch.setattr(run, "player_cards", lambda *_: {str(run.LOCKED): {}})
     return argparse.Namespace(
         cache=blank, appearances=blank, build=tmp_path / "build", output=tmp_path / "out"
@@ -354,12 +357,14 @@ def sealed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespac
 
 
 def test_final_opens_the_locked_season_once(sealed: argparse.Namespace) -> None:
+    copy = sealed.build.with_name("copy")
+    shutil.copytree(sealed.build, copy)
     record = run.final(sealed)
     assert record["locked_season"]["games"] == 20
     assert record["eight_seasons_mostly_design_data"]["games"] == 40
     assert record["selected"] == run.CANDIDATE and not record["prospective_claim"]
     assert run.before._sealed(sealed.output).keys() == run.before._sealed(sealed.build).keys()
-    sealed.output = sealed.output.with_name("elsewhere")
+    sealed.build, sealed.output = copy, sealed.output.with_name("elsewhere")
     with pytest.raises(ValueError, match="already opened"):
         run.final(sealed)
     assert not sealed.output.exists()
@@ -388,7 +393,28 @@ def test_a_bad_input_stops_final_before_it_opens_anything(
     monkeypatch.setattr(run.weekly, "committed", lambda _: b"{}")
     with pytest.raises(ValueError, match="not the committed one"):
         run.final(sealed)
-    assert not scored and not (sealed.build / run.OPENED).exists()
+    assert not scored and not run.marker().exists()
+
+
+def test_the_marker_is_shared_by_every_worktree() -> None:
+    found = run.marker()
+    assert found.name == run.OPENED and (found.parent / "objects").is_dir()
+
+
+def test_the_closing_line_tool_refuses_a_build(
+    sealed: argparse.Namespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lines = sealed.build.with_name("lines.parquet")
+    with duckdb.connect() as db:
+        db.execute(
+            "COPY (SELECT 1 AS game_id, 2.0 AS value, 'regular' AS segment, 'spread' AS market, "
+            f"'close' AS phase) TO '{lines}' (FORMAT parquet)"
+        )
+    monkeypatch.setattr(run.weekly, "LINES_SHA256", run.digest(lines))
+    sealed.run, sealed.lines = sealed.build, lines
+    with pytest.raises(KeyError, match="selected"):
+        run.weekly.run_close(sealed)
+    assert not (sealed.build / "close.json").exists()
 
 
 def test_v1_arms_may_hold_warm_up_games() -> None:
