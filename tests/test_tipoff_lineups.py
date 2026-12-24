@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.error import URLError
 
@@ -41,6 +43,7 @@ def box(status: int = 1, count: int = 5, game: str = GAME) -> bytes:
         b"[]",
         b"{}",
         box(status=2),
+        box(status=True),
         box(count=4),
         box(game=LATER),
         b'{"game": null}',
@@ -91,8 +94,20 @@ def test_an_answer_after_tip_is_dropped(tmp_path: Path) -> None:
     times = iter([NOW, NOW, *[NOW + timedelta(hours=1)] * 9])
     said = c.collect(slate(), DAY, tmp_path, client(box(), []), lambda: next(times))
     assert said == {GAME: "it started before the answer came"}
-    assert tipoff.Lineups.read(tmp_path / f"{DAY}.json").games == {}
-    assert not (tmp_path / "objects").exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_only_one_look_runs_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("bil.live.steps.Config.load", lambda _: SimpleNamespace(output=tmp_path))
+    monkeypatch.setattr(c, "newest_pass", lambda *_: (tmp_path, tmp_path))
+    monkeypatch.setattr(c, "todays", lambda _: [])
+    asked = ["--config", "x", "--lineups", str(tmp_path)]
+    with (tmp_path / ".lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert c.main(asked) == 1 and "still running" in capsys.readouterr().out
+    assert c.main(asked) == 0
 
 
 def test_a_started_game_is_not_asked_for(tmp_path: Path) -> None:

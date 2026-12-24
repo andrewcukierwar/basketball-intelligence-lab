@@ -1,7 +1,8 @@
 """Forecast a game again once its starting fives are announced (#915).
 
 ``python -m bil.live.tipoff --config FILE --lineups FOLDER`` reads ``FOLDER/<day>.json``, puts the
-announced fives on the newest finished pass and writes ``OUTPUT/tipoff/<day>/<game>-<digest>.json``.
+announced fives on the newest finished pass and writes
+``OUTPUT/tipoff/<day>/<game>-<time>-<digest>.json``.
 It asks no web site for anything. Whoever saves the lineups writes::
 
     {"observed_utc": "...", "source": "...",
@@ -20,7 +21,7 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -60,8 +61,10 @@ class Lineups:
             raw = path.read_bytes()
             sent = json.loads(raw)
             observed = datetime.fromisoformat(sent["observed_utc"])
+            if not isinstance(sent["games"], dict):
+                raise TypeError("games is not an object")
             made = cls(
-                observed, str(sent["source"]), dict(sent["games"]), hashlib.sha256(raw).hexdigest()
+                observed, str(sent["source"]), sent["games"], hashlib.sha256(raw).hexdigest()
             )
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise TipoffError(f"cannot read the lineups: {error}") from error
@@ -175,19 +178,27 @@ def forecast(
     }
 
 
-def keep(folder: Path, game: str, row: Mapping[str, Any]) -> Path | None:
-    """Write one receipt, whole or not at all. The same fives on the same pass are written once."""
+def keep(
+    folder: Path, game: str, made: datetime, row: Mapping[str, Any], late: Callable[[], str | None]
+) -> tuple[Path | None, str | None]:
+    """Write one receipt, whole or not at all, unless it repeats the game's newest or is ``late``.
+
+    Fives that change and change back are written each time, so the newest receipt always stands.
+    """
     said = json.dumps([row["model"], row["pass"], row["fives"]], sort_keys=True)
-    path = folder / f"{game}-{hashlib.sha256(said.encode()).hexdigest()[:12]}.json"
+    digest = hashlib.sha256(said.encode()).hexdigest()[:12]
+    earlier = sorted(folder.glob(f"{game}-*.json"))
+    if earlier and earlier[-1].stem.endswith(digest):
+        return None, None
+    path = folder / f"{game}-{made.astimezone(UTC):%Y%m%dT%H%M%S%fZ}-{digest}.json"
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".tipoff-", dir=folder) as name:
-        made = Path(name) / path.name
-        made.write_text(json.dumps(row, indent=1, sort_keys=True, allow_nan=False) + "\n")
-        try:
-            os.link(made, path)  # unlike a rename, it never replaces a file
-        except FileExistsError:
-            return None
-    return path
+        staged = Path(name) / path.name
+        staged.write_text(json.dumps(row, indent=1, sort_keys=True, allow_nan=False) + "\n")
+        if reason := late():
+            return None, reason
+        os.link(staged, path)  # unlike a rename, it never replaces a file
+    return path, None
 
 
 def newest_pass(root: Path, day: date) -> tuple[Path, Path]:
@@ -207,12 +218,13 @@ def todays(last: Path) -> list[dict[str, Any]]:
     try:
         games = json.loads((last / "season/extension.json").read_text())["slate"]["games"]
     except (OSError, ValueError, KeyError) as error:
-        raise TipoffError(f"{last.name} has no games: {error}") from error
+        raise TipoffError(f"no games, or a damaged pass, in {last.name}: {error}") from error
     return list(games)
 
 
 def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str, Any]:
-    """One look. ``clock`` gives the time again just before each receipt is written."""
+    """One look. ``clock`` gives the time again as each receipt is published."""
+    tell = clock or (lambda: datetime.now(UTC))
     if c.model == "v10":
         raise TipoffError("v10 has no quick refresh")
     day = now.astimezone(ET).date()
@@ -230,14 +242,16 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
     digest = sha256_file(last / "shared.pkl")
     tips = {g["game_id"]: datetime.fromisoformat(g["tip"]) for g in slate}
     for game, row in rows.items():
-        done = clock() if clock else datetime.now(UTC)
-        if done >= tips[game]:
-            skip[game] = "it started before the forecast was ready"
-            continue
-        if done - sent.observed > FRESH:
-            skip[game] = "the lineups grew old before the forecast was ready"
-            continue
-        path = keep(c.output / "tipoff" / day.isoformat(), game, {
+
+        def late(tip: datetime = tips[game]) -> str | None:
+            at = tell()
+            if at >= tip:
+                return "it started before the forecast was ready"
+            old = at - sent.observed > FRESH
+            return "the lineups grew old before the forecast was ready" if old else None
+
+        done = tell()
+        path, reason = keep(c.output / "tipoff" / day.isoformat(), game, done, {
             "game_id": game, "model": c.model, "tip_utc": tips[game].isoformat(),
             "made_utc": done.isoformat(), "pass": last.name,
             "pass_shared_sha256": digest,
@@ -245,7 +259,9 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
                         "sha256": sent.sha256},
             "fives": {t: sorted(v) for t, v in take[game].items()},
             "odds_left_off": round(state.odds, 4), **row,
-        })  # fmt: skip
+        }, late)  # fmt: skip
+        if reason:
+            skip[game] = reason
         if path:
             made.append(path.name)
     return {"written": made, "skipped": skip}

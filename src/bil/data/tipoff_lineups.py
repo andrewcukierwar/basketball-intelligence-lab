@@ -13,6 +13,7 @@ runs have to confirm it, and how early they appear.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import os
 import tempfile
@@ -38,7 +39,9 @@ def starters(payload: bytes, game_id: str) -> dict[str, list[int]] | None:
     """Both fives of a game that has not started, or None."""
     try:
         game = json.loads(payload)["game"]
-        if game["gameId"] != game_id or game["gameStatus"] != 1:
+        if game["gameId"] != game_id or type(game["gameStatus"]) is not int:
+            return None
+        if game["gameStatus"] != 1:
             return None
         home, away = (
             (str(side["teamId"]), [p["personId"] for p in side["players"] if p["starter"] == "1"])
@@ -80,8 +83,8 @@ def collect(
         said[game] = "both fives" if five else "no fives yet"
         if five:
             games[game] = five
-    if tips:
-        now = clock()
+    now = clock()
+    if any(now < tip for tip in tips.values()):
         games = {g: five for g, five in games.items() if now < tips[g]}
         folder.mkdir(parents=True, exist_ok=True)
         row = {"observed_utc": began.isoformat(), "source": SOURCE, "games": games}
@@ -105,7 +108,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except TipoffError as reason:
         print(json.dumps({"reason": str(reason)}))
         return 1
-    print(json.dumps(collect(slate, day, a.lineups, PoliteClient(), lambda: datetime.now(UTC))))
+    a.lineups.mkdir(parents=True, exist_ok=True)
+    with (a.lineups / ".lock").open("w") as lock:  # a slow look must not replace a newer one
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(json.dumps({"reason": "another look is still running"}))
+            return 1
+        said = collect(slate, day, a.lineups, PoliteClient(), lambda: datetime.now(UTC))
+    print(json.dumps(said))
     return 0
 
 

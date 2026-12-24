@@ -152,11 +152,21 @@ def test_a_receipt_holds_both_forecasts_and_is_written_once(live: SimpleNamespac
     assert again["written"] == [] and len(list(path.parent.iterdir())) == 1
 
 
+def test_fives_that_change_back_are_written_again(live: SimpleNamespace) -> None:
+    for minute, first in enumerate((1, 6, 1)):
+        lineups(live.lineups, {GAME: {**FIVES, HOME: [first, 2, 3, 4, 5]}})
+        at = NOW + timedelta(minutes=minute)
+        assert len(t.run(live.config, live.lineups, at, lambda at=at: at)["written"]) == 1
+    last = max((live.config.output / "tipoff/2026-12-23").iterdir())
+    assert json.loads(last.read_text())["fives"][HOME] == [1, 2, 3, 4, 5]
+
+
 def test_a_forecast_that_is_ready_after_tip_is_dropped(live: SimpleNamespace) -> None:
     lineups(live.lineups, {GAME: FIVES})
-    found = t.run(live.config, live.lineups, NOW, lambda: TIP)
+    times = iter([TIP - timedelta(seconds=1), TIP])  # tip comes while the receipt is written
+    found = t.run(live.config, live.lineups, NOW, lambda: next(times))
     assert found["written"] == [] and GAME in found["skipped"]
-    assert not (live.config.output / "tipoff").exists()
+    assert list((live.config.output / "tipoff/2026-12-23").iterdir()) == []
 
 
 def test_no_usable_game_costs_nothing(

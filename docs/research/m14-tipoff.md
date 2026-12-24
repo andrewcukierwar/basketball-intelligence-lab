@@ -9,12 +9,12 @@ At T−30 the model guesses who starts. Teams announce it 15–30 minutes before
 ## What was built
 
 1. `python -m bil.data.tipoff_lineups --config FILE --lineups FOLDER` asks cdn.nba.com for the box score of each of today's games that tips within an hour. It writes `FOLDER/<day>.json` and keeps every raw answer that came before tip. Each look replaces the last, so a withdrawn five is not carried over. **Only the maintainer runs it** (ADR-0051).
-2. `python -m bil.live.tipoff --config FILE --lineups FOLDER` asks no web site for anything. It puts the fives on the newest finished pass and writes `OUTPUT/tipoff/<day>/<game>-<digest>.json` with the T−30 and tip-off forecasts side by side. The digest covers the model, the pass and the fives, so a game gets a second receipt if any of them changes. **Score only the last receipt before tip**, by `made_utc`.
+2. `python -m bil.live.tipoff --config FILE --lineups FOLDER` asks no web site for anything. It puts the fives on the newest finished pass and writes `OUTPUT/tipoff/<day>/<game>-<time>-<digest>.json` with the T−30 and tip-off forecasts side by side. The digest covers the model, the pass and the fives, and a game gets another receipt whenever they differ from its newest one. **Score only the last receipt before tip**, by `made_utc`.
 
 The T−30 forecast stays the official one, and its files are never touched. A game gets a tip-off forecast only if:
 
 - it is before its tip and at most 60 minutes away
-- the lineups were seen in the last 20 minutes, checked again as the receipt is written
+- the lineups were seen in the last 20 minutes, checked again just before the receipt is published
 - both teams have exactly five different starters
 
 The minutes rule is `bil.models.starting_fives`. The odds that a regular starter left off the five still plays are learned from earlier games only, since 2017-18.
