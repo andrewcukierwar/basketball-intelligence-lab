@@ -144,6 +144,17 @@ test("the mark, the emblem and the row move to the chosen player", async ({
   await expect(page.locator(".emblem .percentile")).toHaveCount(0);
 });
 
+test("a profile that does not load is not called too few minutes", async ({
+  page,
+}) => {
+  await page.route(/api\/players\/\d+/, (r) =>
+    r.fulfill({ status: 503, json: { detail: "down" } }),
+  );
+  await page.goto("/");
+  await expect(page.locator(".drawn")).toContainText("did not load");
+  await expect(page.locator(".drawn")).not.toContainText("Too few");
+});
+
 test("a dot under the pointer says who it is", async ({ page }) => {
   await page.goto("/");
   await page.locator('.front circle[aria-label="Kai Reid"]').hover();

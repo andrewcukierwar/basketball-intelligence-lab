@@ -6,7 +6,7 @@ import { captions, dots, petals, REACH, SIZE } from "./emblem.js";
  * A player drawn from their own numbers, in place of a photo (there is no licensed source of
  * those here). `skills` is undefined while the player's page loads.
  */
-export function Emblem({ name, team, skills }) {
+export function Emblem({ name, team, skills, error }) {
   const found = petals(skills);
   const said = found.map((p) => `${p.label} ${p.percentile}`).join(", ");
   return (
@@ -17,7 +17,7 @@ export function Emblem({ name, team, skills }) {
       aria-label={
         found.length
           ? `${name}’s skills as percentiles: ${said}`
-          : `${name}: ${skills ? "too few minutes for skills" : "loading"}`
+          : `${name}: ${skills ? "too few minutes for skills" : error ? "skills did not load" : "loading"}`
       }
     >
       <defs>
@@ -66,9 +66,11 @@ export function Drawing({ skills, ...who }) {
     <figure className="drawn">
       <Emblem {...who} skills={skills} />
       <figcaption>
-        {skills && !petals(skills).length
-          ? "Too few minutes to draw this player’s skills yet."
-          : "Drawn from the player’s skills. A longer petal is a higher percentile."}
+        {error
+          ? "This player’s skills did not load."
+          : skills && !petals(skills).length
+            ? "Too few minutes to draw this player’s skills yet."
+            : "Drawn from the player’s skills. A longer petal is a higher percentile."}
       </figcaption>
     </figure>
   );

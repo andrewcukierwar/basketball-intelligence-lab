@@ -183,10 +183,6 @@ export function Drawn({ p }) {
   );
   const mine = data?.id === p.id ? data : null;
   return (
-    <Drawing
-      name={p.name}
-      team={p.team}
-      skills={mine?.skills ?? (error ? [] : undefined)}
-    />
+    <Drawing name={p.name} team={p.team} skills={mine?.skills} error={error} />
   );
 }

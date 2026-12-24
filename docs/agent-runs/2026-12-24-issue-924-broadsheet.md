@@ -36,4 +36,5 @@ After feedback that the first version still felt dated, the front page was rebui
 - **Type.** Libre Franklin for numbers and labels, Newsreader for text and headlines. The maintainer chose Newsreader over Fraunces.
 - The test that wanted table rows above the fold now wants the lead, chart and player there, because three stories stand between them and the table.
 - Found on the way: a card saved while the names faded in had faint names. Fixed in `card.jsx`, with a test.
+- A low-effort review found one bug, a failed request shown as "too few minutes"; it is fixed and tested.
 - The other pages then got the same hairlines, sentence-like filters and sans-serif numbers, and a profile opens with the player's emblem.
