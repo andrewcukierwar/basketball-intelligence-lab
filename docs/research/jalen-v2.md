@@ -23,6 +23,8 @@ The useful result is about lineups: knowing the five starters lowered v2's error
 | --- | ---: | --- | --- |
 | v2 − v1 | +0.008 | −0.031 to +0.045 | **Primary** |
 | v2 − v10 | −0.059 | −0.123 to −0.004 | Reported |
+| v2 − BIL-Joint | −0.024 | −0.077 to +0.027 | Reported |
+| v2 − signals only (what talent overlap adds) | −0.003 | −0.021 to +0.014 | Reported |
 | v2 with starters − v2 | −0.020 | −0.044 to +0.004 | Reported |
 | v2 with starters − v1 | −0.013 | −0.062 to +0.039 | Reported |
 
@@ -43,10 +45,10 @@ Over all eight seasons, mostly design data, v2 is 0.012 better [−0.026, +0.003
 
 ## What this means
 
-- **v1 was not far from what these inputs allow.** About 60 variants and seven design seasons yielded 0.015, and the locked season did not confirm it.
+- **No tested change was shown to improve on v1.** The best of about 60 variants gained 0.015 in the design seasons, and the locked season did not confirm it.
 - **Late lineup news is the best lead.** Its gain was the same size in both samples, although one season alone cannot confirm it. The five came from finished box scores. Announced lineups can still change, so expect somewhat less live (**Inferred**). A tip-off refresh for v1 is built and waits for the maintainer: [tip-off forecasts](m14-tipoff.md).
 - **Displayed ratings are too spread out.** Scaling by 0.79, learned on earlier seasons, cut 2025-26 centered net error on HIB's rules from 2.15 to 1.95. That is v2's rating, but v1 shows the same pattern in the [diagnosis](m14-forensics.md). It would change displayed numbers only, not forecasts.
-- **2026-27 has not been looked at.** This work says nothing about why v1 trails other models this season.
+- **No 2026-27 result was analyzed or used.** So this work cannot explain v1's current-season standing, which prompted it.
 
 ## Closing line, diagnostic only
 
