@@ -21,3 +21,9 @@ Code, trees and rules in `bil-m14-out/v3`, hash list `6be42c2fa95dba85d7cb9ad1ca
 - 2025-26 is secondary only: ADR-0117 already used it on v2.
 
 Report RMSE against v1 and v2 with week-resampled intervals, plus MAE, log loss and winners. v3's forecasts correlate 0.995 with v1's this season, so 450 games cannot separate them reliably; a small lead either way decides nothing. EPM and closing lines are yardsticks. Results do not feed v3, and v4 may not be tuned on them.
+
+## After freezing
+
+**Scored once, 2026-12-24.** 2026-27 through December 23, 451 games replayed: v1 13.991, v2 13.956, v3 13.984 (v3 minus v1 −0.007 [−0.072, +0.058]). 2025-26: v1 13.859, v2 13.872, v3 13.885. **v3 is not an upgrade on this evidence.** It is recorded only because the maintainer asked for the comparison.
+
+Recording runs as a private launchd job beside the live runner (`jalen-v3-shadow`, :20 and :50). It reads finished runner folders and writes only to `bil-m14-out/v3/recorded/`. The hash list is now `5d0b2f598e8b496d07350db1a8f4c024e18ec2af2c7924898bb1de30332f0b07`: scoring, audit and recording scripts were added; the model files did not change. The job refuses to run if any of them changes.
