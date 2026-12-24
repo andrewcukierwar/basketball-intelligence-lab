@@ -8,7 +8,7 @@ import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -65,6 +65,14 @@ from bil.data.pilot_order_v2 import (
 )
 from bil.data.pilot_output import read_game_reviews, write_tables
 from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_game
+from bil.data.pilot_recovery import (
+    BOX_CREDIT_ERROR,
+    Inputs,
+    corrected_snapshot,
+    load_evidence,
+    recover,
+    recovery_log,
+)
 from bil.data.pilot_sources import (
     ATTRIBUTION,
     CONDITIONAL_MARKER,
@@ -104,6 +112,8 @@ class Reconstruction:
     relabeled_possessions: int
     control_conflicts: int = 0
     credit_ties: int = 0
+    # Events the box credited to a lineup without the shooter, and its error for each player.
+    box_errors: tuple[tuple[int, Counter[int]], ...] = ()
 
 
 def period_scores(events: list[ParserEvent], game: GameBox) -> dict[int, tuple[int, int]]:
@@ -456,6 +466,7 @@ def _build_game(
                     if not match and not defect:
                         raise PeriodScoreMismatch(reconciled)
                     report: dict[str, int] = {}
+                    box_errors: list[tuple[int, Counter[int]]] | None = [] if credit_ties else None
                     rows = normalize_game(
                         game,
                         roster,
@@ -469,6 +480,7 @@ def _build_game(
                         control_ownership,
                         HEAVE_VERSION in parser_version,  # team_heaves (#191)
                         credit_ties,
+                        box_errors,
                     )
                 return Reconstruction(
                     result.events,
@@ -480,6 +492,7 @@ def _build_game(
                     report.get("relabeled_possessions", 0),
                     report.get("control_conflicts", 0),
                     report.get("credit_ties", 0),
+                    tuple(box_errors or ()),
                 )
 
             return choose_starters(
@@ -612,6 +625,22 @@ def _build_game(
                 "control_ownership_conflicts",
                 f"{built.control_conflicts} possessions left unresolved: a field-goal attempt or "
                 "turnover by the other team contradicts the parser offense",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+        if built.box_errors:
+            labels.append(BOX_CREDIT_ERROR)
+            total: Counter[int] = Counter()
+            for _, error_by_player in built.box_errors:
+                total.update(error_by_player)
+            events_text = ", ".join(str(number) for number, _ in built.box_errors)
+            changes = ", ".join(
+                f"{player} {roster[player].plus_minus}->{roster[player].plus_minus - wrong}"
+                for player, wrong in sorted(total.items())
+                if wrong
+            )
+            warning = GameIssue(
+                BOX_CREDIT_ERROR,
+                f"Box credits event {events_text} to a lineup without its shooter: {changes}",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         if built.credit_ties:
@@ -838,6 +867,7 @@ def _season_games(
     event_source: str = "v2",
     control_ownership: bool = False,
     conditional: bool = False,
+    recovery: Path | None = None,
 ) -> Iterator[Rows]:
     year = season_start_year
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
@@ -850,6 +880,7 @@ def _season_games(
     if expected - games.keys():
         raise ValueError("Requested games must exist in the regular season or playoff box logs")
     year = season_start_year
+    evidence = load_evidence(recovery, expected) if recovery is not None else {}
 
     for season_type, suffix in SUFFIXES.items():
         wanted = {game_id for game_id in expected if GAME_PREFIXES[game_id[:3]] == season_type}
@@ -991,28 +1022,49 @@ def _season_games(
             if game_id not in games or GAME_PREFIXES[game_id[:3]] != season_type:
                 raise ValueError(f"Unexpected V2 game for {season_type}: {game_id}")
             if game_id in wanted:
-                yield _build_game(
-                    games[game_id],
-                    players[game_id],
-                    events,
-                    shots.get(game_id, {}),
-                    reference_games.get(game_id),
-                    refs,
-                    scratch,
-                    snapshot_hash,
-                    when,
-                    feeds.get(game_id),
-                    year,
-                    order_repair,
-                    same_clock_rule,
-                    order_repair_v2,
-                    free_throw_miss_rule,
-                    parser_version=parser_version,
-                    control_ownership=control_ownership,
-                    conditional=conditional,
-                    clock_offer=offers.pop(game_id, None),
-                    extra_labels=provenance.pop(game_id, ()),
+                cross = feeds.get(game_id)
+
+                def build(
+                    inputs: Inputs,
+                    cross: CrossFeed | None = cross,
+                    offer: ClockOffer | None = offers.pop(game_id, None),
+                    extra_labels: tuple[str, ...] = provenance.pop(game_id, ()),
+                    shot_index: dict[int, list[tuple[int, ...]]] = shots.get(game_id, {}),
+                    parser_version: str = parser_version,
+                    refs: list[Artifact] = refs,
+                ) -> Rows:
+                    return _build_game(
+                        inputs.game,
+                        inputs.roster,
+                        inputs.events,
+                        shot_index,
+                        inputs.reference,
+                        refs,
+                        scratch,
+                        snapshot_hash,
+                        when,
+                        cross,
+                        year,
+                        order_repair,
+                        same_clock_rule,
+                        order_repair_v2,
+                        free_throw_miss_rule,
+                        parser_version=parser_version,
+                        control_ownership=control_ownership,
+                        conditional=conditional,
+                        clock_offer=offer,
+                        extra_labels=extra_labels,
+                        credit_ties=recovery is not None,
+                    )
+
+                inputs = Inputs(
+                    games[game_id], players[game_id], events, reference_games.get(game_id)
                 )
+                if recovery is None:
+                    yield build(inputs)
+                else:
+                    known = replace(evidence[game_id], order=cross.order if cross else {})
+                    yield recover(inputs, known, year, build)
                 remaining.remove(game_id)
         for game_id in sorted(remaining):
             yield _build_game(
@@ -1109,6 +1161,7 @@ def build_pilot(
     event_source: str = "v2",
     control_ownership: bool = False,
     conditional: bool = False,
+    recovery: Path | None = None,
 ) -> dict[str, object]:
     if re.fullmatch(r"[0-9a-f]{40}", code_commit) is None:
         raise ValueError("Record a full Git commit for the pilot build")
@@ -1144,6 +1197,7 @@ def build_pilot(
                 event_source=event_source,
                 control_ownership=control_ownership,
                 conditional=conditional,
+                recovery=recovery,
             )
             artifacts = write_tables(connection, games, staging, output)
             results = summarize_reviews(read_game_reviews(connection, output))
@@ -1163,6 +1217,7 @@ def build_pilot(
                 if free_throw_miss_rule
                 else None
             )
+            repairs = recovery_log(connection, output, recovery) if recovery is not None else None
         source_version = {
             "v3": EVENT_SOURCE_VERSION,
             "v3v2": V2_SLOTS_VERSION,
@@ -1208,6 +1263,7 @@ def build_pilot(
                 else {}
             ),
             **({"control_ownership_rule": CONTROL_OWNERSHIP_RULE} if control_ownership else {}),
+            **({"recovery": repairs} if repairs is not None else {}),
             "source_snapshot_sha256": snapshot_hash,
             "source_artifacts": snapshot["artifacts"],
             "output_artifacts": artifacts,
@@ -1243,6 +1299,12 @@ def main() -> None:
         action="store_true",
         help="leave possessions that the other team's field-goal attempt or turnover "
         "contradicts unresolved (#138)",
+    )
+    build.add_argument(
+        "--recovery",
+        type=Path,
+        metavar="MIRROR_TABLES",
+        help="repair failed games from official evidence in these stats_mirror tables (#933)",
     )
     build.add_argument(
         "--same-clock-rule",
@@ -1321,7 +1383,8 @@ def main() -> None:
     )
     args = cli.parse_args()
     if args.action == "check":
-        results = check_build(args.output_dir, args.snapshot_dir, conditional=args.conditional_v3)
+        with corrected_snapshot(args.output_dir, args.snapshot_dir) as snapshot_dir:
+            results = check_build(args.output_dir, snapshot_dir, conditional=args.conditional_v3)
         failed = {name: count for name, count in results.items() if count}
         for name, count in results.items():
             print(f"{'FAIL' if count else 'ok  '} {name}: {count}")
@@ -1383,6 +1446,7 @@ def main() -> None:
             args.event_source,
             args.control_ownership,
             args.conditional_v3,
+            args.recovery,
         )
         print(json.dumps(manifest["coverage"], sort_keys=True))
 

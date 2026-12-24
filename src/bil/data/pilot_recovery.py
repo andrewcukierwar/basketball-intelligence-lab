@@ -28,12 +28,15 @@ accepted game must also start every period with players the NBA lists on court a
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import MappingProxyType
 
 import duckdb
@@ -41,6 +44,7 @@ import duckdb
 from bil.data import stats_mirror
 from bil.data.pilot_inputs import GameBox, PlayerBox, RawEvent, V3Game
 from bil.data.pilot_normalize import Row, Rows, leave_unresolved
+from bil.data.pilot_sources import sha256_file
 from bil.data.pilot_v3_native import SUFFIX, fold
 
 VERSION = "recovery-m15-1"
@@ -52,6 +56,23 @@ DESCRIPTIONS = ("HOMEDESCRIPTION", "NEUTRALDESCRIPTION", "VISITORDESCRIPTION")
 SHIFTS = (0, 3, 8, 24)
 # Larger corrections are not tried once some order passes.
 SMALL_SHIFT = 3
+BOX_LOG, BOX_CORRECTED = "player_game_logs.parquet", "box_plus_minus_corrected"
+# The box credited a score to a lineup without its shooter.
+BOX_CREDIT_ERROR = "box_credit_without_shooter"
+# One entry of a box correction's detail: player, logged value, corrected value.
+CORRECTION = re.compile(r"(\d+) (-?\d+)->(-?\d+)")
+CODES = (
+    "franchise_id_alias",
+    "player_id_alias",
+    "event_label_repair",
+    "period_marker_repair",
+    "official_line_score",
+    BOX_CORRECTED,
+    "event_order_repair",
+    "event_order_disputed",
+    BOX_CREDIT_ERROR,
+    "same_clock_credit_tie",
+)
 # Team IDs are above every player ID.
 TEAM_IDS = 1_610_000_000
 START, END, SUBSTITUTION, REBOUND = "12", "13", "8", "4"
@@ -340,7 +361,7 @@ def box_plus_minus(inputs: Inputs, evidence: Evidence) -> Inputs:
         return inputs
     changed = {p: roster[p].plus_minus for p in roster if roster[p] != inputs.roster[p]}
     detail = ", ".join(f"{p} {inputs.roster[p].plus_minus}->{v}" for p, v in changed.items())
-    return inputs.noted("box_plus_minus_corrected", detail, roster=roster)
+    return inputs.noted(BOX_CORRECTED, detail, roster=roster)
 
 
 def _description(event: RawEvent) -> str:
@@ -843,6 +864,69 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
     if disputed:
         notes = (*notes, ("event_order_disputed", f"{disputed} possessions left unresolved"))
     return _annotate(chosen, notes)
+
+
+def recovery_log(db: duckdb.DuckDBPyConnection, output: Path, tables: Path) -> dict[str, object]:
+    """What a build's manifest says about its repairs, by game."""
+    found = db.execute(
+        "SELECT i.game_id, i.code, i.detail FROM read_parquet(?) i JOIN read_parquet(?) r "
+        "USING (game_id) WHERE r.accepted AND i.code IN (SELECT unnest(?)) "
+        "ORDER BY i.game_id, i.issue_seq",
+        [str(output / "quality_issue.parquet"), str(output / "game_review.parquet"), list(CODES)],
+    ).fetchall()
+    return {
+        "version": VERSION,
+        "evidence": {
+            name: sha256_file(tables / f"{name}.parquet")
+            for name in ("line_score", "period_start", "box")
+        },
+        "games": [{"game_id": game, "code": code, "detail": text} for game, code, text in found],
+    }
+
+
+@contextmanager
+def corrected_snapshot(output: Path, snapshot: Path) -> Iterator[Path]:
+    """The snapshot, with the box plus-minus values this build's manifest says it corrected.
+
+    The checks compare plus-minus with the box log. In the corrected games that log cannot be
+    true: a team's values do not sum to five times its margin, or a free throw is credited to a
+    lineup without its shooter. The snapshot is never changed.
+    """
+    recovery = json.loads((output / "manifest.json").read_text(encoding="utf-8")).get("recovery")
+    corrections = {
+        code: [
+            (row["game_id"], int(player), int(old), int(new))
+            for row in (recovery or {}).get("games", [])
+            if row["code"] == code
+            for player, old, new in CORRECTION.findall(row["detail"].rpartition(": ")[2])
+        ]
+        for code in (BOX_CORRECTED, BOX_CREDIT_ERROR)  # the second is relative to the first
+    }
+    if not any(corrections.values()):
+        yield snapshot
+        return
+    with TemporaryDirectory() as temp, duckdb.connect() as db:
+        overlay = Path(temp)
+        for path in snapshot.iterdir():
+            if path.name != BOX_LOG:
+                (overlay / path.name).symlink_to(path.resolve())
+        db.execute("CREATE TABLE log AS SELECT * FROM read_parquet(?)", [str(snapshot / BOX_LOG)])
+        for rows in corrections.values():
+            if not rows:
+                continue
+            db.execute(
+                "CREATE OR REPLACE TABLE fix (game VARCHAR, player BIGINT, old BIGINT, new BIGINT)"
+            )
+            db.executemany("INSERT INTO fix VALUES (?, ?, ?, ?)", rows)
+            changed = db.execute(
+                "UPDATE log SET plus_minus = fix.new FROM fix "
+                "WHERE lpad(log.game_id::VARCHAR, 10, '0') = fix.game "
+                "AND log.player_id::BIGINT = fix.player AND log.plus_minus = fix.old"
+            ).fetchall()
+            if changed != [(len(rows),)]:
+                raise ValueError("A recorded box correction does not match the snapshot's box log")
+        db.execute("COPY log TO ? (FORMAT parquet)", [str(overlay / BOX_LOG)])
+        yield overlay
 
 
 def _annotate(rows: Rows, notes: Sequence[tuple[str, str]]) -> Rows:

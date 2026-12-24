@@ -374,7 +374,7 @@ class CreditChoice:
     current: TimedEvent
     options: tuple[TimedEvent, ...]
     # Same-clock states without the shooter. The box sometimes credits a free throw to the
-    # lineup its shooter had just joined (#933).
+    # lineup its shooter had just joined (#933), which is an error in the box.
     without_shooter: tuple[TimedEvent, ...] = ()
 
 
@@ -757,6 +757,7 @@ def normalize_game(
     control_ownership: bool = False,
     team_heaves: bool = False,
     credit_ties: bool = False,
+    box_errors: list[tuple[int, Counter[int]]] | None = None,
 ) -> Rows:
     """Normalize one game's parsed stream into the canonical pilot tables.
 
@@ -766,8 +767,11 @@ def normalize_game(
     unresolved by control evidence alone, not those a score also contradicts.
 
     With ``credit_ties`` (#933), a score whose same-clock credit the box cannot settle leaves its
-    possession unresolved instead of rejecting the game, and the box may credit a score to the
-    same-clock lineup its shooter had just joined. ``report`` counts them as ``credit_ties``.
+    possession unresolved instead of rejecting the game. ``report`` counts them as ``credit_ties``.
+
+    With a ``box_errors`` list (#933), the box may be found to credit a score to the same-clock
+    lineup its shooter had just joined, which cannot be right. The allocation keeps the shooter's
+    lineup, and the list receives the event and the box's error for each player.
     """
     scope: Row = {"game_id": game.game_id, "stream_revision": 1}
     teams = game.home_id, game.away_id
@@ -821,10 +825,15 @@ def normalize_game(
     try:
         credits = choose_box_credits(pm, roster, choices, tied)
     except GameIssue:
-        if not credit_ties:
+        if box_errors is None:
             raise
         credits = choose_box_credits(pm, roster, choices, tied, benched=True)
     for choice, option in credits:
+        if option in choice.without_shooter:
+            # The shooter was on court, so the box is wrong and the allocation stays.
+            assert box_errors is not None
+            box_errors.append((choice.current.source.event_num, _credit_change(choice, option)))
+            continue
         allocation = allocations[choice.allocation]
         allocation["credited_stint_seq"] = by_stint[option.seq]
         allocation["attribution_rule"] = "same_clock_box_credit"
