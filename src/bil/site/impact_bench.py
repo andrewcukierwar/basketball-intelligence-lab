@@ -379,7 +379,7 @@ def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> d
     e = Edition.open(root)
     ratings = morning_ratings(e)
     page = {
-        "season": SEASON, "model": e.manifest["model"], "url": SITE,
+        "season": SEASON, "model": e.manifest["model"], "url": SITE, "scale": SHOWN,
         "retrieved_at": json.loads(receipt.read_text())["retrieved_at"], "fetch_failed": failed,
         "boards": {k: board(folder, k, ratings) for k in BOARDS},
         "edition": sha256_file(e.export / "manifest.json"), "hib_sha256": held_files,

@@ -231,11 +231,11 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     few, many = {"games": 19, "rows": []}, {"games": 40, "rows": ["with the close"]}
     own = {k: {"games": 40, "rows": ["own"]} for k in ("week", "season")}
 
-    def pages(edition: str, held: str | None, schema: int = 2) -> Any:
+    def pages(edition: str, held: str | None, schema: int = 2, size: float = 0.86) -> Any:
         for name, page in (
             ("market", {"season": 2026, "schema": schema, "edition": edition, "windows": 1,
                         "bench": {"hib_sha256": held, "windows": {"week": few, "season": many}}}),
-            ("impact", {"season": "2026-27", "edition": now, **({"hib_sha256": "x"} if held else {}), "margins": own}),
+            ("impact", {"season": "2026-27", "scale": size, "edition": now, **({"hib_sha256": "x"} if held else {}), "margins": own}),
         ):  # fmt: skip
             (tmp_path / f"benchmarks/{name}.json").write_text(json.dumps(page))
         return build.yardsticks(e, s)
@@ -248,6 +248,7 @@ def test_rows_from_another_update_are_not_joined(tmp_path: Path) -> None:
     assert pages(now, "x", 1)[0]["windows"] is None
     market, board = pages("old", "x")
     assert board["margins"] == own and market["windows"] is None
+    assert pages(now, "x", size=1.0)[1] is None  # it scored ratings on another scale
 
 
 # --- closing lines ----------------------------------------------------------------------------

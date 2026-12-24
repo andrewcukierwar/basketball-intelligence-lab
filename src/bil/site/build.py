@@ -367,6 +367,8 @@ def yardsticks(e: Edition, s: Season) -> tuple[Made | None, Made | None]:
     """The market totals and the ratings table. Rows are joined only if made from the same files."""
     market = benchmark(e.root, "market", s.start)
     board = benchmark(e.root, "impact", f"{s.start}-{(s.start + 1) % 100:02d}")
+    if board and board.get("scale") != scale.SHOWN:
+        board = None  # it scored ratings that the site no longer shows
     now = sha256_file(e.export / "manifest.json")
     # Its windows may end on another day, or be from before the overlap rule.
     if market and (market.get("edition") != now or market.get("schema") != 2):

@@ -310,13 +310,13 @@ def trade(
 ) -> object:
     """``move=203999:LAL`` sends a player to a team, and ``move=203999:`` releases them.
 
-    ``sign=LAL:1.5:24`` adds someone who is on no team: rating per 100 and minutes a game.
+    ``sign=LAL:1.5:24`` adds someone who is on no team: rating per 100, as shown, and minutes a game.
     """
     found = [re.fullmatch(r"(\d{1,10}):([A-Z]{3}|)", m) for m in move]
     moves = {int(m[1]): m[2] for m in found if m}
     if len(moves) < len(move):
         raise HTTPException(422, "a move is a player and a team, and each player moves once")
-    new = [re.fullmatch(r"([A-Z]{3}):(-?\d{1,2}(?:\.\d)?):(\d{1,2})", s) for s in sign]
+    new = [re.fullmatch(r"([A-Z]{3}):(-?\d{1,2}(?:\.\d{1,2})?):(\d{1,2})", s) for s in sign]
     if not all(new):
         raise HTTPException(422, "a signing is a team, a rating and minutes")
     held = _night(edition)

@@ -382,8 +382,8 @@ export function Players({ data }) {
           </p>
           <p className="note">
             <b>Ratings are shown 14% closer to zero</b> than the model’s own. In
-            eight past seasons the model’s ratings were further apart than teams’
-            results. Forecasts do not change.
+            eight past seasons the model’s ratings were further apart than
+            teams’ results. Forecasts do not change.
           </p>
           <p className="note">
             <b>Impact is a rate and WAR is a count.</b> WAR turns the rating,
