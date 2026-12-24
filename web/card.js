@@ -12,9 +12,9 @@ export const KINDS = {
   explore: ["MODEL NUMBERS", "Estimates and season totals"],
 };
 const SANS =
-  '"Source Sans 3 Variable", "Source Sans 3 Variable Ext", Arial, sans-serif';
+  '"Libre Franklin Variable", "Libre Franklin Variable Ext", Arial, sans-serif';
 const SERIF =
-  '"Source Serif 4 Variable", "Source Serif 4 Variable Ext", Georgia, serif';
+  '"Newsreader Variable", "Newsreader Variable Ext", Georgia, serif';
 const INK = "#0d1220",
   PAPER = "#faf8f4",
   PAD = 28;
@@ -138,7 +138,7 @@ const KEPT = new Set(
 );
 const withExt = (family) =>
   family.replace(
-    /"(Source Sans 3|Source Serif 4) Variable"/,
+    /"(Libre Franklin|Newsreader|Fraunces) Variable"/,
     '"$1 Variable", "$1 Variable Ext"',
   );
 
@@ -282,7 +282,7 @@ export function card(root, edition, about, fonts = "") {
   for (const line of wrap(
     about.title,
     inner,
-    `650 24px "Source Serif 4 Variable", Georgia, serif`,
+    `650 24px "Newsreader Variable", Georgia, serif`,
   )) {
     text(
       PAD,
@@ -307,7 +307,7 @@ export function card(root, edition, about, fonts = "") {
     for (const line of wrap(
       part,
       inner,
-      '11.5px "Source Sans 3 Variable", Arial, sans-serif',
+      '11.5px "Libre Franklin Variable", Arial, sans-serif',
     )) {
       text(PAD, y, 11, line, 'fill="#46566b"');
       y += 15;

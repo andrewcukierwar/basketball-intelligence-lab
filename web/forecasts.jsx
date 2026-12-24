@@ -48,7 +48,7 @@ function Chance({ g, chance = g.chance }) {
   );
 }
 
-const MADE = {
+export const MADE = {
   before: "",
   after: " · Made after tip-off",
   unproven: " · Made by hand, so not proven to be from before tip-off",

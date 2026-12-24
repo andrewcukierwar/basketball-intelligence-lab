@@ -25,3 +25,15 @@
 ## Next actions
 
 The maintainer reviews it on port 5173. The name is "Basketball Intelligence Learning Lab" or "BILL" everywhere, by their decision.
+
+## Second round: a modern front page
+
+After feedback that the first version still felt dated, the front page was rebuilt. It replaces the parts above that it contradicts: Source Sans 3 and Source Serif 4 are gone, and so is the drawn portrait.
+
+- **Stories.** `stories.js` picks the lead and three smaller stories from the edition. A new best player leads; otherwise the best player and the largest surprise take turns by date. A surprise needs a gain larger than its 95% range. Every headline has a tested condition, and none uses a pronoun.
+- **Emblems.** `emblem.js` draws up to eight skill percentiles as petals of dots, with the team's color in the middle. A player without skills gets a plain disc and a note.
+- **Motion.** Dots rise from the projection to today's rating, then glide on a filter. One orange mark travels between players. All of it is off under `prefers-reduced-motion`.
+- **Type.** Libre Franklin for numbers and labels, Newsreader for text and headlines. A switch to Fraunces headlines shows only on the development server (`faces.jsx`); remove it once the maintainer has chosen.
+- The test that wanted table rows above the fold now wants the lead, chart and player there, because three stories stand between them and the table.
+- Found on the way: a card saved while the names faded in had faint names. Fixed in `card.jsx`, with a test.
+- Open: the maintainer's choice of font, then the same layout ideas for the other pages, which so far only have the new type and lines. Independent review has not happened.

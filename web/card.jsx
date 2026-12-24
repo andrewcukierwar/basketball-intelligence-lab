@@ -1,7 +1,7 @@
-import sans from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-wght-normal.woff2?url";
-import sansExt from "@fontsource-variable/source-sans-3/files/source-sans-3-latin-ext-wght-normal.woff2?url";
-import serif from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-opsz-normal.woff2?url";
-import serifExt from "@fontsource-variable/source-serif-4/files/source-serif-4-latin-ext-opsz-normal.woff2?url";
+import sans from "@fontsource-variable/libre-franklin/files/libre-franklin-latin-wght-normal.woff2?url";
+import sansExt from "@fontsource-variable/libre-franklin/files/libre-franklin-latin-ext-wght-normal.woff2?url";
+import serif from "@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url";
+import serifExt from "@fontsource-variable/newsreader/files/newsreader-latin-ext-opsz-normal.woff2?url";
 import React, { useContext, useRef, useState } from "react";
 import { card, citation, fileName, png, receipt } from "./card.js";
 import { About, Copy } from "./lib.jsx";
@@ -22,12 +22,12 @@ async function face(family, url) {
 async function fonts(text) {
   const wide = /[\u0100-\u024f\u1e00-\u1eff]/.test(text);
   const faces = await Promise.all([
-    face("Source Sans 3 Variable", sans),
-    face("Source Serif 4 Variable", serif),
+    face("Libre Franklin Variable", sans),
+    face("Newsreader Variable", serif),
     ...(wide
       ? [
-          face("Source Sans 3 Variable Ext", sansExt),
-          face("Source Serif 4 Variable Ext", serifExt),
+          face("Libre Franklin Variable Ext", sansExt),
+          face("Newsreader Variable Ext", serifExt),
         ]
       : []),
   ]);
@@ -62,6 +62,8 @@ export function Card({ title, kind, range, made, data, children }) {
   const out = async (type) => {
     say("Drawing…");
     try {
+      // What is still fading in or moving would be caught halfway.
+      for (const a of held.current.getAnimations({ subtree: true })) a.finish();
       const drawn = card(
         held.current,
         edition,

@@ -1,10 +1,11 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { Lines, Spark, ticks } from "./charts.jsx";
 import { Card } from "./card.jsx";
 import { Explained } from "./profile.jsx";
 import { profile } from "./ai.js";
 import { placeLabels } from "./labels.js";
-import { Portrait } from "./portrait.jsx";
+import { Drawn, Stories } from "./front.jsx";
+import { lead, standing } from "./stories.js";
 import {
   About,
   Copy,
@@ -43,8 +44,34 @@ function leader({ x, y, r, box, at }) {
   return `M${x + (to.x - x) * from} ${y + (to.y - y) * from}L${to.x} ${to.y}`;
 }
 
+/** The player under the pointer or the keyboard focus, in a small card by the dot. */
+function Hint({ p, x, y }) {
+  return (
+    <div
+      className={`hint-card ${x > 0.6 ? "left" : ""} ${y > 0.6 ? "above" : ""}`}
+      style={{ left: `${100 * x}%`, top: `${100 * y}%` }}
+      data-no-card=""
+      aria-hidden="true"
+    >
+      <b>{p.name}</b>
+      <span>{[p.team, position(p)].filter(Boolean).join(", ")}</span>
+      <p>
+        {signed(p.projection)} <i>→</i> <strong>{signed(p.net)}</strong>
+      </p>
+      <span>{against(p.change)}</span>
+    </div>
+  );
+}
+
 function Plot({ players, current, select }) {
   const [near, setNear] = useState(null);
+  const svg = useRef(null);
+  // Every dot starts on the dashed line, at its projection, and moves to today's rating.
+  const [risen, rise] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => rise(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const narrow = window.innerWidth < 700;
   const [width, height, left, right, top, bottom] = narrow
     ? [380, 340, 44, 12, 12, 48]
@@ -66,8 +93,10 @@ function Plot({ players, current, select }) {
   const across = ticks(x0, x1, narrow ? 6 : 9),
     up = ticks(y0, y1, 8);
   const [from, to] = [Math.max(x0, y0), Math.min(x1, y1)]; // the part of x = y that shows
-  const named = players.find((p) => p.id === near) ?? current;
+  const named = current;
+  const hovered = players.find((p) => p.id === near);
   const radius = (p) => (p.id === current.id ? 9 : 4.5) * (narrow ? 0.8 : 1);
+  const up0 = (p) => y(risen ? p.net : Math.max(y0, p.projection));
   const spot = (p) => ({
     key: p.id,
     name: p.name,
@@ -76,6 +105,18 @@ function Plot({ players, current, select }) {
     r: radius(p),
   });
   const dots = players.map(spot);
+  /** The player whose dot is nearest to the pointer, within reach of a finger. */
+  const nearest = (e) => {
+    const box = svg.current.getBoundingClientRect();
+    const scale = width / box.width;
+    const [px, py] = [
+      (e.clientX - box.left) * scale,
+      (e.clientY - box.top) * scale,
+    ];
+    const far = (d) => Math.hypot(d.x - px, d.y - py);
+    const best = dots.reduce((a, b) => (a && far(a) <= far(b) ? a : b), null);
+    return best && far(best) < 22 * scale ? best.key : null;
+  };
   const area = { x0: left, x1: width - right, y0: top, y1: height - bottom };
   const zones = [
     { x0: left, x1: left + size * 11, y0: top, y1: top + size * 1.8 },
@@ -101,84 +142,81 @@ function Plot({ players, current, select }) {
     { size, taken: [...zones, ...main.map((m) => m.box)], most: 2, lead: size },
   );
   return (
-    <svg
-      className="plot front"
-      viewBox={`0 0 ${width} ${height}`}
-      role="group"
-      aria-label="Season impact against starting projection"
-    >
-      {up.at.map((t) => (
-        <g key={t}>
-          <path className="grid" d={`M${left} ${y(t)}H${width - right}`} />
-          <path className="axis" d={`M${left - 6} ${y(t)}H${left}`} />
-          <text x={left - 12} y={y(t) + size * 0.32} textAnchor="end">
-            {signed(t, up.digits)}
-          </text>
-        </g>
-      ))}
-      {across.at.map((t) => (
-        <g key={t}>
-          <path className="grid" d={`M${x(t)} ${top}V${height - bottom}`} />
-          <path className="axis" d={`M${x(t)} ${height - bottom}v6`} />
-          <text x={x(t)} y={height - bottom + size + 9} textAnchor="middle">
-            {signed(t, across.digits)}
-          </text>
-        </g>
-      ))}
-      <path
-        className="axis"
-        d={`M${left} ${top}V${height - bottom}H${width - right}`}
-      />
-      <path
-        className="reference"
-        d={`M${x(from)} ${y(from)}L${x(to)} ${y(to)}`}
-      />
-      <text
-        transform={`translate(${size * 0.85} ${(height - bottom) / 2}) rotate(-90)`}
-        textAnchor="middle"
+    <div className="plotted">
+      <svg
+        ref={svg}
+        className="plot front"
+        onPointerMove={(e) => e.pointerType === "mouse" && setNear(nearest(e))}
+        onPointerLeave={() => setNear(null)}
+        onClick={(e) => {
+          const id =
+            nearest(e) ?? (e.target.dataset.id && Number(e.target.dataset.id));
+          if (id != null) select(id);
+        }}
+        viewBox={`0 0 ${width} ${height}`}
+        role="group"
+        aria-label="Season impact against starting projection"
       >
-        Season impact
-      </text>
-      <text x={(width + left) / 2} y={height - 6} textAnchor="middle">
-        Starting projection
-      </text>
-      <text className="zone" x={left + 10} y={top + size * 1.2}>
-        Beating the projection
-      </text>
-      <text
-        className="zone"
-        x={width - right - 8}
-        y={height - bottom - 10}
-        textAnchor="end"
-      >
-        Falling short
-      </text>
-      {named.projection != null && (
-        <ellipse
-          className="halo"
-          cx={x(named.projection)}
-          cy={y(named.net)}
-          rx={narrow ? 11 : 15}
-          ry={narrow ? 11 : 15}
+        {up.at.map((t) => (
+          <g key={t}>
+            <path className="grid" d={`M${left} ${y(t)}H${width - right}`} />
+            <path className="axis" d={`M${left - 6} ${y(t)}H${left}`} />
+            <text x={left - 12} y={y(t) + size * 0.32} textAnchor="end">
+              {signed(t, up.digits)}
+            </text>
+          </g>
+        ))}
+        {across.at.map((t) => (
+          <g key={t}>
+            <path className="grid" d={`M${x(t)} ${top}V${height - bottom}`} />
+            <path className="axis" d={`M${x(t)} ${height - bottom}v6`} />
+            <text x={x(t)} y={height - bottom + size + 9} textAnchor="middle">
+              {signed(t, across.digits)}
+            </text>
+          </g>
+        ))}
+        <path
+          className="axis"
+          d={`M${left} ${top}V${height - bottom}H${width - right}`}
         />
-      )}
-      {[...players]
-        .sort((a, b) => (a.id === current.id) - (b.id === current.id))
-        .map((p) => (
+        <path
+          className="reference"
+          d={`M${x(from)} ${y(from)}L${x(to)} ${y(to)}`}
+        />
+        <text
+          transform={`translate(${size * 0.85} ${(height - bottom) / 2}) rotate(-90)`}
+          textAnchor="middle"
+        >
+          Season impact
+        </text>
+        <text x={(width + left) / 2} y={height - 6} textAnchor="middle">
+          Starting projection
+        </text>
+        <text className="zone" x={left + 10} y={top + size * 1.2}>
+          Beating the projection
+        </text>
+        <text
+          className="zone"
+          x={width - right - 8}
+          y={height - bottom - 10}
+          textAnchor="end"
+        >
+          Falling short
+        </text>
+        {players.map((p) => (
           <circle
             key={p.id}
+            data-id={p.id}
             role="button"
             tabIndex="0"
             aria-label={p.name}
             aria-pressed={current.id === p.id}
+            className={near === p.id ? "near" : undefined}
             cx={x(p.projection)}
-            cy={y(p.net)}
-            r={radius(p)}
-            onPointerEnter={() => setNear(p.id)}
-            onPointerLeave={() => setNear(null)}
-            onFocus={() => setNear(p.id)}
+            cy={up0(p)}
+            r={narrow ? 3.6 : 4.5}
+            onFocus={(e) => e.target.matches(":focus-visible") && setNear(p.id)}
             onBlur={() => setNear(null)}
-            onClick={() => select(p.id)}
             onKeyDown={(e) => {
               if (["Enter", " "].includes(e.key)) {
                 e.preventDefault();
@@ -187,20 +225,39 @@ function Plot({ players, current, select }) {
             }}
           />
         ))}
-      {[...others, ...main].map((l) => (
-        <g key={l.key}>
-          <path className="leader" d={leader(l)} />
-          <text
-            className={l.key === named.id ? "name" : "outlier"}
-            x={l.at.x}
-            y={l.at.y}
-            textAnchor={l.at.anchor}
-          >
-            {l.name}
-          </text>
-        </g>
-      ))}
-    </svg>
+        {named.projection != null &&
+          ["halo", "marker"].map((part) => (
+            <ellipse
+              key={part}
+              className={part}
+              cx={x(named.projection)}
+              cy={up0(named)}
+              rx={(part === "halo" ? 15 : 9) * (narrow ? 0.8 : 1)}
+              ry={(part === "halo" ? 15 : 9) * (narrow ? 0.8 : 1)}
+            />
+          ))}
+        {[...others, ...main].map((l) => (
+          <g key={`${l.key} ${l.at.x} ${l.at.y}`} className="label">
+            <path className="leader" d={leader(l)} />
+            <text
+              className={l.key === named.id ? "name" : "outlier"}
+              x={l.at.x}
+              y={l.at.y}
+              textAnchor={l.at.anchor}
+            >
+              {l.name}
+            </text>
+          </g>
+        ))}
+      </svg>
+      {hovered && (
+        <Hint
+          p={hovered}
+          x={x(hovered.projection) / width}
+          y={y(hovered.net) / height}
+        />
+      )}
+    </div>
   );
 }
 
@@ -223,15 +280,15 @@ const position = (p) =>
 function Spotlight({ p }) {
   return (
     <aside aria-live="polite">
-      <Portrait team={p.team} />
+      <Drawn p={p} />
       <h2>{p.name}</h2>
       <p className="who">
         {[p.team, position(p), p.type].filter(Boolean).join(" • ")}
       </p>
-      <dl>
+      <dl className="shift">
         {[
-          ["Preseason projection", p.projection],
-          ["Season impact", p.net],
+          ["Projected", p.projection],
+          ["Now", p.net],
         ].map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
@@ -253,12 +310,31 @@ function Spotlight({ p }) {
   );
 }
 
+/** A rating with a short bar from zero, on one scale for the whole table. */
+function Meter({ value, low, high }) {
+  const at = (v) => (100 * (v - low)) / (high - low);
+  return (
+    <span className="meter">
+      <i aria-hidden="true" style={{ "--zero": `${at(0)}%` }}>
+        <u
+          className={value < 0 ? "minus" : "plus"}
+          style={{
+            left: `${at(Math.min(0, value))}%`,
+            width: `${Math.abs(at(value) - at(0))}%`,
+          }}
+        />
+      </i>
+      <b>{signed(value)}</b>
+    </span>
+  );
+}
+
 const rating = ([key, title]) => ({
   key,
   title,
-  show: (p) => (key === "net" ? <b>{signed(p[key])}</b> : signed(p[key])),
+  show: (p) => signed(p[key]),
 });
-const columns = [
+const columnsFor = ([low, high]) => [
   { key: "rank", title: "Rank", up: true },
   {
     key: "name",
@@ -273,7 +349,14 @@ const columns = [
     ["net", "Impact"],
     ["projection", "Projection"],
     ["change", "Change"],
-  ].map(rating),
+  ].map((c) =>
+    c[0] === "net"
+      ? {
+          ...rating(c),
+          show: (p) => <Meter value={p.net} low={low} high={high} />,
+        }
+      : rating(c),
+  ),
   {
     key: "war",
     title: "WAR",
@@ -318,6 +401,11 @@ export function Players({ data }) {
       rank: i + 1,
       change: p.projection == null ? null : p.net - p.projection,
     }));
+  // The lead does not follow the filters below it; it is the day's.
+  const [regular] = useState(floor);
+  const regulars = data.players.filter((p) => p.minutes >= regular);
+  const story = lead(data.players, regulars, edition.day);
+  const about = data.players.find((p) => p.id === story?.id);
   const rows = sorted(
     ranked.filter(
       (p) =>
@@ -327,8 +415,10 @@ export function Players({ data }) {
     sort,
   );
   const plotted = rows.filter((p) => p.projection != null);
-  const current = rows.find((p) => p.id === id) ?? rows[0];
+  const current = rows.find((p) => p.id === (id ?? story?.id)) ?? rows[0];
   const place = rows.indexOf(current);
+  const nets = ranked.map((p) => p.net);
+  const columns = columnsFor([Math.min(0, ...nets), Math.max(1, ...nets)]);
   const visible = all ? rows : rows.slice(0, Math.max(PAGE, place + 1));
   const reset = () => {
     filter("");
@@ -340,13 +430,20 @@ export function Players({ data }) {
       <section className="story">
         <div>
           <small>
-            Player impact <i>/</i> {edition.season.replace("-", "–")}
+            {new Date(edition.day + "T12:00:00Z").toLocaleDateString("en-US", {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+              timeZone: "UTC",
+            })}
           </small>
-          <h1>Who’s beating their projection?</h1>
-          <p className="lede">
-            Season impact versus preseason expectations, in points per 100
-            possessions.
-          </p>
+          <h1>{story?.headline ?? "Who’s beating their projection?"}</h1>
+          {about && (
+            <p className="lede">
+              {standing(about)}
+              {regular > 0 && ` Counts players with ${regular}+ minutes.`}
+            </p>
+          )}
           {plotted.length ? (
             <Card
               title="Season impact against starting projection"
@@ -373,9 +470,37 @@ export function Players({ data }) {
         </div>
         {current && <Spotlight p={current} />}
       </section>
+      <Stories players={data.players} />
       <div className="heading">
         <h2>Player ratings</h2>
         <div className="controls">
+          <span>
+            Show{" "}
+            <select
+              aria-label="Position"
+              value={spot}
+              onChange={(e) => setSpot(e.target.value)}
+            >
+              <option value="">all positions</option>
+              {Object.entries(POSITIONS).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name.toLowerCase()}s
+                </option>
+              ))}
+            </select>{" "}
+            with{" "}
+            <select
+              aria-label="Minutes played"
+              value={floor}
+              onChange={(e) => setFloor(Number(e.target.value))}
+            >
+              {FLOORS.map((f) => (
+                <option key={f} value={f}>
+                  {f ? `${f}+ minutes` : "any minutes"}
+                </option>
+              ))}
+            </select>
+          </span>
           <input
             type="search"
             aria-label="Filter players"
@@ -383,29 +508,6 @@ export function Players({ data }) {
             value={query}
             onChange={(e) => filter(e.target.value)}
           />
-          <select
-            aria-label="Position"
-            value={spot}
-            onChange={(e) => setSpot(e.target.value)}
-          >
-            <option value="">All positions</option>
-            {Object.entries(POSITIONS).map(([key, name]) => (
-              <option key={key} value={key}>
-                {name}s
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Minutes played"
-            value={floor}
-            onChange={(e) => setFloor(Number(e.target.value))}
-          >
-            {FLOORS.map((f) => (
-              <option key={f} value={f}>
-                {f ? `${f}+ minutes` : "Any minutes"}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
       {!current ? (

@@ -1,6 +1,6 @@
-import "@fontsource-variable/source-sans-3";
-import "@fontsource-variable/source-serif-4/opsz.css";
-import "@fontsource-variable/source-serif-4/opsz-italic.css";
+import "@fontsource-variable/libre-franklin";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { About, Edition, Load, shortDay, useApi } from "./lib.jsx";
@@ -18,6 +18,7 @@ import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
 import { Search } from "./search.jsx";
 import { Styles } from "./styles.jsx";
+import { Faces } from "./faces.jsx";
 import "./style.css";
 
 const routes = {
@@ -235,6 +236,7 @@ function App() {
           </About>
         </Edition>
       </main>
+      {import.meta.env.DEV && <Faces />}
       <footer>
         <p>
           <b>JALEN</b> stands for Joint Adaptive Latent Estimation of Net

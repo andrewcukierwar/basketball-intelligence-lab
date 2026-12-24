@@ -1,12 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { markdown, page } from "./ai.js";
 
-export const signed = (n, digits = 1) => {
-  if (n == null) return "—";
-  const text = Math.abs(n).toFixed(digits);
-  return (Number(text) === 0 ? "" : n > 0 ? "+" : "−") + text;
-};
-export const percent = (n) => `${Math.round(100 * n)}%`;
+export { percent, signed } from "./numbers.js";
 export const shortDay = (day) =>
   new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
     month: "short",
