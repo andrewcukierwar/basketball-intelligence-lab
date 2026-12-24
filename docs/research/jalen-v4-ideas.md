@@ -10,14 +10,16 @@
 ## What the first two rounds taught
 
 - v10, BIL-Joint, v2 and boosted corrections all end within 0.02 of each other. They share one design: points per possession, spread evenly over ten players, plus a box-score prior. More tuning of that design is not the answer.
-- The four-factor test in #917 asked only who was **on the floor** when a turnover or rebound happened. It never used **who did it**. That is a much weaker model than #916 describes, so its null result does not settle #916.
+- The four-factor test in #917 filtered turnovers, shot chances and free throws separately, each with its own
+  box prior, but only as **extras added to** the scalar ratings. It never tried what #916 asks for: pieces with
+  their own learning speeds that **add up to and replace** the scalar. That is still open.
 - Possession likelihood, realized minutes and rating spread can each fake a gain. Every idea below is judged on games.
 
 ## The ten
 
 | # | Idea | Borrowed from | Why it could matter | Test |
 | ---: | --- | --- | --- | --- |
-| 1 | **Possession as a chain.** Turnover, then shot zone or foul, then make, then rebound, then a second chance. Each player has a skill at each step, learned from the events he is credited with *and* from the floor results. Points come out of the chain. | Oliver's *Basketball on Paper*; baseball's run values by plate-appearance outcome | Turnovers, rebounds and shot choice settle in weeks, shooting takes seasons. One scalar forces one speed on all | Component ratings against scalar ratings on future games |
+| 1 | **Possession as a chain.** Turnover, then shot zone or foul, then make, then rebound, then a second chance. Each player has a rating at each step with its own noise and drift, from his own box events *and* floor results. The steps add up to his rating. | Oliver's *Basketball on Paper*; baseball's run values by plate-appearance outcome | Turnovers, rebounds and shot choice settle in weeks, shooting takes seasons. One scalar forces one speed on all | Component ratings against scalar ratings on future games |
 | 2 | **Skill filters, one per stat**, each with its own learning speed, opponent and age effects, then weights to points | Baseball projections (Marcel, ZiPS); EPM's "estimated skills" | Today every box stat fades at the same two speeds | Next-game stat error, then the rebuilt box prior |
 | 3 | **Usage has to add to 100%.** When a star sits, his shots go to others at a cost in efficiency | Oliver's skill curves; Hollinger's usage and true shooting | The model gives teammates the same value whoever is out | Games with a high-usage absence |
 | 4 | **Train on what should have happened.** Judge and fit the game layer on luck-adjusted margins, then calibrate to real ones | Expected goals in soccer; EPA in football | Shooting luck is about half of a margin's noise. Less noise gives better weights from the same games | Same head, different training target |
