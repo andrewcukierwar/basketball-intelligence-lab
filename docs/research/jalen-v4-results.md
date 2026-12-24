@@ -19,4 +19,42 @@ Game R² is out-of-season R² for luck-adjusted points per 100, one row per team
 
 Ideas 2, 7 and 9 with v2 reach 0.1788. About 0.0014 of that is new to the game head, or roughly 0.01 RMSE.
 
-Channel data are missing for 2011-12, 2013-14 and 2017-18, where the pieces were filled from total points. Fixing that comes before tuning idea 1.
+Channel data are missing for 2011-12, 2013-14 and 2017-18 because those seasons have no canonical possession rows. They cannot be rebuilt, so the pieces stay filled from total points there.
+
+## Where accuracy could still come from
+
+All figures are for 2018-19 to 2024-25. "At most" uses information nobody has before the game.
+
+| Source | RMSE it could add, at most |
+| --- | --- |
+| Ratings that know every later game | about 0.06 (game R² 0.1756 to 0.1855), mostly in the first 60 days |
+| Knowing exactly who sits | about 0.002 |
+| Knowing how long everyone plays | about 0.005 |
+| Extra terms in the game head | about 0.00 |
+
+v2 scores 13.215 at T-30 and the closing line 13.202. No rebuilt rating beat v2: skill-based priors raised the possession likelihood of v2's three targets by 92 to 135, yet games got worse by 0.015 [+0.005, +0.026].
+
+## Yardstick check on EPM, 2026-27 (diagnosis only)
+
+- The displayed forecasts have not changed since they were archived: 171 of 171 match. Every capture came after the games it covers.
+- They do not use minutes actually played. Beyond the closing line, their weight on the minutes surprise is -0.002 ± 0.059 (240 games).
+- On those 240 games EPM beats the line by 0.186 [-0.407, +0.035]. The lead is probably real, but its size is uncertain.
+
+None of this feeds a design choice.
+
+## The ledger: four pieces that add up exactly
+
+1. Each piece (turnovers, rebounds, shot quality, shot making) gets a prior from its own box prior, the player signals, the per-stat skills and the shot-value prior, learned walk-forward on that piece's outcomes. This cut the plain sum's gap to v2 from +0.050 to +0.030 at T-30, and from +0.049 to +0.013 on actual minutes.
+2. Each piece is sized, and v2's leftover is shared out, with weights from earlier seasons.
+
+| | Turnovers | Rebounds | Shot quality | Shot making |
+| --- | ---: | ---: | ---: | ---: |
+| Size, offense / defense | 0.93 / 0.88 | 0.97 / 0.88 | 1.06 / 0.92 | 0.98 / 0.87 |
+| Share of leftover, offense / defense | 0.05 / 0.06 | 0.27 / 0.11 | 0.47 / 0.50 | 0.22 / 0.33 |
+| Gain on its own outcome, raw to finished | 1628 to 1643 | 1218 to 1225 | 1527 to 1518 | 660 to 670 |
+
+Before sharing, the pieces match v2 at 0.986 on both ends, and the leftover's standard deviation is 0.49 on offense and 0.26 on defense. The finished rating **is** v2's rating, so it is exactly as accurate as v2.
+
+The game formula can be readable too. Rating gap, home court, back-to-backs and a no-fans term score 13.228, against 13.215 for the full head. The difference is +0.013 [-0.016, +0.045]. Without back-to-backs or the no-fans term it is 13.274.
+
+The terms and settings were chosen on these same seasons, so these numbers are optimistic.
