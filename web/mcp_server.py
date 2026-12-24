@@ -204,7 +204,7 @@ def simulate_trade(
 ) -> dict[str, Any]:
     """What a trade does to each team's wins now and in the next five seasons, with 80% ranges, and
     to payrolls if this computer's owner shares them. Every move of the trade must be listed. Past trades moved
-    only about two thirds of what ratings say, and less lately; the numbers allow for the first."""
+    only about three quarters of what ratings say, and less lately; the numbers allow for the first."""
 
     def made(edition: str | None) -> dict[str, Any]:
         found = _dict(api.trade([f"{m.player}:{m.team}" for m in moves], [], edition))

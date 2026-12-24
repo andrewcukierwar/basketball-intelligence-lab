@@ -1926,3 +1926,15 @@ V2 remains the event source of record.
 - **Consequences.** The maintainer must approve a live lineup feed, any tip-off job and any change to displayed ratings. A new model candidate needs data that did not choose it, which now means 2026-27 forecasts made in advance.
 - **Unchanged:** v1, v10, enrollment, live jobs, ADR-0051 and ADR-0084.
 - **Links:** [result](research/jalen-v2.md), [protocol](research/jalen-v2-protocol.md), [diagnosis](research/m14-forensics.md), [tip-off forecasts](research/m14-tipoff.md), [#909](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/909), [#913](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/913), [#915](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/915), [#916](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/916)
+
+## ADR-0118 — Show player ratings 14% closer to zero (#909)
+
+- **Status.** Accepted, 2026-12-23. The maintainer approved smaller displayed ratings. **Evidence class:** Original (method), Experimental (result).
+- **Context.** JALEN v1's ratings are too far apart. On HIB's rules with this project's box scores, team margins moved less than the ratings said in each of eight seasons (slopes 0.76 to 0.95). ADR-0117 mentions 0.79; that was JALEN v2's.
+- **Decision.**
+  - The site multiplies every JALEN rating, its range, its parts and the replacement level by 0.86. That is the slope through zero over 2018-19 to 2025-26 together (season bootstrap 0.82 to 0.90). No 2026-27 result was used.
+  - With a scale learned only on earlier seasons, the average team error fell from 1.77 to 1.66 over 2019-20 to 2025-26, and in six of seven seasons.
+  - The table on `/research/ratings` scores JALEN as shown.
+- **Consequences.** WAR is about 14% smaller. Trades, forecasts, exports and seals do not change. A new rating model needs its own scale.
+- **Unchanged:** the model, ADR-0113, ADR-0114 and ADR-0117.
+- **Links:** [site guide](site.md#players), [diagnosis](research/m14-forensics.md), [#909](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/909)
