@@ -1,8 +1,8 @@
-"""Remove the large files of old runs, so that the disk does not fill up (#907, ADR-0115).
+"""Remove the large files of old runs, so that the disk does not fill up (#907, ADR-0115, ADR-0120).
 
 The runner calls this after each finished nightly build. The last ``KEEP`` days with a whole build
-stay, or ``KEEP_IF_FULL`` when the disk is short of room. From an older run only ``LARGE`` goes:
-named files that the run can make again. Everything else stays for good, above all
+stay. From an older run only ``LARGE`` goes: named files that the run can make again. Everything
+else stays for good, above all
 
 * ``exports/``: the sealed forecasts, their manifests and signatures. Nothing here touches it.
 * ``done.json``, which ties a run to its export, and all receipts, settings and logs;
@@ -31,7 +31,7 @@ from typing import Any
 from bil.data.pilot_sources import sha256_file
 from bil.live import export
 
-KEEP, KEEP_IF_FULL = 14, 7  # days with a whole nightly build
+KEEP = 7  # days with a whole nightly build
 #: What a run can make again from what stays. A new large file must be added here to be removed.
 LARGE = frozenset({
     "asked.pkl", "attribution.parquet", "day.pkl", "debuts.parquet", "filter.pkl", "impact.json",

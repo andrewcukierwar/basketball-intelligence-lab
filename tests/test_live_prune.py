@@ -300,18 +300,15 @@ def test_links_are_removed_and_never_followed(season: Path, tmp_path_factory: An
     assert (season / "runs/notes-of-mine").is_dir()
 
 
-def test_the_runner_keeps_fewer_days_on_a_full_disk(season: Path, monkeypatch: Any) -> None:
+def test_the_runner_keeps_seven_days(season: Path, monkeypatch: Any) -> None:
     for i in range(10, 16):
         make(season, FIRST + timedelta(days=i))
-    free = SimpleNamespace(free=100e9)
-    monkeypatch.setattr(run.shutil, "disk_usage", lambda _: free)
+    monkeypatch.setattr(run.shutil, "disk_usage", lambda _: SimpleNamespace(free=100e9))
     assert run.tidy(season) == []
     assert (
-        "pruned 4 runs and 2 site editions from before 2026-12-03; 100 GB free"
+        "pruned 18 runs and 9 site editions from before 2026-12-10; 100 GB free"
         in (season / "live.log").read_text()
     )
-    free.free = 30e9
-    run.tidy(season)
     assert prune.plan(season, 7).remove == {}
     monkeypatch.setattr(prune, "plan", lambda *_: 1 / 0)
     assert run.tidy(season) == ["old runs were not pruned"]  # told, and the run goes on
