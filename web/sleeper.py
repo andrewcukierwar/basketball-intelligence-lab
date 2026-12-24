@@ -210,8 +210,10 @@ class League:
                     "begun": begun, "over": g["status"] == "complete",
                 })  # fmt: skip
         self.boxes: dict[tuple[str, str], float] = {}
+        self.sides: dict[str, dict[str, str]] = {}  # each player's games, also missed ones, by team
         for s in raw["stats"]:
             line = s.get("stats") or {}
+            self.sides.setdefault(str(s["player_id"]), {})[str(s["game_id"])] = s.get("team") or ""
             if line.get("min"):
                 self.boxes[str(s["player_id"]), str(s["game_id"])] = round(
                     sum(w * float(line.get(k) or 0) for k, w in self.scoring.items()), 2
@@ -234,7 +236,7 @@ class League:
         q, p = self.players.get(sid, {}), self.ours.get(sid)
         team, tag = q.get("team"), q.get("injury_status")
         slate = self.slate.get(team or "", {})
-        games = self._games(sid, slate.get(self.week, []))
+        games = self._games(sid, team or "", slate.get(self.week, []))
         done, left = [g for g in games if g["over"]], [g for g in games if not g["begun"]]
         live = any(g["begun"] and not g["over"] for g in games)
         streak = self._streak(sid, p["missed"] if p else 0, games)
@@ -264,6 +266,8 @@ class League:
             "positions": q.get("fantasy_positions") or [], "tag": tag,
             "mean": p and round(points(p["rates"], self.scoring) * p["minutes"] / 36, 1),
             "live": live, "games": games,
+            "scoring": next((self.boxes[sid, g["id"]] for g in games
+                             if g["begun"] and not g["over"] and (sid, g["id"]) in self.boxes), None),
             "left": [{k: g[k] for k in ("day", "tip", "opponent")} for g in left],
             "last": last and {
                 "day": last["day"], "opponent": last["opponent"],
@@ -277,17 +281,17 @@ class League:
         }  # fmt: skip
         return self.sheets[sid]
 
-    def _games(self, sid: str, own: list[Row]) -> list[Row]:
-        """The week's games of the player's team, or what was played for another team before a trade."""
-        listed = {g["id"] for g in own}
-        old = {
-            g["id"]: g for weeks in self.slate.values() for g in weeks.get(self.week, [])
-            if g["id"] not in listed and (sid, g["id"]) in self.boxes
-        }  # fmt: skip
+    def _games(self, sid: str, team: str, own: list[Row]) -> list[Row]:
+        """The player's week. After a trade, the old team's games until then and the new one's since."""
+        seen = self.sides.get(sid, {})
+        old = [
+            g for other in {*seen.values()} - {team}
+            for g in self.slate.get(other, {}).get(self.week, []) if seen.get(g["id"]) == other
+        ]  # fmt: skip
         if not old:
             return own
-        moved = max(g["day"] for g in old.values())
-        return sorted(old.values(), key=lambda g: g["day"]) + [g for g in own if g["day"] > moved]
+        new = [g for g in own if not g["over"] or g["id"] in seen]
+        return sorted(old + new, key=lambda g: g["day"])
 
     def _streak(self, sid: str, missed: int, games: list[Row]) -> int:
         """Team games missed in a row until now: this week's boxes, and the edition before them."""
@@ -348,11 +352,16 @@ class League:
             return {"advice": "locked", "worth": r["locked"]["points"], "edge": None}
         if r["slot"] is None:
             return {"advice": "bench", "worth": wait, "edge": None}
-        if r["live"] and r["tag"] in SITTING:
+        if r["live"] and r["tag"] in SITTING and r["scoring"] is None:
             return {"advice": "ahead", "worth": wait, "edge": None}
         if r["live"]:
-            # no score to judge yet; the usual one stands in
-            return {"advice": "playing", "worth": max(wait, r["mean"] or 0.0), "edge": None}
+            # no final score to judge yet; the usual one stands in, unless the player is hurt
+            usual = 0.0 if r["tag"] in SITTING else r["mean"] or 0.0
+            return {
+                "advice": "playing",
+                "worth": max(wait, usual, r["scoring"] or 0.0),
+                "edge": None,
+            }
         if not r["left"]:
             return {"advice": "over", "worth": scored or 0.0, "edge": None}
         if scored is None:

@@ -548,7 +548,12 @@ def sleeper(players: list[dict[str, Any]]) -> tuple[dict[str, object], dict[str,
     ]  # fmt: skip
 
     def box(sid: str, game: str, pts: int) -> dict[str, object]:
-        return dict(player_id=sid, game_id=game, stats=dict(min=33.0, pts=pts, reb=4, ast=2))
+        return dict(
+            player_id=sid,
+            game_id=game,
+            team=who[sid]["team"],
+            stats=dict(min=33.0, pts=pts, reb=4, ast=2),
+        )
 
     def roster(number: int, held: list[int], starters: list[int]) -> dict[str, object]:
         return dict(

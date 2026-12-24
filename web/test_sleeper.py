@@ -188,9 +188,26 @@ def test_a_player_ruled_out_brings_nothing_during_the_game() -> None:
 
 def test_a_trade_keeps_the_score() -> None:
     data = raw()
-    data["players"]["100"]["team"] = "OKC"  # which also played on the 22nd
+    tuesday = {**data["schedule"][0], "game_id": "950", "date": "2026-12-23"}
+    data["schedule"].append(tuesday | {"home": {"team": "OKC"}, "away": {"team": "MIA"}})
+    data["players"]["100"]["team"] = "OKC"  # whose game on the 23rd came before the trade
     found = who(advise(data), "Ellis Cole")
-    assert found["last"]["points"] == 60 and found["advice"] == "lock"
+    assert found["advice"] == "lock"
+    assert found["last"] == {"day": "2026-12-22", "opponent": "vs BOS", "points": 60}
+    data["stats"].append(dict(player_id="100", game_id="950", team="OKC", stats={}))
+    assert who(advise(data), "Ellis Cole")["last"]["points"] is None  # already there, and sat out
+
+
+def test_an_injury_during_the_game_keeps_the_points() -> None:
+    data = raw()
+    data["schedule"][2]["status"] = "in_game"
+    data["schedule"] = [g for g in data["schedule"] if g["game_id"] != "906"]
+    data["players"]["100"]["injury_status"] = "Out"
+    data["stats"].append(
+        dict(player_id="100", game_id="902", team="NYK", stats=dict(min=9.0, pts=14))
+    )
+    found = who(advise(data), "Ellis Cole")
+    assert (found["advice"], found["worth"]) == ("playing", 14)
 
 
 def test_back_on_the_court_is_back() -> None:
