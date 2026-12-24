@@ -1973,3 +1973,14 @@ V2 remains the event source of record.
 - **Consequences.** Offensive stars rise by up to about 0.5 and defense hardly moves. Forecasts, trades, exports and seals do not change. A new rating model needs its own scales. Benchmark files and the library of past seasons must be made again.
 - **Supersedes** ADR-0118.
 - **Links:** [results](research/side-scales-921.md), [site guide](site.md#players), [#921](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/921)
+
+## ADR-0122 — Advice for a Sleeper league from our own projections (#927)
+
+- **Status.** Accepted, 2026-12-24. The maintainer asked for lock-in advice and pickups. **Evidence class:** Original (method), Experimental (result).
+- **Decision.**
+  - The web server reads the league from Sleeper when the page opens, because locks and scores change by the hour. It is the only page that asks another site.
+  - It only reads. The member's key stays on the server and goes to sleeper.com alone. The league and user name live outside this public repository.
+  - Lock when a score beats the expected value of the games left. Pickups are ranked by what they add to the best legal lineup after a drop.
+- **Evidence.** On 2023-24 to 2025-26 the rule brought 33.29 points per player and week, against 33.14 for locking anything above average and 25.20 for never locking.
+- **Consequences.** Site schema 1.14 adds `schedule.json` and offensive rebounds. The nightly runner must run this version, or the server refuses its editions.
+- **Links:** [results](research/lock-in-927.md), [site guide](site.md#sleeper-927), [#927](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/927)

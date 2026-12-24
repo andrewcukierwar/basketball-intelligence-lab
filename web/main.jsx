@@ -24,6 +24,7 @@ import { Props } from "./props.jsx";
 import { Movers } from "./movers.jsx";
 import { Players, Profile } from "./players.jsx";
 import { Team, Teams } from "./teams.jsx";
+import { Sleeper } from "./sleeper.jsx";
 import { Explore } from "./explore.jsx";
 import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
@@ -50,6 +51,11 @@ const section = path.startsWith("/players/")
         : path;
 
 const tools = [
+  [
+    "/research/sleeper",
+    "Sleeper: lock-ins and pickups",
+    "For your Lock-In league: which scores to lock in, which to pass on, and the free agents who would help your lineup most.",
+  ],
   [
     "/research/movers",
     "Movers and surprises",
@@ -154,6 +160,7 @@ const ONLY_NOW = {
     "It is about today’s rosters, salaries and schedule.",
   ],
   "/research/props": ["Player chances", "It is about today’s games."],
+  "/research/sleeper": ["Sleeper", "It is about your league’s current week."],
   "/research/ratings": [
     "Player ratings compared",
     "The other public ratings were saved every morning only from this season on.",
@@ -224,6 +231,7 @@ function Page({ edition }) {
     );
   if (path === "/research/fantasy")
     return <Load url="/api/fantasy">{(data) => <Fantasy data={data} />}</Load>;
+  if (path === "/research/sleeper") return <Sleeper />;
   if (path === "/research/live") return <InPlay />;
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;

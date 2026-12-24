@@ -16,11 +16,13 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-SERVER = ("api.py", "hosted.py", "loader.py", "llms.md")
+SERVER = ("api.py", "hosted.py", "loader.py", "sleeper.py", "llms.md")
 SHARED = (
     "__init__.py",
     "inplay.py",
     "inplay.json",
+    "lockin.py",
+    "lockin.json",
     "props.py",
     "roster.py",
     "scale.py",

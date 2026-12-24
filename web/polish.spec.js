@@ -77,6 +77,7 @@ const pages = [
   "/explore",
   "/research/styles",
   "/research/fantasy",
+  "/research/sleeper",
   "/research/roster",
   "/research/props",
   "/research/ratings",
@@ -157,8 +158,13 @@ test("a profile that does not load is not called too few minutes", async ({
 
 test("a dot under the pointer says who it is", async ({ page }) => {
   await page.goto("/");
-  await page.locator('.front circle[aria-label="Kai Reid"]').hover();
-  await expect(page.locator(".hint-card")).toContainText("Kai Reid");
+  // the page may still settle after the first try, and the dot move away from the pointer
+  await expect(async () => {
+    await page.locator('.front circle[aria-label="Kai Reid"]').hover();
+    await expect(page.locator(".hint-card")).toContainText("Kai Reid", {
+      timeout: 500,
+    });
+  }).toPass();
   await page.locator("h1").hover();
   await expect(page.locator(".hint-card")).toHaveCount(0);
 });

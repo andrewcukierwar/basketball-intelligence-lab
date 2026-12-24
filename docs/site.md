@@ -192,6 +192,18 @@ change; teams that have not reported are treated as having nobody listed.
 
 Left out: players under 12 minutes a game, players who have not played this season, and players on no single current roster.
 
+## Sleeper (#927)
+
+`/research/sleeper` is about the current week of one Sleeper Lock-In league: which scores to lock in, a better bench player to start, and free agents to add.
+
+- **Which league.** `sleeper.json` in the live output folder, `{"league": "<id>", "username": "<name>"}`. It is private and never committed or packed for Render. `?league=<id>&username=<name>` opens another league.
+- **What is read.** `web/sleeper.py` asks Sleeper for the league, rosters, scores, schedule and injury tags when the page opens, and keeps answers for 30 seconds to an hour. It never writes to Sleeper.
+- **Locks.** Sleeper shows locked games only to a member. `SLEEPER_AUTHORIZATION` in the repository's `.env` is sent to sleeper.com alone. Without it the page says that locks are unknown.
+- **Lock or wait.** `bil.site.lockin` compares the last score with the value of the games left. Method and test: [lock-in-927.md](research/lock-in-927.md).
+- **Pickups.** Every free agent with a projection is tried in the best legal lineup, for each of the five players who cost the season least to drop. "This week" counts games still to come, and "rest of season" an average week with the usual games missed. Between drops within a point of each other the page takes the player with the worse rest of the season.
+- **From the edition.** `fantasy.json` has the rates, with offensive rebounds split by the player's own share this season, and `schedule.json` the tip-off times.
+- Not known: who is on waivers, and whether Sleeper still lets a slot change after its player has played.
+
 ## Player chances (#800)
 
 `/research/props` gives the chance of stats in one game, alone or up to five together, and the range of two or three players' fantasy points together.
