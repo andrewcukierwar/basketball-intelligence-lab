@@ -3,13 +3,15 @@ import {
   CATEGORIES,
   line,
   nineCategory,
+  PAST_SPANS,
   POINTS,
   pointsLeague,
-  SPANS,
+  SPANS as NOW_SPANS,
 } from "./fantasy.js";
-import { signed, Table } from "./lib.jsx";
+import { seasonName, signed, Table, to, YEAR } from "./lib.jsx";
 
 const ROSTER = 13;
+const SPANS = YEAR ? PAST_SPANS : NOW_SPANS;
 
 function Alerts({ alerts }) {
   if (!alerts.length)
@@ -126,22 +128,31 @@ export function Fantasy({ data }) {
   return (
     <>
       <small>Research / Fantasy</small>
-      <h1>Who helps your team most?</h1>
+      <h1>
+        {YEAR
+          ? `Who helped fantasy teams most in ${seasonName(YEAR)}?`
+          : "Who helps your team most?"}
+      </h1>
       <p className="lede">
-        Expected stats from each player’s current skill, minutes and chance of
-        playing, not season averages carried forward.
+        {YEAR
+          ? "What players really did in the regular season. Nothing here is a forecast."
+          : "Expected stats from each player’s current skill, minutes and chance of playing, not season averages carried forward."}
       </p>
-      <h2>Today’s openings</h2>
-      <Alerts alerts={data.alerts} />
-      <p className="note">
-        Minutes in brackets are per team game over the last 10. Extra minutes
-        compare with the same game if the rotation players who are out were
-        playing. Extra stats are the extra minutes at the player’s usual rate,
-        plus the shots and passes that absent teammates leave behind. The table
-        below uses a second minutes model, so its minutes for today can differ.
-        Someone who has been out for weeks still counts while the last 10 games
-        include them.
-      </p>
+      {!YEAR && (
+        <>
+          <h2>Today’s openings</h2>
+          <Alerts alerts={data.alerts} />
+          <p className="note">
+            Minutes in brackets are per team game over the last 10. Extra
+            minutes compare with the same game if the rotation players who are
+            out were playing. Extra stats are the extra minutes at the player’s
+            usual rate, plus the shots and passes that absent teammates leave
+            behind. The table below uses a second minutes model, so its minutes
+            for today can differ. Someone who has been out for weeks still
+            counts while the last 10 games include them.
+          </p>
+        </>
+      )}
       <h2>Player values</h2>
       <div className="bar controls">
         <label>
@@ -223,8 +234,10 @@ export function Fantasy({ data }) {
       {found.length ? (
         <Table
           copy={{
-            title: "Fantasy rankings from JALEN and DARKO+",
-            kind: "estimate",
+            title: YEAR
+              ? `Fantasy rankings, ${seasonName(YEAR)}`
+              : "Fantasy rankings from JALEN and DARKO+",
+            kind: YEAR ? "hindsight" : "estimate",
             note: `${SPANS[span]}. ${
               format === "nine"
                 ? `Nine categories, ${teams} teams; value is in standard deviations. Weights`
@@ -242,7 +255,7 @@ export function Fantasy({ data }) {
               key: "name",
               title: "Player",
               text: true,
-              show: (r) => <a href={"/players/" + r.id}>{r.p.name}</a>,
+              show: (r) => <a href={to("/players/" + r.id)}>{r.p.name}</a>,
             },
             { key: "team", title: "Team", text: true, show: (r) => r.p.team },
             {
@@ -278,13 +291,17 @@ export function Fantasy({ data }) {
         players a team). Blue helps, orange hurts. FG% and FT% count by volume.
         “Punt” leaves a category out.
       </p>
-      <p className="note">
-        In 2023–24 to 2025–26 the typical (root-mean-square) error of
-        rest-of-season totals was 15% to 27% smaller than with season averages,
-        depending on the stat. It is still large: about 11 games played and 174
-        points. Players under 12 minutes a game, and anyone who has not played
-        this season, are left out.
-      </p>
+      {YEAR ? (
+        <p className="note">Players under 12 minutes a game are left out.</p>
+      ) : (
+        <p className="note">
+          In 2023–24 to 2025–26 the typical (root-mean-square) error of
+          rest-of-season totals was 15% to 27% smaller than with season
+          averages, depending on the stat. It is still large: about 11 games
+          played and 174 points. Players under 12 minutes a game, and anyone who
+          has not played this season, are left out.
+        </p>
+      )}
     </>
   );
 }

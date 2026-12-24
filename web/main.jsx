@@ -1,9 +1,20 @@
 import "@fontsource-variable/libre-franklin";
 import "@fontsource-variable/newsreader/opsz.css";
 import "@fontsource-variable/newsreader/opsz-italic.css";
-import React from "react";
+import React, { useContext } from "react";
 import { createRoot } from "react-dom/client";
-import { About, Edition, Load, shortDay, useApi } from "./lib.jsx";
+import {
+  About,
+  Edition,
+  Load,
+  Seasons,
+  seasonName,
+  shortDay,
+  to,
+  useApi,
+  YEAR,
+} from "./lib.jsx";
+import { NotThen, PastMovers, SeasonPicker } from "./past.jsx";
 import { Forecasts, Game } from "./forecasts.jsx";
 import { Fantasy } from "./fantasy.jsx";
 import { Roster } from "./roster.jsx";
@@ -86,18 +97,41 @@ const tools = [
   ],
 ];
 
+/** Tools that know finished seasons, and what they show then. */
+const THEN = {
+  "/research/movers": "Whose rating rose and fell most over the season.",
+  "/explore":
+    "The table past_seasons has every player’s rating at the end of each season since 2016–17.",
+  "/research/styles": null,
+  "/research/fantasy":
+    "Nine-category and points values from what players really did.",
+};
+
+/** Explore keeps its whole question in the address, so a season is a filter there. */
+const explored = (year) =>
+  `/explore?table=past_seasons&view=table&sort=impact:down&filter=season:is:${year}`;
+
 function Hub() {
+  const shown = YEAR ? tools.filter(([url]) => url in THEN) : tools;
   return (
     <>
       <small>JALEN / Research</small>
-      <h1>Tools</h1>
+      <h1>Tools{YEAR && ` with ${seasonName(YEAR)}`}</h1>
+      {YEAR && (
+        <p>
+          The other tools are about games still to be played.{" "}
+          <a href="/research">Show them all</a>
+        </p>
+      )}
       <div className="cards">
-        {tools.map(([url, name, about]) => (
+        {shown.map(([url, name, about]) => (
           <article key={url}>
             <h2>
-              <a href={url}>{name}</a>
+              <a href={YEAR && url === "/explore" ? explored(YEAR) : to(url)}>
+                {name}
+              </a>
             </h2>
-            <p>{about}</p>
+            <p>{(YEAR && THEN[url]) || about}</p>
           </article>
         ))}
       </div>
@@ -105,7 +139,40 @@ function Hub() {
   );
 }
 
+/** Pages about games still to be played, or measured only this season. */
+const ONLY_NOW = {
+  "/research/live": [
+    "During the game",
+    "It follows this season’s games, play by play.",
+  ],
+  "/research/season": [
+    "Season outlook",
+    "It plays out the games that are left, and a finished season has none.",
+  ],
+  "/research/roster": [
+    "Trades, contracts and rest",
+    "It is about today’s rosters, salaries and schedule.",
+  ],
+  "/research/props": ["Player chances", "It is about today’s games."],
+  "/research/ratings": [
+    "Player ratings compared",
+    "The other public ratings were saved every morning only from this season on.",
+  ],
+};
+
 function Page({ edition }) {
+  const { seasons, forecasts_from: first } = useContext(Seasons);
+  if (YEAR && !seasons.includes(YEAR) && path !== "/research/styles")
+    return (
+      <>
+        <h1>No pages for {seasonName(YEAR)}</h1>
+        <p>
+          {seasons.length > 0 &&
+            `Past seasons go from ${seasonName(seasons.at(-1))} to ${seasonName(seasons[0])}. `}
+          <a href={path}>Show this season</a>
+        </p>
+      </>
+    );
   const profile = path.match(/^\/players\/(\d+)$/);
   if (path === "/" || profile)
     return (
@@ -129,6 +196,15 @@ function Page({ edition }) {
       </Load>
     );
   const game = path.match(/^\/forecasts\/(\d{10})$/);
+  if (YEAR && (path === "/forecasts" || game))
+    return (
+      <NotThen
+        name="Forecasts"
+        why="This page is about today’s games. For a finished season, the Track Record lists every game with its forecast and its result."
+      />
+    );
+  if (YEAR && path in ONLY_NOW)
+    return <NotThen name={ONLY_NOW[path][0]} why={ONLY_NOW[path][1]} />;
   if (path === "/forecasts")
     return <Load url="/api/games">{(data) => <Forecasts data={data} />}</Load>;
   if (game)
@@ -136,9 +212,13 @@ function Page({ edition }) {
       <Load url={"/api/games/" + game[1]}>{(data) => <Game g={data} />}</Load>
     );
   if (path === "/research") return <Hub />;
+  if (path === "/explore" && YEAR) {
+    location.replace(explored(YEAR));
+    return null;
+  }
   if (path === "/explore")
     return (
-      <Load url="/api/explore">
+      <Load now url="/api/explore">
         {(data) => <Explore data={data} edition={edition} />}
       </Load>
     );
@@ -148,15 +228,34 @@ function Page({ edition }) {
   if (path === "/research/season")
     return <Load url="/api/season">{(data) => <Season data={data} />}</Load>;
   if (path === "/research/movers")
-    return <Load url="/api/movers">{(data) => <Movers data={data} />}</Load>;
+    return (
+      <Load url="/api/movers">
+        {(data) => (YEAR ? <PastMovers data={data} /> : <Movers data={data} />)}
+      </Load>
+    );
   if (path === "/research/styles")
-    return <Load url="/api/styles">{(data) => <Styles data={data} />}</Load>;
+    return (
+      <Load now url="/api/styles">
+        {(data) => <Styles data={data} />}
+      </Load>
+    );
   if (path === "/research/roster")
     return <Load url="/api/roster">{(data) => <Roster data={data} />}</Load>;
   if (path === "/research/props")
     return <Load url="/api/games">{(data) => <Props data={data} />}</Load>;
   if (path === "/research/ratings")
     return <Load url="/api/impact">{(data) => <Impact data={data} />}</Load>;
+  if (YEAR && path === "/track-record" && !(YEAR >= first))
+    return (
+      <NotThen
+        name="Track Record"
+        why={
+          first
+            ? `JALEN’s forecasts start in ${seasonName(first)}.`
+            : "There are no forecasts of past seasons yet."
+        }
+      />
+    );
   if (path === "/track-record")
     return <Load url="/api/record">{(data) => <Record data={data} />}</Load>;
   return (
@@ -176,16 +275,14 @@ function Notice({ edition }) {
     );
   if (edition.day !== today || edition.clock_given)
     return (
-      <p className="stamp" role="note">
+      <p role="note">
         {edition.day !== today &&
           `This is the ${shortDay(edition.day)} edition, not today’s. `}
         {edition.clock_given &&
           "This edition was made by hand, not by the nightly schedule."}
       </p>
     );
-  return (
-    <p className="stamp">Games through {shortDay(edition.data_through)}</p>
-  );
+  return <p>Games through {shortDay(edition.data_through)}</p>;
 }
 
 const easternTime = (at) =>
@@ -197,6 +294,7 @@ const easternTime = (at) =>
 
 function App() {
   const { data: edition, error } = useApi("/api/edition");
+  const { data: seasons, error: unlisted } = useApi("/api/seasons");
   if (error)
     return (
       <main role="alert">
@@ -204,7 +302,7 @@ function App() {
         <p>{error}</p>
       </main>
     );
-  if (!edition) return <p>Loading edition…</p>;
+  if (!edition || !(seasons || unlisted)) return <p>Loading edition…</p>;
   const time = easternTime(edition.as_of);
   return (
     <>
@@ -217,7 +315,7 @@ function App() {
           {Object.entries(routes).map(([url, label]) => (
             <a
               key={url}
-              href={url}
+              href={to(url)}
               aria-current={section === url ? "page" : undefined}
             >
               {label}
@@ -228,10 +326,19 @@ function App() {
       </header>
       {edition.synthetic && <Notice edition={edition} />}
       <main>
-        {!edition.synthetic && <Notice edition={edition} />}
         <Edition value={edition.id}>
           <About value={edition}>
-            <Page edition={edition} />
+            <Seasons value={seasons ?? { seasons: [], forecasts_from: null }}>
+              <div className="stamp">
+                {/* these two choose seasons in their own way */}
+                {!["/research/styles", "/explore"].includes(path) && (
+                  <SeasonPicker now={Number(edition.season.slice(0, 4))} />
+                )}
+                {!edition.synthetic &&
+                  (YEAR ? <p>As it ended</p> : <Notice edition={edition} />)}
+              </div>
+              <Page edition={edition} />
+            </Seasons>
           </About>
         </Edition>
       </main>

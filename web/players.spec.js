@@ -545,7 +545,7 @@ test("a game without a line leaves the scores and the list", async ({
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .toContain("2 games, 0 forecast before tip-off");
-  await page.locator("select").first().selectOption("week");
+  await page.getByLabel("Games ").first().selectOption("week");
   await expect(page.getByText("line is left out here")).toBeVisible();
   await expect(page.locator("tbody").first().locator("tr")).toHaveCount(4);
 });

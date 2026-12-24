@@ -1,7 +1,7 @@
 """Pack the site for Render: pages, server and the newest data in one folder (#874).
 
 ``python -m bil.site.publish --live LIVE --web WEB --out BUNDLE`` makes the folder. It holds only the
-files named here and one site edition. Salaries, raw data and model files are never copied. With
+files named here, one site edition and the finished seasons. Salaries, raw data and model files are never copied. With
 ``--push REMOTE`` the folder replaces everything on that private repository's ``main`` branch.
 """
 
@@ -29,6 +29,7 @@ SHARED = (
 REQUIREMENTS = ("fastapi", "uvicorn")
 EDITION = re.compile(r"\d{8}T\d{6}Z")
 DATA = re.compile(r"[a-z]+(/[a-z0-9_]+)?\.(json|bin)")  # a page, or one of a page's items
+PAST = re.compile(r"\d{4}/[a-z]+(/\d+)?\.json|explore\.json")  # of bil.site.seasons
 BUILT = re.compile(r"index\.html|assets/[\w.-]+\.(js|css|wasm|woff2?)")
 BLUEPRINT = """\
 services:
@@ -79,9 +80,23 @@ def _edition(live: Path) -> Path:
     return folder
 
 
+def _past(live: Path) -> list[str]:
+    """The pages of finished seasons, checked like an edition's. None is fine."""
+    folder = live / "seasons"
+    if not folder.exists():
+        return []
+    listed = json.loads(_plain(folder, "index.json").read_text())["files"]
+    for page, digest in listed.items():
+        if not PAST.fullmatch(page):
+            raise ValueError(f"{page} is not a page of a finished season")
+        if hashlib.sha256(_plain(folder, page).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{page} was changed")
+    return ["index.json", *listed]
+
+
 def bundle(live: Path, web: Path, out: Path) -> Path:
     """Write the folder. ``out`` must not exist."""
-    edition = _edition(live)
+    edition, past = _edition(live), _past(live)
     schema = f'SCHEMA = "{json.loads((edition / "edition.json").read_text())["schema"]}"'
     if schema not in (web / "loader.py").read_text():
         raise ValueError("the server and the site data have different schemas")
@@ -111,6 +126,9 @@ def bundle(live: Path, web: Path, out: Path) -> Path:
     for name in ("edition.json", "files.json", *listed):
         (data / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(edition / name, data / name)
+    for name in past:
+        (out / "live/seasons" / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(live / "seasons" / name, out / "live/seasons" / name)
     (out / "live/site/latest.json").write_text(json.dumps({"folder": edition.name}))
     (out / "render.yaml").write_text(BLUEPRINT)
     return out

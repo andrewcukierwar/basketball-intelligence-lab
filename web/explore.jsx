@@ -377,6 +377,10 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
       : columns.map((c) => c.name);
   const shown = rows.slice(0, ROWS);
   const digits = Object.fromEntries(names.map((n) => [n, digitsOf(shown, n)]));
+  // a row of a finished season opens that season's profile
+  const old = state.sql
+    ? mayRead(state.sql, ["past_seasons"], [])
+    : state.table === "past_seasons";
   const text =
     columns.find((c) => c.name === "name") ??
     columns.find((c) => c.type !== "number");
@@ -466,8 +470,14 @@ function Results({ rows, columns, state, change, whole, back, mixed }) {
             text: by[n].type !== "number",
             help: by[n].about,
             show: ({ r }) =>
-              n === "name" && Number.isInteger(r.player_id) ? (
-                <a href={`/players/${r.player_id}`}>{r.name}</a>
+              n === "name" &&
+              Number.isInteger(r.player_id) &&
+              (!old || r.season) ? (
+                <a
+                  href={`/players/${r.player_id}${old ? `?season=${r.season}` : ""}`}
+                >
+                  {r.name}
+                </a>
               ) : (
                 show(r[n], by[n].type, digits[n])
               ),

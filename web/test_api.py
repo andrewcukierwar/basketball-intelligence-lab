@@ -232,3 +232,32 @@ def test_in_play(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / "inplay/now.json").write_text(json.dumps(broken))
     found = client.get("/api/inplay").json()
     assert found["watching"] is True and found["games"][0]["unread"] == "x"
+
+
+def test_finished_seasons(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("BILL_LIVE", "synthetic")
+    assert client.get("/api/seasons").json() == {"seasons": [2025, 2017], "forecasts_from": 2018}
+    for name in ("players", "teams", "fantasy", "movers", "players/1"):
+        assert client.get(f"/api/{name}?season=2025").status_code == 200, name
+    then = client.get("/api/players?season=2025").json()["players"]
+    assert then != client.get("/api/players").json()["players"]
+    assert client.get("/api/record?season=2017").status_code == 404
+    assert client.get("/api/players?season=1999").status_code == 404
+    listed = client.get("/api/explore").json()["tables"][-1]
+    assert listed["name"] == "past_seasons"
+    assert len(client.get("/api/explore/past_seasons").json()["values"][0]) == listed["rows"]
+
+    monkeypatch.setenv("BILL_LIVE", str(tmp_path))
+    assert client.get("/api/seasons").json()["seasons"] == []  # the site can do without
+    assert client.get("/api/players?season=2025").status_code == 503
+    folder = tmp_path / "seasons"
+    (folder / "2025").mkdir(parents=True)
+    page = b'{"players": []}'
+    (folder / "2025/players.json").write_bytes(page)
+    files = {"2025/players.json": hashlib.sha256(page).hexdigest()}
+    index = {"schema": "1", "seasons": [2025], "forecasts_from": 2018, "files": files}
+    (folder / "index.json").write_text(json.dumps(index))
+    assert client.get("/api/players?season=2025").json() == {"players": []}
+    assert client.get("/api/teams?season=2025").status_code == 404
+    (folder / "2025/players.json").write_text('{"players": [1]}')
+    assert client.get("/api/players?season=2025").status_code == 503  # changed since

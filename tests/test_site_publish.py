@@ -56,6 +56,32 @@ def test_changed_data_is_refused(places: tuple[Path, Path], tmp_path: Path, name
         publish.bundle(*places, tmp_path / "out")
 
 
+def test_finished_seasons_are_packed_if_unchanged(
+    places: tuple[Path, Path], tmp_path: Path
+) -> None:
+    live, web = places
+    folder = live / "seasons"
+    (folder / "2025").mkdir(parents=True)
+    (folder / "2025/teams.json").write_text("{}")
+    (folder / "stray.json").write_text("not listed")
+
+    def lists(name: str) -> None:
+        files = {name: hashlib.sha256(b"{}").hexdigest()}
+        (folder / "index.json").write_text(json.dumps({"files": files}))
+
+    lists("2025/teams.json")
+    out = publish.bundle(live, web, tmp_path / "a")
+    held = {p.relative_to(out / "live/seasons").as_posix() for p in (out / "live/seasons").rglob("*.json")}  # noqa: E501  # fmt: skip
+    assert held == {"index.json", "2025/teams.json"}
+    lists("../salaries.json")
+    with pytest.raises(ValueError, match="not a page"):
+        publish.bundle(live, web, tmp_path / "b")
+    lists("2025/teams.json")
+    (folder / "2025/teams.json").write_text("[]")
+    with pytest.raises(ValueError, match="was changed"):
+        publish.bundle(live, web, tmp_path / "c")
+
+
 def _seal(live: Path, files: dict[str, str], **about: object) -> None:
     folder = live / "site/20261224T000000Z"
     listed = json.dumps(files)

@@ -1,6 +1,14 @@
-import React from "react";
+import React, { useContext } from "react";
 import { Card } from "./card.jsx";
-import { shortDay, signed, percent, Table } from "./lib.jsx";
+import {
+  percent,
+  Seasons,
+  seasonName,
+  shortDay,
+  signed,
+  Table,
+  YEAR,
+} from "./lib.jsx";
 
 const PARTS = {
   role: "Role and playing time",
@@ -29,7 +37,6 @@ const FACTORS = {
     free_throws: "Opponents’ free throws",
   },
 };
-const season = (s) => `${s}–${String((s + 1) % 100).padStart(2, "0")}`;
 
 /** Bars left and right of zero on one shared scale. */
 export function Bars({ rows, format = signed, label }) {
@@ -92,6 +99,7 @@ function Factors({ factors, p }) {
 }
 
 function Parts({ parts, p }) {
+  if (!parts) return null;
   return (
     <section>
       <h2>What the rating is made of</h2>
@@ -135,7 +143,7 @@ function Skills({ d }) {
   if (!d.skills.length) return null;
   return (
     <section>
-      <h2>Skills this season</h2>
+      <h2>{YEAR ? `Skills in ${seasonName(YEAR)}` : "Skills this season"}</h2>
       <ul className="bars ranks">
         {d.skills.map((r) => (
           <li key={r.name}>
@@ -150,19 +158,21 @@ function Skills({ d }) {
       </ul>
       <p className="note">
         The second number is the percentile among players with{" "}
-        {d.regular_minutes}+ minutes this season; higher is better, also for
-        turnovers and fouls. Raw rates, so early-season numbers jump around.
+        {d.regular_minutes}+ minutes {YEAR ? "that" : "this"} season; higher is
+        better, also for turnovers and fouls.
+        {!YEAR && " Raw rates, so early-season numbers jump around."}
       </p>
     </section>
   );
 }
 
 function Type({ d }) {
+  const { seasons } = useContext(Seasons);
   if (!d.types.length)
     return (
       <section>
         <h2>Player type</h2>
-        <p>Too few minutes so far to name a type.</p>
+        <p>Too few minutes{YEAR ? "" : " so far"} to name a type.</p>
       </section>
     );
   const [first, second] = d.types;
@@ -175,8 +185,18 @@ function Type({ d }) {
       </p>
       <Table
         columns={[
-          { key: "name", title: "Most similar seasons", text: true },
-          { key: "season", title: "Season", show: (r) => season(r.season) },
+          {
+            key: "name",
+            title: "Most similar seasons",
+            text: true,
+            show: (r) =>
+              seasons.includes(r.season) ? (
+                <a href={`/players/${r.id}?season=${r.season}`}>{r.name}</a>
+              ) : (
+                r.name
+              ),
+          },
+          { key: "season", title: "Season", show: (r) => seasonName(r.season) },
           { key: "age", title: "Age", show: (r) => r.age ?? "—" },
           { key: "similarity", title: "Similarity" },
           { key: "net", title: "Rating then", show: (r) => signed(r.net) },
@@ -184,11 +204,14 @@ function Type({ d }) {
         rows={d.similar}
       />
       <p className="note">
-        <a href={`/research/styles?player=${d.id}`}>See the map of styles →</a>{" "}
+        <a href={`/research/styles?player=${d.id}${YEAR ? `-${YEAR}` : ""}`}>
+          See the map of styles →
+        </a>{" "}
         Compared by style (what a player does and how often), height and age,
         not by how good the player is. 100 would be identical. Types and their
-        names are ours, from every season since 2015–16. Early in a season this
-        player’s style also counts half of last season.
+        names are ours, from every season since 2015–16.
+        {!YEAR &&
+          " Early in a season this player’s style also counts half of last season."}
       </p>
     </section>
   );
@@ -199,7 +222,7 @@ function PlayTypes({ d, last }) {
   if (!sides.length) return null;
   return (
     <section>
-      <h2>Play types last season</h2>
+      <h2>Play types {YEAR ? `in ${seasonName(YEAR)}` : "last season"}</h2>
       <div className="halves">
         {sides.map(([side, list]) => (
           <div key={side}>
@@ -225,9 +248,10 @@ function PlayTypes({ d, last }) {
         ))}
       </div>
       <p className="note">
-        {last}: this source has no play types for the current season. Points per
-        possession; a higher percentile is better on both sides. No percentile
-        under 20 possessions.
+        {!YEAR &&
+          `${last}: this source has no play types for the current season. `}
+        Points per possession; a higher percentile is better on both sides. No
+        percentile under 20 possessions.
       </p>
     </section>
   );

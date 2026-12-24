@@ -1,6 +1,13 @@
 import React, { useContext } from "react";
 import { Drawing } from "./emblem.jsx";
-import { Edition, percent, shortDay, signed, useApi } from "./lib.jsx";
+import {
+  Edition,
+  percent,
+  shortDay,
+  signed,
+  useAddress,
+  useApi,
+} from "./lib.jsx";
 import { closest, riser, title } from "./stories.js";
 import { MADE } from "./forecasts.jsx";
 
@@ -49,7 +56,7 @@ function Close({ data }) {
 }
 
 /** The rating of the last 30 days over dots that fade downwards. */
-function Climb({ values }) {
+export function Climb({ values }) {
   const known = values
     .map((v, i) => [i / (values.length - 1), v])
     .filter(([, v]) => v != null);
@@ -177,10 +184,7 @@ export function Stories({ players }) {
 
 /** The emblem of one player. It keeps the last player's shape until the next one is here. */
 export function Drawn({ p }) {
-  const id = useContext(Edition);
-  const { data, error } = useApi(
-    `/api/players/${p.id}${id ? `?edition=${id}` : ""}`,
-  );
+  const { data, error } = useApi(useAddress(`/api/players/${p.id}`));
   const mine = data?.id === p.id ? data : null;
   return (
     <Drawing name={p.name} team={p.team} skills={mine?.skills} error={error} />

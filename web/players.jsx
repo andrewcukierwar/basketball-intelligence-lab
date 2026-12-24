@@ -6,16 +6,20 @@ import { profile } from "./ai.js";
 import { placeLabels } from "./labels.js";
 import { Drawing } from "./emblem.jsx";
 import { Drawn, Stories } from "./front.jsx";
-import { lead, standing } from "./stories.js";
+import { bestOf, finish, lead, standing } from "./stories.js";
+import { PastStories } from "./past.jsx";
 import {
   About,
   Copy,
   Load,
   percent,
+  seasonName,
   shortDay,
   signed,
   sorted,
   Table,
+  to,
+  YEAR,
 } from "./lib.jsx";
 
 /** The best rating, the largest surprises both ways, and the second-best rating. */
@@ -188,7 +192,7 @@ function Plot({ players, current, select }) {
           transform={`translate(${size * 0.85} ${(height - bottom) / 2}) rotate(-90)`}
           textAnchor="middle"
         >
-          Season impact
+          {YEAR ? "Impact at the end" : "Season impact"}
         </text>
         <text x={(width + left) / 2} y={height - 6} textAnchor="middle">
           Starting projection
@@ -289,7 +293,7 @@ function Spotlight({ p }) {
       <dl className="shift">
         {[
           ["Projected", p.projection],
-          ["Now", p.net],
+          [YEAR ? "At the end" : "Now", p.net],
         ].map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
@@ -299,14 +303,14 @@ function Spotlight({ p }) {
       </dl>
       {p.change != null && <p className="delta">{against(p.change)}</p>}
       <p className="note">
-        {p.games} games. The true value is likely within ±
+        {p.games} games. The true value {YEAR ? "was" : "is"} likely within ±
         {(1.96 * p.net_sd).toFixed(1)} of the estimate.
         {p.debut &&
           ` The projection is from ${shortDay(p.debut)}, before this player’s first game.`}
         {p.projection == null &&
           " No projection, because this player had no rating to start from."}
       </p>
-      <a href={"/players/" + p.id}>View profile →</a>
+      <a href={to("/players/" + p.id)}>View profile →</a>
     </aside>
   );
 }
@@ -361,17 +365,19 @@ const columnsFor = ([low, high]) => [
   {
     key: "war",
     title: "WAR",
-    help: "Wins above a replacement player over 82 games, at today’s rating and expected playing time",
+    help: YEAR
+      ? "Wins above a replacement player in the possessions really played, at the season’s last rating"
+      : "Wins above a replacement player over 82 games, at today’s rating and expected playing time",
     show: (p) => (p.war == null ? "—" : signed(p.war)),
   },
   {
     key: "spark",
-    title: "Last 30 days",
+    title: YEAR ? "Opening night to end" : "Last 30 days",
     fixed: true,
     show: (p) => <Spark values={p.spark} />,
   },
 ];
-const FLOORS = [0, 100, 300];
+const FLOORS = YEAR ? [0, 500, 1000, 1500] : [0, 100, 300];
 const PAGE = 50;
 
 /** The middle 95% range of these ratings. */
@@ -380,6 +386,67 @@ const typical = (players) =>
     1.96 *
     players.map((p) => p.net_sd).sort((a, b) => a - b)[players.length >> 1]
   ).toFixed(1);
+
+function Notes() {
+  return (
+    <>
+      <p className="note">
+        Players above the dashed line are doing better than JALEN expected
+        before opening night; 0 is the average of all players it rates. Impact
+        is offense plus defense: JALEN’s best estimate before today’s games. It
+        weighs this season’s play against earlier seasons, so it moves slowly.
+        The projection is the same estimate from the morning of opening night,
+        or of the first game of a player who started later.
+      </p>
+      <Scale />
+      <p className="note">
+        <b>Impact is a rate and WAR is a count.</b> WAR turns the rating, the
+        expected minutes and the expected share of games into wins above a
+        replacement player over a full 82 games. That is a player rated −1.3,
+        about what a team finds for minutes that nobody on its roster fills, and
+        a point a game is worth about 2.5 wins. WAR is a forecast and not what a
+        player has won so far; that is on the profile. A dash means that no
+        playing time is expected.
+      </p>
+    </>
+  );
+}
+
+function Scale() {
+  return (
+    <p className="note">
+      <b>Ratings are shown closer to zero</b> than the model’s own: offense by
+      7% and defense by 15%. In eight past seasons the model’s ratings were
+      further apart than teams’ results, most of all on defense. Forecasts do
+      not change.
+    </p>
+  );
+}
+
+function PastNotes({ day }) {
+  return (
+    <>
+      <p className="note">
+        Players above the dashed line ended the season better than JALEN
+        expected before opening night; 0 is the average of all players it rated.
+        Impact is offense plus defense: JALEN’s best estimate on the morning of{" "}
+        {shortDay(day)}, the last day of the regular season. It weighs that
+        season most but also knows the seasons before, and nothing after. A
+        player who had no rating on opening night, such as a rookie, has no
+        projection.
+      </p>
+      <Scale />
+      <p className="note">
+        <b>Impact is a rate and WAR is a count.</b> WAR turns the last rating
+        and the possessions a player really played into wins above a replacement
+        player, who is rated −1.3. So a great player who missed half the season
+        has a high impact and a modest WAR. Playoff games are not counted. Teams
+        have today’s abbreviations, and a player who changed teams is listed
+        with the last one.
+      </p>
+    </>
+  );
+}
 
 export function Players({ data }) {
   const edition = useContext(About);
@@ -405,7 +472,9 @@ export function Players({ data }) {
   // The lead does not follow the filters below it; it is the day's.
   const [regular] = useState(floor);
   const regulars = data.players.filter((p) => p.minutes >= regular);
-  const story = lead(data.players, regulars, edition.day);
+  const story = YEAR
+    ? bestOf(regulars, seasonName(YEAR))
+    : lead(data.players, regulars, edition.day);
   const about = data.players.find((p) => p.id === story?.id);
   const rows = sorted(
     ranked.filter(
@@ -431,25 +500,31 @@ export function Players({ data }) {
       <section className="story">
         <div>
           <small>
-            {new Date(edition.day + "T12:00:00Z").toLocaleDateString("en-US", {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-              timeZone: "UTC",
-            })}
+            {YEAR
+              ? `${seasonName(YEAR)} regular season`
+              : new Date(edition.day + "T12:00:00Z").toLocaleDateString(
+                  "en-US",
+                  {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  },
+                )}
           </small>
           <h1>{story?.headline ?? "Who’s beating their projection?"}</h1>
           {about && (
             <p className="lede">
-              {standing(about)}
-              {regular > 0 && ` Counts players with ${regular}+ minutes.`}
+              {(YEAR ? finish : standing)(about)}
+              {regular > 0 &&
+                ` Counts players with ${regular.toLocaleString("en-US")}+ minutes.`}
             </p>
           )}
           {plotted.length ? (
             <Card
-              title="Season impact against starting projection"
+              title={`${YEAR ? `${seasonName(YEAR)}: impact at the end` : "Season impact"} against starting projection`}
               kind="estimate"
-              range={`${plotted.length} players, points per 100 possessions. One player’s rating is typically within ±${typical(plotted)} (95% range). Projections are from the morning of opening night, or for ${plotted.filter((p) => p.debut).length} of them from before a later first game.`}
+              range={`${plotted.length} players, points per 100 possessions. One player’s rating is typically within ±${typical(plotted)} (95% range). Projections are from the morning of opening night${YEAR ? "" : `, or for ${plotted.filter((p) => p.debut).length} of them from before a later first game`}.`}
               data={plotted.map(
                 ({ id, name, net, net_sd, projection, debut }) => ({
                   id,
@@ -471,9 +546,13 @@ export function Players({ data }) {
         </div>
         {current && <Spotlight p={current} />}
       </section>
-      <Stories players={data.players} />
+      {YEAR ? (
+        <PastStories players={data.players} />
+      ) : (
+        <Stories players={data.players} />
+      )}
       <div className="heading">
-        <h2>Player ratings</h2>
+        <h2>{YEAR ? `${seasonName(YEAR)} ratings` : "Player ratings"}</h2>
         <div className="controls">
           <span>
             Show{" "}
@@ -497,7 +576,7 @@ export function Players({ data }) {
             >
               {FLOORS.map((f) => (
                 <option key={f} value={f}>
-                  {f ? `${f}+ minutes` : "any minutes"}
+                  {f ? `${f.toLocaleString("en-US")}+ minutes` : "any minutes"}
                 </option>
               ))}
             </select>
@@ -519,9 +598,11 @@ export function Players({ data }) {
         <>
           <Table
             copy={{
-              title: "JALEN player ratings",
+              title: `JALEN player ratings${YEAR ? `, ${seasonName(YEAR)}` : ""}`,
               kind: "estimate",
-              note: "WAR is projected wins above replacement over 82 games.",
+              note: YEAR
+                ? "Ratings at the season's end. WAR is wins above replacement in the possessions really played."
+                : "WAR is projected wins above replacement over 82 games.",
             }}
             columns={columns}
             rows={visible}
@@ -535,30 +616,7 @@ export function Players({ data }) {
               Show all {rows.length} players
             </button>
           )}
-          <p className="note">
-            Players above the dashed line are doing better than JALEN expected
-            before opening night; 0 is the average of all players it rates.
-            Impact is offense plus defense: JALEN’s best estimate before today’s
-            games. It weighs this season’s play against earlier seasons, so it
-            moves slowly. The projection is the same estimate from the morning
-            of opening night, or of the first game of a player who started
-            later.
-          </p>
-          <p className="note">
-            <b>Ratings are shown closer to zero</b> than the model’s own:
-            offense by 7% and defense by 15%. In eight past seasons the model’s
-            ratings were further apart than teams’ results, most of all on
-            defense. Forecasts do not change.
-          </p>
-          <p className="note">
-            <b>Impact is a rate and WAR is a count.</b> WAR turns the rating,
-            the expected minutes and the expected share of games into wins above
-            a replacement player over a full 82 games. That is a player rated
-            −1.3, about what a team finds for minutes that nobody on its roster
-            fills, and a point a game is worth about 2.5 wins. WAR is a forecast
-            and not what a player has won so far; that is on the profile. A dash
-            means that no playing time is expected.
-          </p>
+          {YEAR ? <PastNotes day={data.day} /> : <Notes />}
         </>
       )}
     </>
@@ -568,7 +626,18 @@ export function Players({ data }) {
 export function Profile({ id, data }) {
   const edition = useContext(About);
   const p = data.players.find((q) => String(q.id) === id);
-  if (!p) return <h1>No rating for this player</h1>;
+  if (!p)
+    return (
+      <>
+        <h1>No rating for this player{YEAR && ` in ${seasonName(YEAR)}`}</h1>
+        {YEAR && (
+          <p>
+            <a href={"/players/" + id}>Look in this season</a> or choose another
+            one above.
+          </p>
+        )}
+      </>
+    );
   return (
     <>
       <Load url={"/api/players/" + id}>
@@ -580,7 +649,9 @@ export function Profile({ id, data }) {
               <div className="hero">
                 <div>
                   <small>
-                    {p.team ?? "—"} · {position(p)}
+                    {[p.team ?? "—", position(p), YEAR && seasonName(YEAR)]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </small>
                   <h1>{p.name}</h1>
                   <p className="lede">
@@ -588,17 +659,17 @@ export function Profile({ id, data }) {
                       d.age && `${Math.round(d.age)} years old`,
                       d.height,
                       `${p.games} games`,
-                      `${p.minutes.toLocaleString("en-US")} minutes this season`,
+                      `${p.minutes.toLocaleString("en-US")} minutes${YEAR ? "" : " this season"}`,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
                   <dl className="tiles">
                     {[
-                      ["Season impact", p.net],
+                      [YEAR ? "Impact at the end" : "Season impact", p.net],
                       ["Offense", p.offense],
                       ["Defense", p.defense],
-                      ["Projected WAR", p.war],
+                      [YEAR ? "WAR" : "Projected WAR", p.war],
                       ["Preseason projection", p.projection],
                     ].map(([label, value]) => (
                       <div key={label}>
@@ -607,9 +678,13 @@ export function Profile({ id, data }) {
                       </div>
                     ))}
                   </dl>
-                  <p className="copy">
-                    <Copy text={() => profile(p, d, edition)}>Copy for AI</Copy>
-                  </p>
+                  {!YEAR && (
+                    <p className="copy">
+                      <Copy text={() => profile(p, d, edition)}>
+                        Copy for AI
+                      </Copy>
+                    </p>
+                  )}
                 </div>
                 <Drawing name={p.name} team={p.team} skills={d.skills} />
               </div>
@@ -623,9 +698,11 @@ export function Profile({ id, data }) {
                   the rating only.
                 </p>
               )}
-              <h2>Impact this season</h2>
+              <h2>
+                {YEAR ? `Impact in ${seasonName(YEAR)}` : "Impact this season"}
+              </h2>
               <Card
-                title={`${p.name}: rating by day`}
+                title={`${p.name}: rating by day${YEAR ? `, ${seasonName(YEAR)}` : ""}`}
                 kind="estimate"
                 range="Points per 100 possessions, before each day’s games. The shaded band is the 95% range for impact."
                 data={h}
@@ -671,7 +748,7 @@ export function Profile({ id, data }) {
         }}
       </Load>
       <p>
-        <a href="/">← All players</a>
+        <a href={to("/")}>← All players</a>
       </p>
     </>
   );

@@ -1,7 +1,14 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { markdown, page } from "./ai.js";
 
-export { percent, signed } from "./numbers.js";
+export { percent, seasonName, signed } from "./numbers.js";
+
+/** The finished season that the address asks for, by the year it began, or null for this one. */
+export const YEAR =
+  Number(new URLSearchParams(location.search).get("season")) || null;
+/** An address of the site or its API for the season on the page. */
+export const to = (url) =>
+  YEAR ? `${url}${url.includes("?") ? "&" : "?"}season=${YEAR}` : url;
 export const shortDay = (day) =>
   new Date(day + "T12:00:00Z").toLocaleDateString("en-US", {
     month: "short",
@@ -52,6 +59,8 @@ export function useApi(url) {
 }
 
 export const Edition = createContext("");
+/** Finished seasons with pages, newest first, and the first with forecasts. */
+export const Seasons = createContext({ seasons: [], forecasts_from: null });
 /** The whole edition.json, for the notes that leave with a copy. */
 export const About = createContext(null);
 
@@ -74,10 +83,16 @@ export function Copy({ children, text }) {
   );
 }
 
-/** One page of the edition that the masthead describes, even if a newer one appears. */
-export function Load({ url, children }) {
+/** The API address of a page of the chosen season, or of the edition that the masthead describes. */
+export function useAddress(url, now = false) {
   const id = useContext(Edition);
-  const { data, error } = useApi(id ? `${url}?edition=${id}` : url);
+  if (YEAR && !now) return to(url);
+  return id ? `${url}?edition=${id}` : url;
+}
+
+/** One page of one edition, even if a newer one appears. `now` ignores the chosen season. */
+export function Load({ url, now, children }) {
+  const { data, error } = useApi(useAddress(url, now));
   if (error) return <p role="alert">{error}</p>;
   return data ? children(data) : <p>Loading…</p>;
 }

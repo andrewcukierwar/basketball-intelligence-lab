@@ -18,6 +18,12 @@ All model values are **Experimental**. No rating or forecast uses betting data; 
    uv run python -m bil.site.library --data /path/to/data --ratings /path/to/run/ratings.parquet --live /path/to/live-output --last 2025
    ```
 
+   Then make the pages of the finished seasons, 2016-17 to 2025-26, from any finished night (about 15 seconds). They need the library. Make both again when the shown scale changes:
+
+   ```sh
+   uv run python -m bil.site.seasons --data /path/to/data --live /path/to/live-output --run /path/to/run
+   ```
+
 2. Start the server and the pages as [web/README.md](../web/README.md) describes, with `BILL_LIVE` set to the same folder.
 
 ## Where the data comes from
@@ -44,6 +50,24 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 | `styles.json` | The style map: eleven style numbers of every player-season since 2001-02 |
 | `movers.json` | What stands out: rating moves, gaps to the box score, tonight's key players, and luck in hindsight |
 | `impact.json` | JALEN next to other public ratings on Hoop Impact Bench's test |
+
+## Finished seasons (#926)
+
+The season picker at the top right opens a page for an earlier season; the address then has `?season=2025` for 2025-26. `bil.site.seasons` writes these pages to `<live output>/seasons/`, apart from the nightly editions.
+
+| Page | From | What it shows |
+| --- | --- | --- |
+| Players, profiles | 2016-17 | The rating on the season's last morning, on opening night and in between; skills, type and play types of that season |
+| Teams | 2016-17 | Final standings, strength over the last 10 games, rotations and lineups |
+| Movers | 2016-17 | Rating changes from opening night to the end |
+| Fantasy | 2016-17 | What players really did |
+| Track Record | 2018-19 | Forecasts rebuilt later from information dated before each game. None was saved before tip-off, and the model was tuned on these seasons |
+| Explore | 2016-17 | One table for all seasons, `past_seasons` |
+
+- A season's rating knows that season and the ones before it, and nothing after. The last day's games are not in it.
+- **WAR** there is (shown rating at the end + 1.335) × possessions really played / 100 × wins per point. It is not the projected WAR of the season in progress.
+- Everything covers the regular season. Teams have today's names. A handful of players with few minutes have no name in the roster files and are left out.
+- Pages about games still to be played, and the comparison with other public ratings, have no past. They say so and never show this season under an old label.
 
 ## Players
 

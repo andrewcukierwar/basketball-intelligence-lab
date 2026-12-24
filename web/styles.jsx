@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Card } from "./card.jsx";
 import { ticks } from "./charts.jsx";
-import { signed, Table } from "./lib.jsx";
+import { seasonName, signed, Table, YEAR } from "./lib.jsx";
 import {
   aged,
   followed,
@@ -31,7 +31,8 @@ const COLORS = {
     says: ["under 22", "22–24", "25–28", "29–32", "33 or older"],
   },
 };
-const season = (y) => `${y}–${String((y + 1) % 100).padStart(2, "0")}`;
+const season = seasonName;
+const RATED = 2016; // the first season with ratings, and with pages of its own
 const bin = (edges, v) => edges.filter((e) => v >= e).length;
 const feet = (v) => {
   const whole = Math.round(v);
@@ -364,7 +365,13 @@ function Later({ comps }) {
 }
 
 const who = (r, now) =>
-  r.season === now ? <a href={`/players/${r.id}`}>{r.name}</a> : r.name;
+  r.season === now ? (
+    <a href={`/players/${r.id}`}>{r.name}</a>
+  ) : r.season >= RATED ? (
+    <a href={`/players/${r.id}?season=${r.season}`}>{r.name}</a>
+  ) : (
+    r.name
+  );
 const columns = (now, choose) => [
   {
     key: "name",
@@ -418,12 +425,12 @@ export function Styles({ data }) {
     const first =
       wanted ??
       every
-        .filter((r) => r.season === now)
+        .filter((r) => r.season === (YEAR ?? now))
         .reduce((a, b) => ((b.net ?? -99) > (a?.net ?? -99) ? b : a), null);
     return first ? wishOf(first) : nothing;
   });
   const from = byKey.get(wish.from);
-  const [year, setYear] = useState(from?.season ?? now),
+  const [year, setYear] = useState(from?.season ?? YEAR ?? now),
     [team, setTeam] = useState(""),
     [type, setType] = useState(""),
     [floor, setFloor] = useState(0),

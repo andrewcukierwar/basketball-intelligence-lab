@@ -134,6 +134,30 @@ export function riser(moves) {
   };
 }
 
+/** The lead of a finished season: its best player at the end. */
+export function bestOf(regulars, season) {
+  const [first, second] = [...regulars].sort((a, b) => b.net - a.net);
+  if (!first) return null;
+  return {
+    id: first.id,
+    headline:
+      second && round(first.net) === round(second.net)
+        ? stop(
+            `Nothing separated ${surname(first.name)} and ${surname(second.name)} in ${season}.`,
+          )
+        : `${first.name} was the best player of ${season}.`,
+  };
+}
+
+export function finish(p) {
+  const wide = 1.96 * p.net_sd;
+  const from =
+    p.projection == null
+      ? "No rating to start from"
+      : `Projected at ${signed(p.projection)} on opening night`;
+  return `${from}, ${signed(p.net)} points per 100 possessions at the end, after ${p.games} games. The true value was likely between ${signed(p.net - wide)} and ${signed(p.net + wide)}.`;
+}
+
 export function title(teams, most = 8) {
   const rows = teams
     .map((t) => ({ id: t.id, chance: t.reached.at(-1) }))

@@ -9,7 +9,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
-from loader import SCHEMA, NoData, draws, live, newest, page, salaries
+from loader import SCHEMA, NoData, draws, live, newest, page, past, salaries
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
@@ -51,15 +51,48 @@ def edition() -> object:
     return page("edition")
 
 
+Started = Annotated[
+    int | None,
+    Query(alias="season", ge=1946, le=2100, description="Year a finished season began"),
+]
+
+
+@app.get("/api/seasons")
+def seasons() -> object:
+    """Finished seasons, by the year each began: ``2025`` is 2025-26. Add ``season=2025`` to
+    players, teams, record, fantasy or movers. ``record`` has them from ``forecasts_from`` on."""
+    try:
+        held = past("index")
+    except (NoData, KeyError):  # the site can do without
+        return {"seasons": [], "forecasts_from": None}
+    assert isinstance(held, dict)
+    return {k: held[k] for k in ("seasons", "forecasts_from")}
+
+
+def _then(name: str, season: int) -> object:
+    try:
+        return past(f"{season}/{name}")
+    except KeyError as error:
+        raise HTTPException(404, f"Nothing here for {season}-{(season + 1) % 100:02d}") from error
+
+
 @app.get("/api/players")
-def players(edition: str | None = None) -> object:
-    """Every rated player: offense, defense and net (points per 100 possessions), net_sd, projected WAR."""
-    return page("players", edition)
+def players(edition: str | None = None, season: Started = None) -> object:
+    """Every rated player: offense, defense and net (points per 100 possessions), net_sd, WAR.
+
+    WAR is projected, or for a finished ``season`` it counts the possessions really played.
+    """
+    return page("players", edition) if season is None else _then("players", season)
 
 
 @app.get("/api/players/{player_id}")
-def player(player_id: int, edition: str | None = None) -> object:
-    """One profile: rating by day, its parts, rates, style, matchups; ``happened`` is hindsight."""
+def player(player_id: int, edition: str | None = None, season: Started = None) -> object:
+    """One profile: rating by day, its parts, rates, style, matchups; ``happened`` is hindsight.
+
+    A finished ``season`` has no parts, matchups or hindsight.
+    """
+    if season is not None:
+        return _then(f"players/{player_id}", season)
     try:
         return page(f"players/{player_id}", edition)
     except KeyError as error:
@@ -257,21 +290,27 @@ def stack(
 
 
 @app.get("/api/fantasy")
-def fantasy(edition: str | None = None) -> object:
-    """Rest-of-season per-36 rates, minutes and availability, and who gains from today's injuries."""
-    return page("fantasy", edition)
+def fantasy(edition: str | None = None, season: Started = None) -> object:
+    """Rest-of-season per-36 rates, minutes and availability, and who gains from today's injuries.
+
+    For a finished ``season``, the rates and minutes that really happened; ``left`` is games played.
+    """
+    return page("fantasy", edition) if season is None else _then("fantasy", season)
 
 
 @app.get("/api/teams")
-def teams(edition: str | None = None) -> object:
+def teams(edition: str | None = None, season: Started = None) -> object:
     """Every team: results, strength from ratings, rotation and lineups."""
-    return page("teams", edition)
+    return page("teams", edition) if season is None else _then("teams", season)
 
 
 @app.get("/api/record")
-def record(edition: str | None = None) -> object:
-    """How good the forecasts were, against simple rivals and closing lines, with calibration."""
-    return page("record", edition)
+def record(edition: str | None = None, season: Started = None) -> object:
+    """How good the forecasts were, against simple rivals and closing lines, with calibration.
+
+    Forecasts of a finished ``season`` were all made later, and have no closing line.
+    """
+    return page("record", edition) if season is None else _then("record", season)
 
 
 def _night(edition: str | None) -> dict[str, Any]:
@@ -364,13 +403,14 @@ def impact(edition: str | None = None) -> object:
 
 
 @app.get("/api/movers")
-def movers(edition: str | None = None) -> object:
+def movers(edition: str | None = None, season: Started = None) -> object:
     """What stands out: rating changes over 14 and 30 days, players whose results beat or trail
     their box scores, and how much tonight's games depend on one player.
 
-    ``hindsight`` alone says what happened: who had the most and least luck.
+    ``hindsight`` alone says what happened: who had the most and least luck. A finished ``season``
+    has only the changes from opening night to its end.
     """
-    return page("movers", edition)
+    return page("movers", edition) if season is None else _then("movers", season)
 
 
 @app.get("/api/styles")
@@ -387,7 +427,20 @@ def styles(edition: str | None = None) -> object:
 @app.get("/api/explore")
 def explore(edition: str | None = None) -> object:
     """The flat tables of the explore page: columns, meanings and sample rows."""
-    return _explored("explore", edition)
+    found = _explored("explore", edition)
+    assert isinstance(found, dict)
+    older = _older()
+    return {**found, "tables": [*found["tables"], older["about"]]} if older else found
+
+
+def _older() -> dict[str, Any] | None:
+    """The one table of finished seasons, if they were built."""
+    try:
+        found = past("explore")
+    except (NoData, KeyError):
+        return None
+    assert isinstance(found, dict)
+    return found
 
 
 @app.get("/api/explore/{table}")
@@ -395,6 +448,8 @@ def explore_table(table: str, edition: str | None = None) -> object:
     """One table, column by column."""
     if not re.fullmatch("[a-z_]{1,30}", table):
         raise HTTPException(404, "No such table")
+    if table == "past_seasons" and (older := _older()):
+        return older["table"]
     return _explored(f"explore/{table}", edition)
 
 
