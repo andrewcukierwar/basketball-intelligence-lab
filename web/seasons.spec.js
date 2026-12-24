@@ -71,6 +71,12 @@ test("the other pages of a finished season", async ({ page }) => {
   await expect(page.locator("main")).not.toContainText("Today’s openings");
   await page.goto("/research?season=2025");
   await expect(page.locator("article")).toHaveCount(4);
+  await page.locator('article a[href^="/explore"]').click();
+  await expect(page).toHaveURL(/table=past_seasons.*season:is:2025/);
+  await page.locator("tbody a").first().click();
+  await expect(page).toHaveURL(/\/players\/1\?season=2025$/);
+  await page.goto("/explore?season=2017");
+  await expect(page).toHaveURL(/table=past_seasons.*season:is:2017/);
 });
 
 test("without past seasons there is no picker", async ({ page }) => {

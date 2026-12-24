@@ -28,3 +28,5 @@
 ## Next actions
 
 1. Make the pages again when the shown scale changes, and once a year when a season ends.
+
+Independent review found two bugs, both fixed and tested: Explore ignored the chosen season, and names in `past_seasons` opened this season's profile. After the fixes 94 of 94 page tests and the full package suite passed.

@@ -107,6 +107,10 @@ const THEN = {
     "Nine-category and points values from what players really did.",
 };
 
+/** Explore keeps its whole question in the address, so a season is a filter there. */
+const explored = (year) =>
+  `/explore?table=past_seasons&view=table&sort=impact:down&filter=season:is:${year}`;
+
 function Hub() {
   const shown = YEAR ? tools.filter(([url]) => url in THEN) : tools;
   return (
@@ -123,7 +127,9 @@ function Hub() {
         {shown.map(([url, name, about]) => (
           <article key={url}>
             <h2>
-              <a href={to(url)}>{name}</a>
+              <a href={YEAR && url === "/explore" ? explored(YEAR) : to(url)}>
+                {name}
+              </a>
             </h2>
             <p>{(YEAR && THEN[url]) || about}</p>
           </article>
@@ -206,6 +212,10 @@ function Page({ edition }) {
       <Load url={"/api/games/" + game[1]}>{(data) => <Game g={data} />}</Load>
     );
   if (path === "/research") return <Hub />;
+  if (path === "/explore" && YEAR) {
+    location.replace(explored(YEAR));
+    return null;
+  }
   if (path === "/explore")
     return (
       <Load now url="/api/explore">
@@ -320,8 +330,8 @@ function App() {
           <About value={edition}>
             <Seasons value={seasons ?? { seasons: [], forecasts_from: null }}>
               <div className="stamp">
-                {/* the map of styles has a picker of its own */}
-                {path !== "/research/styles" && (
+                {/* these two choose seasons in their own way */}
+                {!["/research/styles", "/explore"].includes(path) && (
                   <SeasonPicker now={Number(edition.season.slice(0, 4))} />
                 )}
                 {!edition.synthetic &&
