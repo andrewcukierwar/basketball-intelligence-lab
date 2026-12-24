@@ -29,6 +29,7 @@ from bil.site import (
     props,
     record,
     roster,
+    scale,
     styles,
     teams,
     tonight,
@@ -38,7 +39,7 @@ from bil.site import season as season_page
 from bil.site.games import forecasts
 from bil.site.source import Edition, SourceError, rows, sealed_forecasts, signature
 
-SCHEMA = "1.10"
+SCHEMA = "1.11"
 SPARK_DAYS = 30
 MODEL_NAMES = {"joint_context": "JALEN (BIL-Joint Context)", "joint": "JALEN (BIL-Joint)"}
 SOURCES = (
@@ -81,11 +82,11 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
     then, such as a rookie or someone who missed last season, it is the rating before his first
     usable game, and ``debut`` is that day.
     """
-    history = rows(
+    history = [scale.shown(r) for r in rows(
         "SELECT before_games_on AS day, player_id, offense, defense, net, net_sd "
         "FROM read_parquet(?) WHERE before_games_on BETWEEN ? AND ? ORDER BY 1, 2",
         e.file("prepare", "ratings.parquet"), s.opening, e.day,
-    )  # fmt: skip
+    )]  # fmt: skip
     days = sorted({r["day"] for r in history})
     if not days or days[0] != s.opening or days[-1] != e.day:
         raise SourceError("the ratings do not run from opening night to today")
@@ -102,7 +103,7 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
         "any_value(height) AS height, any_value(exp) AS experience "
         "FROM read_parquet(?) GROUP BY 1", capture / "rosters.parquet",
     )}  # fmt: skip
-    debuts = {int(r["player_id"]): r for r in rows(
+    debuts = {int(r["player_id"]): scale.shown(r) for r in rows(
         "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, offense, "
         "defense, offense + defense AS net FROM read_parquet(?)",
         e.file("prepare", "debuts.parquet"),
@@ -119,6 +120,7 @@ def players(e: Edition, s: Season, capture: Path) -> tuple[list[Made], dict[int,
     for r in e.table("ratings"):
         if not r["rated"]:
             continue
+        r = scale.shown(r)
         who = int(r["player_id"])
         mine = by_player[who]
         opened = mine[0]["day"] == s.opening
@@ -187,7 +189,7 @@ def explain_players(
     parts: dict[int, dict[str, dict[str, float]]] = {}
     for r in rows("SELECT * FROM read_parquet(?)", e.file("prepare", "parts.parquet")):
         side = parts.setdefault(int(r["player_id"]), {}).setdefault(r["side"], {})
-        side[r["part"]] = r["points"]
+        side[r["part"]] = r["points"] * scale.SHOWN
     rates = profiles.skills(logs, today, regular)
     tall = {i: lib.inches(p["height"]) for i, p in people.items()}
     at, z = profiles.current_style(logs, today, s.start, library, tall)
@@ -253,11 +255,11 @@ def team_pages(
     e: Edition, s: Season, listed: list[Made], results: Mapping[int, Made], logs: list[Made]
 ) -> Made:
     """Every team's results, rotation and lineups."""
-    before = {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
+    before = {(int(r["player_id"]), str(r["day"])): r["net"] * scale.SHOWN for r in rows(
         "SELECT player_id, before_games_on AS day, net FROM read_parquet(?) "
         "WHERE before_games_on >= ?", e.file("prepare", "ratings.parquet"), s.opening,
     )}  # fmt: skip
-    before |= {(int(r["player_id"]), str(r["day"])): r["net"] for r in rows(
+    before |= {(int(r["player_id"]), str(r["day"])): r["net"] * scale.SHOWN for r in rows(
         "SELECT player_id, DATE '1970-01-01' + CAST(day - 719163 AS INTEGER) AS day, "
         "offense + defense AS net FROM read_parquet(?)", e.file("prepare", "debuts.parquet"),
     )}  # fmt: skip
@@ -444,7 +446,7 @@ def build(root: Path, now: datetime) -> Path:
             g["opponent"] = s.teams[g["opponent"]]["abbreviation"]
     style_map = explain_players(e, s, capture, listed, people, results, minutes)
     held = roster.page(
-        json.loads(e.file("playout", "roster.json").read_text()), e.day.isoformat(), listed,
+        scale.roster(json.loads(e.file("playout", "roster.json").read_text())), e.day.isoformat(), listed,
         [s.teams[t]["abbreviation"] for t in sorted(s.teams)],
     )  # fmt: skip
     wins(held, listed, people, e.table("impact"))

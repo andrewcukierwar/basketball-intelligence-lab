@@ -13,7 +13,7 @@ from loader import SCHEMA, NoData, draws, live, newest, page, salaries
 
 # The what-if arithmetic is one stdlib-only file, shared with the model's own checks.
 sys.path.append(str(Path(__file__).parents[1] / "src"))
-from bil.site import inplay, props, roster, scenario  # noqa: E402
+from bil.site import inplay, props, roster, scale, scenario  # noqa: E402
 
 app = FastAPI(
     title="BILL",
@@ -94,7 +94,7 @@ def _game(game: str, edition: str | None) -> dict[str, Any]:
 
 def _squad(team: dict[str, Any]) -> list[dict[str, Any]]:
     keep = ("id", "name", "status", "offense", "defense")
-    return [{k: p[k] for k in keep} for p in team["players"]]
+    return [scale.shown({k: p[k] for k in keep}) for p in team["players"]]
 
 
 @app.get("/api/games/{game}/whatif")
@@ -117,9 +117,14 @@ def what_if(
                     value if name == "status" else float(value)
                 )
         errors = held["margin_errors"]
-        return {
+        made = {
             "before": scenario.forecast(held["game"], errors),
             "after": scenario.forecast(held["game"], errors, changes),
+        }
+        # Only the ratings are shown on another scale: the forecast is already made.
+        return {
+            k: {**v, **{side: scale.shown(v[side]) for side in ("home", "away")}}
+            for k, v in made.items()
         }
     except (scenario.Impossible, ValueError) as error:
         raise HTTPException(422, str(error)) from error

@@ -27,6 +27,7 @@ from bil.site import (
     profiles,
     record,
     roster,
+    scale,
     scenario,
     source,
     styles,
@@ -105,6 +106,24 @@ def test_both_wars_use_one_replacement_player() -> None:
     # 41 games of 24 minutes at 100 possessions a game: 2050 possessions, 2 a game above average
     assert roster.so_far(2.0 * 20.5, 2050, held) == pytest.approx(roster.worth(held["players"][0], held)[0]["wins"], abs=0.01)  # noqa: E501  # fmt: skip
     assert roster.so_far(-3.5 * 20.5, 2050, held) == pytest.approx(0)  # a replacement
+
+
+def test_the_shown_scale_changes_ratings_but_no_trade() -> None:
+    flat = {"minutes": 30.0, "share": 0.8, "experience": 1, "sd": [1.0] * 6}
+    net = {"offense": [2.0] * 6, "defense": [1.0] * 6, "net": [3.0] * 6}
+    held = {
+        "day": "2026-10-24", "spare": -1.5, "move": 0.66, "move_sd": 0.22, "win_per_point": 0.03,
+        "teams": ["T0", "T1"], "picks": {"points": {"1": [2.0]}, "from": 2010},
+        "games": [{"date": "2026-10-25", "home": 0, "away": 1, "edge": 2.0, "spread": 12.0}],
+        "players": [{"id": 7, "name": "Vet", "team": 0, **flat, **net}],
+    }  # fmt: skip
+    shown = scale.roster(held)
+    assert held["players"][0]["net"][0] == 3.0  # the file itself stays
+    assert shown["players"][0]["net"][0] == pytest.approx(3 * scale.SHOWN)
+    assert shown["picks"] == {"points": {"1": [2 * scale.SHOWN]}, "from": 2010}
+    assert roster.trade(shown, {7: "T1"}) == roster.trade(held, {7: "T1"})
+    wins = [roster.worth(h["players"][0], h)[0]["wins"] for h in (held, shown)]
+    assert wins[1] == pytest.approx(scale.SHOWN * wins[0], abs=0.01)
 
 
 def test_joint_uses_its_own_saved_forecast_or_no_row(tmp_path: Path) -> None:
@@ -417,13 +436,13 @@ def test_build(tmp_path: Path) -> None:
     vet, rookie = page["players"]
     assert page["days"] == [f"2026-10-{d}" for d in range(20, 25)]
     assert (vet["games"], vet["minutes"], vet["team"]) == (2, 121, "T0")  # not preseason or today
-    assert vet["projection"] == 1.5 and vet["spark"] == [1.5, 2.5, 3.5, 4.5, 5.5]
-    assert (rookie["projection"], rookie["debut"], vet["debut"]) == (0.5, "2026-10-22", None)
-    assert rookie["spark"] == [None, None, None, 4.5, 5.5]
+    assert vet["projection"] == 1.29 and vet["spark"] == [1.29, 2.15, 3.01, 3.87, 4.73]
+    assert (rookie["projection"], rookie["debut"], vet["debut"]) == (0.43, "2026-10-22", None)
+    assert rookie["spark"] == [None, None, None, 3.87, 4.73]
     assert rookie["team"] is None
     assert len(_page(made, "players/8")["history"]) == 2
     d = _page(made, "players/7")
-    assert d["parts"] == {"offense": {"scoring": 5.0}, "defense": {"on_court": 0.5}}
+    assert d["parts"] == {"offense": {"scoring": 4.3}, "defense": {"on_court": 0.4}}  # as shown
     assert {r["name"]: r["value"] for r in d["skills"]}["Points per 75"] == 25.0
     assert d["types"][0]["name"] == vet["type"] and rookie["type"] is None  # 5 minutes
     assert [r["season"] for r in d["similar"]][:1] and len(d["similar"]) == profiles.COMPARED
@@ -462,7 +481,7 @@ def test_build(tmp_path: Path) -> None:
     assert (held["id"][-1], held["season"][-1], held["team"][-1]) == (7, 2026, "T0")
     assert len(held["id"]) == 7 and all(len(v) == 7 for k, v in held.items() if k != "z")
     assert [len(c) for c in held["z"]] == [7] * len(library.STYLE) == [7] * len(chart["style"])
-    assert held["team"][0] is None and held["net"] == [1.0] * 6 + [vet["net"]]  # no team 1
+    assert held["team"][0] is None and held["net"] == [scale.SHOWN] * 6 + [vet["net"]]  # no team 1
     assert chart["types"][held["type"][-1]]["name"] == vet["type"]
     style = np.array(held["z"]).T / 100 - chart["middle"]
     for axis, at in zip(chart["axes"], ("x", "y"), strict=True):  # the build places every player
@@ -472,7 +491,10 @@ def test_build(tmp_path: Path) -> None:
     assert [(p["id"], p["name"]) for p in trades["players"]] == [(7, "Vet")]  # 999 is unknown
     full = roster.worth(trades["players"][0], trades)[0]  # the trade page's own number
     assert (
-        vet["war"] == d["war"]["wins"] == full["wins"] == round(3.0 * 30 / 48 * 0.8 * 82 * 0.03, 2)
+        vet["war"]
+        == d["war"]["wins"]
+        == full["wins"]
+        == round(scale.SHOWN * 3.0 * 30 / 48 * 0.8 * 82 * 0.03, 2)
     )
     assert d["war"]["low"] == full["low"] and rookie["war"] is None  # no playing time expected
     for t in _page(made, "explore")["tables"]:
@@ -487,7 +509,7 @@ def test_build(tmp_path: Path) -> None:
     flat = _page(made, "explore/players")
     row = {c: v[0] for c, v in zip(flat["columns"], flat["values"], strict=True)}
     assert (row["name"], row["impact"], row["war"]) == ("Vet", vet["net"], vet["war"])
-    assert (row["on_court"], row["box_prior"]) == (0.5, vet["net"] - 0.5)
+    assert (row["on_court"], row["box_prior"]) == (0.43, 4.3)
     assert row["change_14"] is None and row["position_group"] == "G"  # no rating 14 days ago
     log = _page(made, "record")
     assert (log["games"], log["played"], log["sealed"]) == (4, 4, 0)  # today's game is not scored
@@ -507,7 +529,7 @@ def test_a_debut_the_model_saw_late_is_no_projection(tmp_path: Path) -> None:
     capture.write_text(json.dumps(listed))
     e = build.Edition.open(tmp_path)
     made, _, _ = build.players(e, build.season(run / "capture", e.day), run / "capture")
-    assert [p["projection"] for p in made] == [1.5, None]
+    assert [p["projection"] for p in made] == [1.29, None]
 
 
 @pytest.mark.parametrize("clock_given", [False, True])

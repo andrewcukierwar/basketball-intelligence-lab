@@ -36,6 +36,7 @@ from numpy.typing import NDArray
 
 from bil.data.pilot_sources import sha256_file
 from bil.site import build, record
+from bil.site.scale import SHOWN
 from bil.site.source import Edition, rows
 
 SITE = "https://hoopimpactbench.org/"
@@ -351,7 +352,7 @@ def board(folder: Path, name: str, ratings: Ratings) -> dict[str, Any]:
 
 
 def morning_ratings(e: Edition) -> Ratings:
-    """JALEN before the games of every day this season."""
+    """JALEN, as the site shows it, before the games of every day this season."""
     found = rows(
         "SELECT CAST(before_games_on AS VARCHAR) AS day, player_id, net FROM read_parquet(?) "
         "WHERE before_games_on >= ?",
@@ -359,7 +360,7 @@ def morning_ratings(e: Edition) -> Ratings:
     )  # fmt: skip
     if not found:
         raise BenchError("the export has no ratings for this season")
-    return {(r["day"], int(r["player_id"])): float(r["net"]) for r in found}
+    return {(r["day"], int(r["player_id"])): float(r["net"]) * SHOWN for r in found}
 
 
 def make(root: Path, now: datetime, get: Callable[[str], bytes] = download) -> dict[str, Any]:

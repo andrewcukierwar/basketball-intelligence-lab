@@ -27,7 +27,7 @@ The minutes rule is `bil.models.starting_fives`. The odds that a regular starter
 
 ## What is not known
 
-- No live answer has been captured. That the NBA file marks starters before tip, and how early, is **Inferred**. The first runs must confirm it. If it doesn't, any source that writes the same small file will do, such as ESPN's public JSON.
+- No live answer has been captured. That the NBA file marks starters before tip, and how early, is **Inferred**. The first runs must confirm it. If it doesn't, any source that writes the same small file will do. **ESPN's game summary is no such source:** the pregame job (#170) asked it every ten minutes from December 15 to 23, for 72 games, and it listed no starter before any tip.
 - It works with every model the live runner can refresh, but not `v10`.
 
 ## To turn it on (maintainer)

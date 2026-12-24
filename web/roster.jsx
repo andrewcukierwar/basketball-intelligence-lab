@@ -279,8 +279,8 @@ function Trade({ data }) {
       <p className="note">
         The ranges are the model’s own estimate of eight cases in ten. They have
         not been tested on trades. In real mid-season moves since 2016, teams
-        changed by about two-thirds of what the players’ ratings and minutes
-        say, so the numbers are cut by a third. In the last three seasons it was
+        changed by about three-quarters of what the players’ ratings and minutes
+        say, so the numbers are cut by a quarter. In the last three seasons it was
         less, and the evidence was weak. Players keep their minutes, and
         replacements fill the rest.
       </p>

@@ -49,6 +49,8 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 
 - **Season impact** is JALEN's rating before the day's games, from the export's `ratings`. It combines this season with earlier ones.
   It is not #794's hindsight value of what happened.
+- **Shown scale (#909, ADR-0118).** Every rating on the site, with its range and parts, is the model's own times 0.86 (`bil.site.scale`). From 2018-19 to 2025-26 teams' margins moved only 0.86 points for
+  each point of their players' ratings. The export keeps the model's own ratings, and no forecast or trade result changes. WAR does: it is about 14% smaller.
 - **Preseason projection** is the same rating before opening night. A player whom the model did not follow
   then, such as a rookie, has the rating from before the first game instead, and the page gives that date. If the play-by-play of
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
@@ -79,19 +81,19 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
 
 **Impact** is a rate: points per 100 possessions. **WAR** is a count: wins above a replacement player. Both WAR numbers use the definition of the trade page (`bil.site.roster`):
 
-- A replacement player has a rating of −1.5, the level that #801 gives to minutes nobody on the roster fills.
+- A replacement player has a rating of −1.5 on the model's own scale, the level that #801 gives to minutes nobody on the roster fills. That is −1.3 as shown.
 - **Wins per point** is about 0.030 for one point in one game, so a point a game is worth about 2.5 wins in 82 games. It is the slope of a win chance near 50%
   and comes with each night's file (`win_per_point`).
-- **Gap** is how far the league's average expected minute is above that replacement, per 100 possessions. Each build works it out from the night's ratings and expected minutes; it was 2.7 on December 23.
+- **Gap** is how far the league's average expected minute is above that replacement, per 100 possessions. Each build works it out from the night's ratings and expected minutes; it was 2.7 on December 23, or 2.3 as shown.
 
 | Number | Formula | Where |
 | --- | --- | --- |
-| **Projected WAR** | (JALEN's rating + 1.5) × expected minutes / 48 × expected share of games × 82 × wins per point | Players table, profile, trade page |
+| **Projected WAR** | (JALEN's shown rating + 1.29) × expected minutes / 48 × expected share of games × 82 × wins per point | Players table, profile, trade page |
 | **WAR so far** | (points above average in #794's hindsight impact + gap × possessions / 100) × wins per point | Only in "What actually happened" on the profile, with and without luck |
 
 #794 puts the average possession at zero and JALEN does not, so the second formula measures the replacement from the average; it is the same player in both. Projected WAR counts all 82 games
 from today's rating, so it is neither a rest-of-season number nor the season's final total. Its 80% range covers doubt about the rating, not about playing time. Other sites use other replacement levels, so do not compare
-their WAR with this one. All players together have about 33 projected WAR a team.
+their WAR with this one. All players together have about 28 projected WAR a team.
 
 ## Player profiles (#797)
 
@@ -181,7 +183,7 @@ Left out: players under 12 minutes a game, players who have not played this seas
 picks gave.
 
 - The `playout` step writes `roster.json`: ratings now and one to five years ahead, expected minutes, and the games left. `bil.site.roster` answers questions from it; the web server imports that file.
-- Trades are cut to 0.66 of what ratings and minutes say. Tests and assumptions: [m13-values.md](research/m13-values.md).
+- Trades are cut to 0.66 of what the model's own ratings and minutes say, or 0.77 of the shown ratings. The results are the same. Tests and assumptions: [m13-values.md](research/m13-values.md).
 - **Salaries** come from one pinned file: Spotrac's numbers in the public GitHub repository `gabriel1200/site_Data`, as of November 18, 2026 ([ADR-0113](DECISIONS.md)). Fetch it once with
   `python -m bil.data.contracts_802 <output>`, which writes `<output>/salaries.json`. It is for private use only: never commit or publish it, and leave it out of a public site.
   Players count for the team they are on now. Waived money and paid players missing from the night's list count for the file's team. Later signings, waivers and bonuses are missing.

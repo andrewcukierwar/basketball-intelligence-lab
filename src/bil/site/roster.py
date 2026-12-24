@@ -16,6 +16,8 @@ from math import erf, sqrt
 from pathlib import Path
 from typing import Any
 
+from bil.site.scale import SHOWN
+
 SEASON = 82
 WIDE = 1.2816  # standard deviations to the edge of an 80% range
 MOST_MOVES = 12
@@ -61,7 +63,10 @@ ROOKIES = (
     (2.927, 3.073, 3.220, 5.812),
 )
 LINES = ("cap", "tax", "first_apron", "second_apron")
-NEW_SHARE, NEW_SD = 0.8, 2.0  # share of games of a player typed in, and doubt about the rating
+NEW_SHARE, NEW_SD = (
+    0.8,
+    2.0 * SHOWN,
+)  # share of games of a player typed in, and doubt about the rating
 
 
 class Impossible(ValueError):
