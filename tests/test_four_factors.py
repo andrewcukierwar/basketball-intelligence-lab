@@ -10,13 +10,13 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
+from test_bil_xrapm_pure import CUTOFFS, DAYS, PLAYERS, box, panel
 
 from bil.data.pilot_sources import sha256_file
 from bil.live import factors
 from bil.models import bil_xrapm_pure as pure
 from bil.models import four_factors as four
 from bil.site import profiles
-from tests.test_bil_xrapm_pure import CUTOFFS, DAYS, PLAYERS, box, panel
 
 
 def seen(shots: list[int], thrown: list[int], made: list[int]) -> four.Counts:
