@@ -1950,3 +1950,13 @@ V2 remains the event source of record.
 - **Consequences.** No rating, forecast, export or seal changes. The factors have no range, and part of each is a share of what the four do not explain (standard deviation about 0.4 to 0.5 points per side). For years without shot counts (2011-12, 2013-14 and 2017-18) the factors are filled in from points.
 - **Unchanged:** the model, ADR-0117 and ADR-0118.
 - **Links:** [results](research/jalen-v4-results.md), [protocol](research/jalen-v4-protocol.md), [#916](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/916)
+
+## ADR-0120 — Keep 7 days of nightly runs (#922)
+
+- **Status.** Accepted, 2026-12-24. The maintainer asked for it. **Evidence class:** Original (operations).
+- **Context.** ADR-0115 kept 14 days and estimated 50 to 100 GB. A full game day has about eleven refreshes and takes about 11 GB, so 14 days would take about 150 GB.
+- **Decision.** The job keeps the last 7 days with a whole build. Seven was already the setting for a nearly full disk, so there is no second setting now.
+- **Consequences.** Runs take up to about 80 GB. A refresh can be replayed for a week instead of two.
+- **Unchanged:** what is removed and what stays for good, the checks before anything goes, and the alert below 40 GB.
+- **Supersedes** the 14-day and low-disk retention in ADR-0115.
+- **Links:** [runbook](refresh.md#nightly-runner-for-2026-27-865), [#922](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/922)

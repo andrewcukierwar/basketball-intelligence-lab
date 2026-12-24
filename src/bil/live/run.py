@@ -49,7 +49,7 @@ FIRST_TRY = 8  # New York hour of the main build; the job builds nothing earlier
 #: not finish by now is late, and gets new tries whatever happened in the morning.
 SOURCE_DUE = 14
 SITE_LIMIT = 900.0  # seconds
-ROOM = 40.0  # GB that must stay free; a day of runs takes up to 7
+ROOM = 40.0  # GB that must stay free; a day of runs takes up to 13
 
 NIGHTLY: dict[str, tuple[str, ...]] = {
     "season": (), "ratings": ("season",), "shared": ("ratings",), "prepare": ("shared",),
@@ -551,8 +551,7 @@ def tidy(root: Path) -> list[str]:
             print(message, file=sys.stderr)
 
     try:
-        short = shutil.disk_usage(root).free < ROOM * 1e9
-        made = prune.prune(root, prune.KEEP_IF_FULL if short else prune.KEEP)
+        made = prune.prune(root, prune.KEEP)
         free = shutil.disk_usage(root).free / 1e9
     except Exception as error:
         say(f"pruning old runs failed: {error}")
