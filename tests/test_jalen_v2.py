@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import json
 from dataclasses import replace
 from datetime import date, timedelta
-from itertools import product
+from itertools import combinations, product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +16,7 @@ from test_bil_xrapm_pure import DAYS, MONDAY, PLAYERS, N, box, panel
 
 from bil.evaluation import bil_joint_run as joint
 from bil.evaluation import jalen_v2_run as run
+from bil.evaluation.sub13_baseline import Forecast
 from bil.models import bil_xrapm_pure as pure
 from bil.models import jalen_v2 as m
 from bil.models.starting_fives import Fives
@@ -107,6 +107,9 @@ def test_corrected_prior_is_a_ridge_on_earlier_days(monkeypatch: pytest.MonkeyPa
     np.testing.assert_allclose(
         SHRINK * (out[last][0] - prior[last][0]), given[last] @ weights[:k], atol=1e-8
     )
+    np.testing.assert_allclose(
+        SHRINK * (out[last][1] - prior[last][1]), given[last] @ weights[k:], atol=1e-8
+    )
     np.testing.assert_allclose(out[ALL[0]][0], prior[ALL[0]][0], atol=1e-12)
 
 
@@ -191,7 +194,13 @@ def test_stacked_sides_match_five_players_on_the_floor() -> None:
     want = 1.1 * mine - 0.9 * theirs - 0.02 * mine**2 + 0.3 * o[:5].max() - 0.01 * mine * theirs
     want += snap.team_offense[0] - snap.team_defense[1]
     assert ho - ad == pytest.approx(want)
-    assert np.isfinite([hd, ao]).all()
+    # The clash is split evenly: half off the home offense, half onto the away defense.
+    plain = snap.team_offense[0] + 1.1 * mine - 0.02 * mine**2 + 0.3 * o[:5].max()
+    assert ho == pytest.approx(plain - 0.005 * mine * theirs)
+    assert ad == pytest.approx(snap.team_defense[1] + 0.9 * theirs + 0.005 * mine * theirs)
+    # And the away offense against the home defense, by symmetry.
+    swapped = m.stacked_sides(snap, (away, home), (first + 1, first), rule)
+    np.testing.assert_allclose((ao, ad, ho, hd), swapped)
 
 
 def test_floor_averages_match_enumeration() -> None:
@@ -204,6 +213,15 @@ def test_floor_averages_match_enumeration() -> None:
             total += chance
     assert m._best_on_floor(rating, on) == pytest.approx(best / total)
     assert m._squared_sum(rating, np.ones(3)) == pytest.approx(9.0)
+
+
+def test_squared_sum_matches_every_five_man_lineup() -> None:
+    # Four certain players and two who share the fifth place.
+    rating = np.array([0.0, 0.0, 0.0, 0.0, 1.0, -1.0])
+    assert m._squared_sum(rating, np.array([1, 1, 1, 1, 0.5, 0.5])) == pytest.approx(1.0)
+    rating = np.random.default_rng(5).normal(0, 3, 9)
+    lineups = [sum(rating[list(c)]) ** 2 for c in combinations(range(9), 5)]
+    assert m._squared_sum(rating, np.full(9, 5 / 9)) == pytest.approx(np.mean(lineups))
 
 
 # --- Starting fives ---------------------------------------------------------------------------------
@@ -277,12 +295,13 @@ def test_player_cards_scale_with_earlier_seasons_only() -> None:
             for t in (h, a):
                 minutes[g.game_id, teams[t]] = {int(t) * 10 + j: 48.0 for j in range(5)}
     ids = np.array([t * 10 + j for t in range(30) for j in range(5)])
-    net = np.repeat(skill, 5) / 5 * 2  # twice as spread out as the truth
-    ratings = {g.day.toordinal(): (ids, net) for g in games}
+    net = np.repeat(skill, 5) / 5
+    # Twice as spread out as the truth in the first season, right in the second.
+    ratings = {g.day.toordinal(): (ids, net * (2 if g.season == 2018 else 1)) for g in games}
     cards = run.player_cards(games, run.Played(five, minutes), ratings, range(2018, 2020))
     assert "past_scale" not in cards["2018"]
     assert cards["2019"]["past_scale"] == pytest.approx(0.5, abs=0.03)
-    assert cards["2019"]["net_rmse_scaled"] < 0.3 < cards["2019"]["net_rmse_centered"]
+    assert cards["2019"]["net_rmse_centered"] < 0.3 < cards["2019"]["net_rmse_scaled"]
 
 
 def test_verdict() -> None:
@@ -298,19 +317,86 @@ def test_verdict() -> None:
     assert not run.verdict(card(-0.02, -0.001, 0.002))["recommend"]
 
 
-def test_final_needs_the_committed_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "build").mkdir()
-    record = {"source_tree": "a", "protocol_sha256": "b"}
-    (tmp_path / "build/results.json").write_text(json.dumps(record))
-    paths = argparse.Namespace(build=tmp_path / "build", output=tmp_path / "out")
-    monkeypatch.setattr(run.weekly, "committed", lambda _: b"{}")
-    with pytest.raises(ValueError, match="not the committed one"):
-        run.final(paths)
-    monkeypatch.setattr(run.weekly, "committed", lambda _: json.dumps(record).encode())
+@pytest.fixture
+def sealed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> argparse.Namespace:
+    """A small build folder whose record counts as committed."""
+    games = [
+        game(y * 100 + i, date(y, 11, 1) + timedelta(days=7 * (i // 4)), y)
+        for y in (2017, 2024, 2025)
+        for i in range(20)
+    ]
+    shared = SimpleNamespace(pool=games)
+    kept = [g for g in games if g.season >= 2018]
+    rng = np.random.default_rng(6)
+    arms = (run.CANDIDATE, run.FIVES, run.PLAIN, *run.BASES)
+    made = {k: {g.game_id: Forecast(float(rng.normal()), 0.5) for g in kept} for k in arms}
+    ratings = tmp_path / "ratings"
+    joint.write_ratings({MONDAY: snapshot(MONDAY)}, ratings)
+    record = {
+        "source_tree": "tree", "protocol_sha256": run.digest(run.weekly.ROOT / run.PROTOCOL),
+        "ratings_sha256": run.digest(ratings), "selected": run.CANDIDATE,
+    }  # fmt: skip
+    run.before.seal(tmp_path / "build", made, record, issue=909)
+    ratings.rename(tmp_path / "build/ratings.parquet")
+    blank = tmp_path / "blank"
+    blank.touch()
+    raw = (tmp_path / "build/results.json").read_bytes()
+    monkeypatch.setattr(run.weekly, "committed", lambda _: raw)
+    monkeypatch.setattr(run.weekly, "source_tree", lambda: "tree")
+    monkeypatch.setattr(run, "CACHE", run.digest(blank))
+    monkeypatch.setattr(run, "APPEARANCES", run.digest(blank))
+    monkeypatch.setattr(run.fr, "load_shared", lambda *_: shared)
+    monkeypatch.setattr(run, "played", lambda _: run.Played({}, {}))
+    monkeypatch.setattr(run, "player_cards", lambda *_: {str(run.LOCKED): {}})
+    return argparse.Namespace(
+        cache=blank, appearances=blank, build=tmp_path / "build", output=tmp_path / "out"
+    )
+
+
+def test_final_opens_the_locked_season_once(sealed: argparse.Namespace) -> None:
+    record = run.final(sealed)
+    assert record["locked_season"]["games"] == 20
+    assert record["eight_seasons_mostly_design_data"]["games"] == 40
+    assert record["selected"] == run.CANDIDATE and not record["prospective_claim"]
+    assert run.before._sealed(sealed.output).keys() == run.before._sealed(sealed.build).keys()
+    sealed.output = sealed.output.with_name("elsewhere")
+    with pytest.raises(ValueError, match="already opened"):
+        run.final(sealed)
+    assert not sealed.output.exists()
+
+
+def test_a_bad_input_stops_final_before_it_opens_anything(
+    sealed: argparse.Namespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scored: list[Any] = []
+    monkeypatch.setattr(run, "summary", lambda *a: scored.append(a))
+    ratings = sealed.build / "ratings.parquet"
+    good = ratings.read_bytes()
+    ratings.write_bytes(good + b"x")
+    with pytest.raises(ValueError, match="ratings changed"):
+        run.final(sealed)
+    ratings.write_bytes(good)
+    forecasts = sealed.build / "predictions.json"
+    good = forecasts.read_bytes()
+    forecasts.write_bytes(good + b" ")
+    with pytest.raises(ValueError, match="predictions changed"):
+        run.final(sealed)
+    forecasts.write_bytes(good)
     monkeypatch.setattr(run.weekly, "source_tree", lambda: "changed")
     with pytest.raises(ValueError, match="code changed"):
-        run.final(paths)
-    assert not (tmp_path / "out").exists()
+        run.final(sealed)
+    monkeypatch.setattr(run.weekly, "committed", lambda _: b"{}")
+    with pytest.raises(ValueError, match="not the committed one"):
+        run.final(sealed)
+    assert not scored and not (sealed.build / run.OPENED).exists()
+
+
+def test_v1_arms_may_hold_warm_up_games() -> None:
+    games = [game(i, date(2024, 11, 1)) for i in range(3)]
+    old = {i: Forecast(1.0, 0.5) for i in range(-5, 3)}
+    assert run.common(games, {"joint": old})["joint"].keys() == {0, 1, 2}
+    with pytest.raises(KeyError):
+        run.common(games, {"new": {0: Forecast(1.0, 0.5)}})
 
 
 def test_net_ratings_survive_the_file(tmp_path: Path) -> None:

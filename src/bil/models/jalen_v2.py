@@ -264,7 +264,7 @@ def stacking(moments: Sequence[Moments], s: Settings = SETTINGS) -> Stacking:
 
 
 def _best_on_floor(rating: FloatArray, on: FloatArray) -> float:
-    """Average rating of the best player on the floor, if each is on it independently."""
+    """Average best rating on the floor, treating each player's presence as independent."""
     order = np.argsort(-rating)
     p = on[order]
     chance = p * np.r_[1.0, np.cumprod(1 - p)[:-1]]
@@ -272,9 +272,17 @@ def _best_on_floor(rating: FloatArray, on: FloatArray) -> float:
 
 
 def _squared_sum(rating: FloatArray, on: FloatArray) -> float:
-    """Average squared sum of the five on the floor. Five fixed places leave 0.8 of the variance."""
-    spread = (on * (1 - on)) @ (rating - on @ rating / on.sum()) ** 2
-    return float((on @ rating) ** 2 + 0.8 * spread)
+    """Average squared sum when exactly five play, each with chance ``on``.
+
+    Uses Hájek's variance for a draw of fixed size, exact when the chances are equal.
+    """
+    each = on * (1 - on)
+    open_places = int((each > 0).sum())
+    if open_places < 2:
+        return float((on @ rating) ** 2)
+    middle = each @ rating / each.sum()
+    spread = each @ (rating - middle) ** 2 * open_places / (open_places - 1)
+    return float((on @ rating) ** 2 + spread)
 
 
 def stacked_sides(

@@ -11,7 +11,7 @@ import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ from bil.evaluation import m12_live_season as live
 from bil.evaluation import m12_strength as st
 from bil.evaluation.sub13_baseline import STRESS, Forecast, require_keys
 from bil.evaluation.sub13_consensus_eval import _paired_week_boot
-from bil.evaluation.sub13_development import digest, metrics, subset, write
+from bil.evaluation.sub13_development import digest, metrics, subset
 from bil.models import bil_joint
 from bil.models import bil_xrapm_pure as pure
 from bil.models import jalen_v2 as model
@@ -44,6 +44,7 @@ SEALED = "docs/research/m12-bil-joint-context-stress.json"  # #868: joint, joint
 CACHE = "2512d659b8383f626645a34225141d86afec00d6f4a8e2835a5d9244d3876f6c"
 APPEARANCES = "e2213616d2c378ebd6af53a49f3f470fa69d0c63662cb5804534456f937b3647"
 LOCKED = STRESS[-1]  # 2025-26
+OPENED = "opened-2025-26"  # left in the build folder by the one allowed scoring
 CANDIDATE, FIVES, PLAIN = "jalen_v2", "jalen_v2_fives", "jalen_v2_additive"
 CHAMPION = "joint_context"
 BASES = (CHAMPION, "joint", "v10")
@@ -159,7 +160,11 @@ def played(path: Path) -> Played:
 
 
 def with_fives(games: Sequence[Game], projected: Minutes, seen: Played) -> dict[Any, Any]:
-    """T−30 minutes redone with each game's official fives. The odds come from earlier days."""
+    """T−30 minutes redone with the five who started. The odds come from earlier days.
+
+    The fives come from the finished box score, so this is a stand-in for the announced lineup. The
+    two differ when a starter drops out after the announcement.
+    """
     out: dict[tuple[int, str], Mapping[int, float]] = dict(projected)
     state = Fives()
     ordered = sorted(games, key=lambda g: (g.day, g.game_id))
@@ -273,6 +278,14 @@ def by_season(games: Sequence[Game], made: joint.Forecasts) -> dict[str, dict[st
     return out
 
 
+def common(games: Sequence[Game], made: joint.Forecasts) -> joint.Forecasts:
+    """Every arm on exactly these games. Sealed v1 arms also hold the head's warm-up games."""
+    kept = {k: subset(games, f) for k, f in made.items()}
+    for f in kept.values():
+        require_keys(games, f)
+    return kept
+
+
 def references(folder: Path) -> joint.Forecasts:
     if (folder / "results.json").read_bytes() != weekly.committed(SEALED):
         raise ValueError("expected #868's committed run")
@@ -316,13 +329,12 @@ def build(paths: argparse.Namespace) -> dict[str, Any]:
         # The seeding and rotation adjustment stays on T−30 minutes, as #868 fixed it.
         made[name] = live.adjusted(shared, head, errors)
     games = [g for g in shared.pool if g.season >= weekly.SUPPORT[0]]
-    for f in made.values():
-        require_keys(games, f)
-    kept = {k: subset(games, f) for k, f in made.items()}
+    kept = common(games, made)
     design = [g for g in games if g.season < LOCKED]
     net = {d: (s.players, s.offense + s.defense) for d, s in rated.snapshots.items()}
     record = {
         "stage": "build",
+        "selected": CANDIDATE,
         "source_tree": tree,
         "protocol_sha256": digest(protocol),
         "cache_sha256": CACHE,
@@ -356,6 +368,15 @@ def verdict(card: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def claim(folder: Path) -> None:
+    """Allow one opening per sealed build, whatever the output folder, even if it then fails."""
+    try:
+        with (folder / OPENED).open("x") as f:
+            f.write(datetime.now(UTC).isoformat() + "\n")
+    except FileExistsError:
+        raise ValueError("2025-26 was already opened for this build") from None
+
+
 def final(paths: argparse.Namespace) -> dict[str, Any]:
     if paths.output.exists():
         raise FileExistsError(paths.output)
@@ -369,6 +390,9 @@ def final(paths: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("the protocol changed after the build")
     if digest(paths.cache) != CACHE or digest(paths.appearances) != APPEARANCES:
         raise ValueError("unrecognized cache or appearances")
+    ratings = paths.build / "ratings.parquet"
+    if digest(ratings) != design["ratings_sha256"]:
+        raise ValueError("the sealed ratings changed")
     shared = fr.load_shared(*[paths.cache] * 4)
     made = {
         k: {g: Forecast(*v) for g, v in rows.items()}
@@ -376,26 +400,24 @@ def final(paths: argparse.Namespace) -> dict[str, Any]:
     }
     games = [g for g in shared.pool if g.season >= weekly.SUPPORT[0]]
     locked = [g for g in games if g.season == LOCKED]
+    made = common(games, made)
+    seen, net = played(paths.appearances), nets(paths.build)
+    claim(paths.build)
     card = summary(locked, made)
-    ratings = paths.build / "ratings.parquet"
-    if digest(ratings) != design["ratings_sha256"]:
-        raise ValueError("the sealed ratings changed")
-    cards = player_cards(
-        games, played(paths.appearances), nets(paths.build), range(weekly.SUPPORT[0], LOCKED + 1)
-    )
+    cards = player_cards(games, seen, net, range(weekly.SUPPORT[0], LOCKED + 1))
     record = {
         "stage": "final",
+        "selected": CANDIDATE,
         "source_tree": design["source_tree"],
         "build_results_sha256": digest(paths.build / "results.json"),
         "locked_season": card,
         "verdict": verdict(card),
-        "eight_seasons": summary(games, made),
+        "eight_seasons_mostly_design_data": summary(games, made),
         "rmse_by_season": by_season(games, made),
         "player_card": cards[str(LOCKED)],
     }
-    paths.output.mkdir(parents=True)
-    write(paths.output / "results.json", record)
-    return record
+    # Sealed with the forecasts, so that `bil_xrapm_pure_run close` can read this folder afterwards.
+    return before.seal(paths.output, made, record, issue=909)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
