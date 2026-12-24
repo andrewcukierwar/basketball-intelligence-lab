@@ -1914,3 +1914,15 @@ V2 remains the event source of record.
 - **Consequences.** A 7-day window has around 50 games, so its differences are mostly chance, and the page says so. None of these results may train, select or tune a model. The totals are rounded, but someone who keeps every day's totals could still estimate how the line did on a night with few games. So the rights check before a public site (#874) must cover the windows too.
 - **Unchanged:** ADR-0084, ADR-0051 and the rest of ADR-0114.
 - **Links:** [site guide](site.md#rolling-windows-899), [#899](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/899)
+
+## ADR-0117 — Keep JALEN v1 after v2's locked test; prefer late lineup news to more rating work (#909, #913, #915, #916)
+
+- **Status.** Accepted, 2026-12-23, by the protocol's rule. **Evidence class:** Original (model), Experimental (result). `retrospective_exposed`.
+- **Context.** v2 added learned player signals and a talent-overlap rule to BIL-Joint Context. It was designed on 2018-19 to 2024-25 only. 2025-26 was opened once, after the code, protocol and forecasts were locked.
+- **Decision.**
+  - v1 (`joint_context`) stays the recommended model. v2 was 0.008 worse in RMSE on 2025-26 [−0.031, +0.045], and the rule asked for zero or lower. 2025-26 may not be used to repair it.
+  - v2's code and records stay as research. Nothing live may import them without a new decision.
+  - Starting fives are the next lead. A separate tip-off forecast may stand beside the T−30 forecast but never replace it in the track record.
+- **Consequences.** The maintainer must approve a live lineup feed, any tip-off job and any change to displayed ratings. A new model candidate needs data that did not choose it, which now means 2026-27 forecasts made in advance.
+- **Unchanged:** v1, v10, enrollment, live jobs, ADR-0051 and ADR-0084.
+- **Links:** [result](research/jalen-v2.md), [protocol](research/jalen-v2-protocol.md), [diagnosis](research/m14-forensics.md), [tip-off forecasts](research/m14-tipoff.md), [#909](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/909), [#913](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/913), [#915](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/915), [#916](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/916)
