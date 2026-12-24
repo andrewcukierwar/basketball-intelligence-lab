@@ -42,15 +42,15 @@ h2 {
   margin: 10px 0;
 }
 .logo {
-  font-size: clamp(1.35rem, 0.8rem + 2.1vw, 2.9rem);
+  font-size: clamp(1.4rem, 2.55vw, 2.45rem);
   white-space: nowrap;
   color: inherit;
   text-decoration: none;
   margin: 0;
 }
-.logo i {
-  color: var(--pick);
-  font-style: normal;
+.logo abbr {
+  display: none;
+  text-decoration: none;
 }
 small {
   font-family: var(--sans);
@@ -811,6 +811,15 @@ header:has(.finding) nav {
   }
 }
 @media (max-width: 700px) {
+  .logo {
+    font-size: 2.1rem;
+  }
+  .logo span {
+    display: none;
+  }
+  .logo abbr {
+    display: inline;
+  }
   .linked,
   .story {
     display: block;

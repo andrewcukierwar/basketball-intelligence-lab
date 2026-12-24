@@ -210,7 +210,8 @@ function App() {
     <>
       <header>
         <a className="logo" href="/">
-          Basketball Intelligence Lab<i>.</i>
+          <span>Basketball Intelligence Learning Lab</span>
+          <abbr title="Basketball Intelligence Learning Lab">BILL</abbr>
         </a>
         <nav aria-label="Main">
           {Object.entries(routes).map(([url, label]) => (

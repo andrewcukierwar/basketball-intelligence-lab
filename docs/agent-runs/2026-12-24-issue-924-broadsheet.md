@@ -24,4 +24,4 @@
 
 ## Next actions
 
-The maintainer reviews it on port 5173. Citations and `llms.md` still say "Basketball Intelligence Learning Lab"; the masthead says "Basketball Intelligence Lab".
+The maintainer reviews it on port 5173. The name is "Basketball Intelligence Learning Lab" or "BILL" everywhere, by their decision.
