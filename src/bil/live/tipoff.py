@@ -72,12 +72,13 @@ class Lineups:
 
 def fives(sent: Any, home: str, away: str) -> Five | None:
     """Both teams' starters, or None unless each has exactly five different players."""
-    try:
-        found = {str(t): tuple(int(p) for p in ids) for t, ids in dict(sent).items()}
-    except (ValueError, TypeError):
+    if not isinstance(sent, dict) or sent.keys() != {home, away}:
         return None
-    if found.keys() != {home, away} or any(len(v) != 5 for v in found.values()):
+    if not all(isinstance(v, list) and len(v) == 5 for v in sent.values()):
         return None
+    if not all(type(p) is int and p > 0 for v in sent.values() for p in v):  # bool is no id
+        return None
+    found = {t: tuple(v) for t, v in sent.items()}
     return found if len({p for v in found.values() for p in v}) == 10 else None
 
 
@@ -178,13 +179,14 @@ def keep(folder: Path, game: str, row: Mapping[str, Any]) -> Path | None:
     """Write one receipt, whole or not at all. The same fives on the same pass are written once."""
     said = json.dumps([row["model"], row["pass"], row["fives"]], sort_keys=True)
     path = folder / f"{game}-{hashlib.sha256(said.encode()).hexdigest()[:12]}.json"
-    if path.exists():
-        return None
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".tipoff-", dir=folder) as name:
         made = Path(name) / path.name
         made.write_text(json.dumps(row, indent=1, sort_keys=True, allow_nan=False) + "\n")
-        os.link(made, path)  # unlike a rename, it never replaces a file
+        try:
+            os.link(made, path)  # unlike a rename, it never replaces a file
+        except FileExistsError:
+            return None
     return path
 
 
@@ -200,13 +202,22 @@ def newest_pass(root: Path, day: date) -> tuple[Path, Path]:
     return last, Path(night) if night else last
 
 
+def todays(last: Path) -> list[dict[str, Any]]:
+    """The pass's games. A day without games finishes with no slate."""
+    try:
+        games = json.loads((last / "season/extension.json").read_text())["slate"]["games"]
+    except (OSError, ValueError, KeyError) as error:
+        raise TipoffError(f"{last.name} has no games: {error}") from error
+    return list(games)
+
+
 def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str, Any]:
-    """One look. ``clock`` gives the time again before writing: a receipt after tip is worthless."""
+    """One look. ``clock`` gives the time again just before each receipt is written."""
     if c.model == "v10":
         raise TipoffError("v10 has no quick refresh")
     day = now.astimezone(ET).date()
     last, night = newest_pass(c.output, day)
-    slate = json.loads((last / "season/extension.json").read_text())["slate"]["games"]
+    slate = todays(last)
     sent = Lineups.read(lineups / f"{day.isoformat()}.json")
     take, skip = usable(slate, sent, now)
     made: list[str] = []
@@ -216,16 +227,20 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
     panels = [p for p in sorted((last / PANELS).glob("*.npz")) if p.stem >= SINCE]
     state = taught(panels, shared.minutes, day)
     rows = forecast(live.load(night / "prepared.pkl"), shared, state, take, c.model)
-    done = clock() if clock else datetime.now(UTC)
+    digest = sha256_file(last / "shared.pkl")
     tips = {g["game_id"]: datetime.fromisoformat(g["tip"]) for g in slate}
     for game, row in rows.items():
+        done = clock() if clock else datetime.now(UTC)
         if done >= tips[game]:
             skip[game] = "it started before the forecast was ready"
+            continue
+        if done - sent.observed > FRESH:
+            skip[game] = "the lineups grew old before the forecast was ready"
             continue
         path = keep(c.output / "tipoff" / day.isoformat(), game, {
             "game_id": game, "model": c.model, "tip_utc": tips[game].isoformat(),
             "made_utc": done.isoformat(), "pass": last.name,
-            "pass_shared_sha256": sha256_file(last / "shared.pkl"),
+            "pass_shared_sha256": digest,
             "lineups": {"observed_utc": sent.observed.isoformat(), "source": sent.source,
                         "sha256": sent.sha256},
             "fives": {t: sorted(v) for t, v in take[game].items()},

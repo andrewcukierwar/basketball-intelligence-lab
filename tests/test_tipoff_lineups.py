@@ -35,7 +35,17 @@ def box(status: int = 1, count: int = 5, game: str = GAME) -> bytes:
 
 
 @pytest.mark.parametrize(
-    "bad", [b"", b"[]", b"{}", box(status=2), box(count=4), box(game=LATER), b'{"game": null}']
+    "bad",
+    [
+        b"",
+        b"[]",
+        b"{}",
+        box(status=2),
+        box(count=4),
+        box(game=LATER),
+        b'{"game": null}',
+        box().replace(b"103", b"103.5"),
+    ],
 )
 def test_no_five_from_a_bad_or_started_game(bad: bytes) -> None:
     assert c.starters(bad, GAME) is None
@@ -71,10 +81,18 @@ def test_the_tipoff_step_reads_what_is_saved(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("answer", [box(count=0), URLError("down")])
-def test_nothing_found_keeps_the_last_file(tmp_path: Path, answer: Any) -> None:
-    (tmp_path / f"{DAY}.json").write_text("before")
+def test_a_withdrawn_five_is_not_carried_over(tmp_path: Path, answer: Any) -> None:
+    c.collect(slate(), DAY, tmp_path, client(box(), []), lambda: NOW)
     c.collect(slate(), DAY, tmp_path, client(answer, []), lambda: NOW)
-    assert (tmp_path / f"{DAY}.json").read_text() == "before"
+    assert tipoff.Lineups.read(tmp_path / f"{DAY}.json").games == {}
+
+
+def test_an_answer_after_tip_is_dropped(tmp_path: Path) -> None:
+    times = iter([NOW, NOW, *[NOW + timedelta(hours=1)] * 9])
+    said = c.collect(slate(), DAY, tmp_path, client(box(), []), lambda: next(times))
+    assert said == {GAME: "it started before the answer came"}
+    assert tipoff.Lineups.read(tmp_path / f"{DAY}.json").games == {}
+    assert not (tmp_path / "objects").exists()
 
 
 def test_a_started_game_is_not_asked_for(tmp_path: Path) -> None:

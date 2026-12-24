@@ -38,7 +38,8 @@ def lineups(folder: Path, games: Any, observed: datetime = NOW) -> t.Lineups:
         None, {}, {HOME: [1, 2, 3, 4, 5]}, {**FIVES, AWAY: [11, 12, 13, 14]},
         {**FIVES, AWAY: [11, 12, 13, 14, 14]}, {**FIVES, AWAY: [1, 12, 13, 14, 15]},
         {**FIVES, "1610612739": [21, 22, 23, 24, 25]}, {**FIVES, AWAY: ["x", 12, 13, 14, 15]},
-        [1, 2], "five",
+        [1, 2], "five", {**FIVES, HOME: "12345"}, {**FIVES, HOME: [0, 2, 3, 4, 5]},
+        {**FIVES, HOME: [True, 2, 3, 4, 5]}, {**FIVES, HOME: [1.5, 2, 3, 4, 5]},
     ],
 )  # fmt: skip
 def test_anything_but_two_fives_is_refused(sent: Any) -> None:
@@ -166,4 +167,17 @@ def test_no_usable_game_costs_nothing(
     assert t.run(live.config, live.lineups, NOW)["written"] == []
     live.config.model = "v10"
     with pytest.raises(t.TipoffError, match="v10"):
+        t.run(live.config, live.lineups, NOW)
+
+
+def test_lineups_that_grow_old_while_forecasting_are_dropped(live: SimpleNamespace) -> None:
+    lineups(live.lineups, {GAME: FIVES}, NOW - t.FRESH + timedelta(seconds=5))
+    found = t.run(live.config, live.lineups, NOW, lambda: NOW + timedelta(seconds=14))
+    assert found["written"] == [] and "old" in found["skipped"][GAME]
+
+
+def test_a_day_without_games_is_refused(live: SimpleNamespace) -> None:
+    lineups(live.lineups, {GAME: FIVES})
+    (live.config.output / "runs/pass/season/extension.json").unlink()
+    with pytest.raises(t.TipoffError, match="no games"):
         t.run(live.config, live.lineups, NOW)
