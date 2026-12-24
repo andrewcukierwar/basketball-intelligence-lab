@@ -1,0 +1,415 @@
+{
+  "appearances_sha256": "e2213616d2c378ebd6af53a49f3f470fa69d0c63662cb5804534456f937b3647",
+  "cache_sha256": "2512d659b8383f626645a34225141d86afec00d6f4a8e2835a5d9244d3876f6c",
+  "design_seasons": {
+    "arms": {
+      "jalen_v2": {
+        "bias_pred_minus_actual": 0.3059617257880819,
+        "margin_mae": 10.32504614962157,
+        "margin_mse": 174.03563630701746,
+        "margin_rmse": 13.192256679848882,
+        "mse_minus_169": 5.035636307017455,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.00582034119186279,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9920017897527733
+        },
+        "win_bias": 0.0015550075399463179,
+        "win_brier": 0.2077775617826844,
+        "win_log_loss": 0.602197000761648
+      },
+      "jalen_v2_additive": {
+        "bias_pred_minus_actual": 0.2985823026251428,
+        "margin_mae": 10.332373305081447,
+        "margin_mse": 174.22440497343928,
+        "margin_rmse": 13.199409266078511,
+        "mse_minus_169": 5.2244049734392775,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.004286536549845479,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9861608088677353
+        },
+        "win_bias": 0.0014884101382015992,
+        "win_brier": 0.20799669042020544,
+        "win_log_loss": 0.6027314468740673
+      },
+      "jalen_v2_fives": {
+        "bias_pred_minus_actual": 0.2832777487924895,
+        "margin_mae": 10.309983448161356,
+        "margin_mse": 173.5061015702549,
+        "margin_rmse": 13.172171482722767,
+        "mse_minus_169": 4.506101570254913,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.0022193263978341937,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9864095692309791
+        },
+        "win_bias": 0.0010418257244438585,
+        "win_brier": 0.2073600417830738,
+        "win_log_loss": 0.6011845802464926
+      },
+      "joint": {
+        "bias_pred_minus_actual": 0.2938682237379825,
+        "margin_mae": 10.350799142233083,
+        "margin_mse": 174.79283754486187,
+        "margin_rmse": 13.22092423187055,
+        "mse_minus_169": 5.792837544861868,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.006421388479824274,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9961359202984219
+        },
+        "win_bias": 0.0015038978273712834,
+        "win_brier": 0.20842956224583517,
+        "win_log_loss": 0.6035901175066689
+      },
+      "joint_context": {
+        "bias_pred_minus_actual": 0.29840975040610224,
+        "margin_mae": 10.34074606873439,
+        "margin_mse": 174.41852103921113,
+        "margin_rmse": 13.206760429386577,
+        "mse_minus_169": 5.418521039211129,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": 0.0006342860711591108,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9695697119519054
+        },
+        "win_bias": 0.0011643716060313236,
+        "win_brier": 0.2081997704667757,
+        "win_log_loss": 0.6030929039028962
+      },
+      "v10": {
+        "bias_pred_minus_actual": 0.2970748337110554,
+        "margin_mae": 10.34467583103186,
+        "margin_mse": 174.6911263692794,
+        "margin_rmse": 13.217077073592307,
+        "mse_minus_169": 5.691126369279402,
+        "n": 8284,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.007549315655041976,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 8284,
+          "slope": 0.9994607772202257
+        },
+        "win_bias": 0.0015952291507998928,
+        "win_brier": 0.2082876715691045,
+        "win_log_loss": 0.6032779787174255
+      }
+    },
+    "games": 8284,
+    "paired": {
+      "jalen_v2_fives_minus_jalen_v2": {
+        "ci95": [
+          -0.03207208397428918,
+          -0.008669143993676753
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.02008519712611445,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.0004,
+        "seed": 535
+      },
+      "jalen_v2_fives_minus_joint_context": {
+        "ci95": [
+          -0.054455331299467155,
+          -0.014467529020802375
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.03458894666380985,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.0002,
+        "seed": 535
+      },
+      "jalen_v2_minus_jalen_v2_additive": {
+        "ci95": [
+          -0.014276612589682668,
+          0.00017281942874225348
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.007152586229629776,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.0564,
+        "seed": 535
+      },
+      "jalen_v2_minus_joint": {
+        "ci95": [
+          -0.04889581486367587,
+          -0.00831095762580998
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.02866755202166793,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.0068,
+        "seed": 535
+      },
+      "jalen_v2_minus_joint_context": {
+        "ci95": [
+          -0.029921980791333125,
+          0.0014834588425644629
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.014503749537695398,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.074,
+        "seed": 535
+      },
+      "jalen_v2_minus_v10": {
+        "ci95": [
+          -0.04863067899326077,
+          -0.0006240848548682024
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.024820393743425484,
+        "draws": 10000,
+        "n": 8284,
+        "n_clusters": 171,
+        "p_two_sided": 0.0444,
+        "seed": 535
+      }
+    }
+  },
+  "issue": 909,
+  "player_cards": {
+    "2018": {
+      "margin_r2": 0.1929,
+      "net_rmse": 7.8391,
+      "net_rmse_centered": 2.0753,
+      "record": {
+        "l": 425,
+        "w": 805
+      },
+      "winpct_r": 0.942
+    },
+    "2019": {
+      "margin_r2": 0.182,
+      "net_rmse": 7.1201,
+      "net_rmse_centered": 1.6301,
+      "net_rmse_scaled": 1.3518504296515426,
+      "past_scale": 0.7275152743027532,
+      "record": {
+        "l": 344,
+        "w": 715
+      },
+      "winpct_r": 0.9343
+    },
+    "2020": {
+      "margin_r2": 0.1846,
+      "net_rmse": 6.7144,
+      "net_rmse_centered": 2.054,
+      "net_rmse_scaled": 1.8957992942759891,
+      "past_scale": 0.7677057563987932,
+      "record": {
+        "l": 361,
+        "w": 719
+      },
+      "winpct_r": 0.8639
+    },
+    "2021": {
+      "margin_r2": 0.2208,
+      "net_rmse": 7.8725,
+      "net_rmse_centered": 1.8359,
+      "net_rmse_scaled": 1.4029756147248182,
+      "past_scale": 0.7857503701413822,
+      "record": {
+        "l": 398,
+        "w": 832
+      },
+      "winpct_r": 0.9332
+    },
+    "2022": {
+      "margin_r2": 0.1662,
+      "net_rmse": 8.706,
+      "net_rmse_centered": 2.1673,
+      "net_rmse_scaled": 1.5264996994897093,
+      "past_scale": 0.7860548690505352,
+      "record": {
+        "l": 451,
+        "w": 779
+      },
+      "winpct_r": 0.9299
+    },
+    "2023": {
+      "margin_r2": 0.2459,
+      "net_rmse": 7.466,
+      "net_rmse_centered": 1.7843,
+      "net_rmse_scaled": 1.7346528900316718,
+      "past_scale": 0.7683958858090677,
+      "record": {
+        "l": 381,
+        "w": 849
+      },
+      "winpct_r": 0.9575
+    },
+    "2024": {
+      "margin_r2": 0.2519,
+      "net_rmse": 7.4725,
+      "net_rmse_centered": 2.2507,
+      "net_rmse_scaled": 1.878289866245652,
+      "past_scale": 0.7870278689406294,
+      "record": {
+        "l": 380,
+        "w": 845
+      },
+      "winpct_r": 0.9324
+    }
+  },
+  "predictions_sha256": "e3717c618aa789e6baa76733d1aa37b4ba7d47b656527aea65caf5cf764ab4f5",
+  "prospective_claim": false,
+  "protocol_sha256": "14dfebe954ec3e7f98f5e61eed820eff6c6a24aa21d6046a026e4a1967d5f723",
+  "ratings_sha256": "ada7aeb9b3762313048750e0428653ec330c1f46f30c36534bddeee9ee76861c",
+  "rmse_by_season": {
+    "2018": {
+      "jalen_v2": 12.84703714052884,
+      "jalen_v2_additive": 12.847004046778329,
+      "jalen_v2_fives": 12.835316706263557,
+      "joint": 12.854209938144496,
+      "joint_context": 12.835603567627938,
+      "v10": 12.869745479395236
+    },
+    "2019": {
+      "jalen_v2": 12.781739622889738,
+      "jalen_v2_additive": 12.78494848241084,
+      "jalen_v2_fives": 12.75072338651036,
+      "joint": 12.77035741262944,
+      "joint_context": 12.775216523316441,
+      "v10": 12.778046001466107
+    },
+    "2020": {
+      "jalen_v2": 13.725679362550435,
+      "jalen_v2_additive": 13.74645943144468,
+      "jalen_v2_fives": 13.6763238106485,
+      "joint": 13.816600541268858,
+      "joint_context": 13.774487475506373,
+      "v10": 13.743932157184387
+    },
+    "2021": {
+      "jalen_v2": 13.459345295323754,
+      "jalen_v2_additive": 13.455138574530256,
+      "jalen_v2_fives": 13.441864816336157,
+      "joint": 13.451293837483714,
+      "joint_context": 13.449060932504084,
+      "v10": 13.45157115595061
+    },
+    "2022": {
+      "jalen_v2": 12.430822541764897,
+      "jalen_v2_additive": 12.44163245142663,
+      "jalen_v2_fives": 12.418583308662964,
+      "joint": 12.479283103194913,
+      "joint_context": 12.47224799022331,
+      "v10": 12.434908684307777
+    },
+    "2023": {
+      "jalen_v2": 13.566839803429927,
+      "jalen_v2_additive": 13.57568767402654,
+      "jalen_v2_fives": 13.548609194514464,
+      "joint": 13.588344648140128,
+      "joint_context": 13.575621001606578,
+      "v10": 13.600729119260238
+    },
+    "2024": {
+      "jalen_v2": 13.490682708418266,
+      "jalen_v2_additive": 13.502009959753645,
+      "jalen_v2_fives": 13.485943133855164,
+      "joint": 13.54240503034139,
+      "joint_context": 13.522059148479899,
+      "v10": 13.58926160766775
+    }
+  },
+  "scored_through": 2024,
+  "smallest_days_from_evidence_to_game": 1,
+  "source_tree": "cddaa69122159e25770a2db6b0bbaa352cd8369f",
+  "stacking": {
+    "2016": {
+      "clash": 0.0,
+      "crowding": 0.0,
+      "defense": 1.0,
+      "offense": 1.0,
+      "star": 0.0
+    },
+    "2017": {
+      "clash": -0.017106539329138908,
+      "crowding": -0.00903481523352214,
+      "defense": 0.8698937089259402,
+      "offense": 0.9902284230799929,
+      "star": 0.5115881563963224
+    },
+    "2018": {
+      "clash": -0.007873058836056155,
+      "crowding": -0.010277760598972634,
+      "defense": 0.9453955841561955,
+      "offense": 1.0103016338873623,
+      "star": 0.43795869161775774
+    },
+    "2019": {
+      "clash": -0.00564667175448341,
+      "crowding": -0.009936537924606541,
+      "defense": 0.9605950811294895,
+      "offense": 1.0121485199790676,
+      "star": 0.4064768850560469
+    },
+    "2020": {
+      "clash": -0.008926481441345438,
+      "crowding": -0.012927636201821998,
+      "defense": 0.9407610549993922,
+      "offense": 1.0643882526429744,
+      "star": 0.3959893253750833
+    },
+    "2021": {
+      "clash": -0.007840248062244407,
+      "crowding": -0.013806979574171109,
+      "defense": 0.9487354308066431,
+      "offense": 1.082979984700685,
+      "star": 0.35205840003635785
+    },
+    "2022": {
+      "clash": -0.008433452050603136,
+      "crowding": -0.013551027578932853,
+      "defense": 0.9440263595191659,
+      "offense": 1.0800094438882044,
+      "star": 0.3491316191843871
+    },
+    "2023": {
+      "clash": -0.008788214377250659,
+      "crowding": -0.01392757329814008,
+      "defense": 0.9394646503222362,
+      "offense": 1.0735095254076763,
+      "star": 0.37947101767100455
+    },
+    "2024": {
+      "clash": -0.010894567062683002,
+      "crowding": -0.014580537259681399,
+      "defense": 0.9250370631144721,
+      "offense": 1.0775649700825036,
+      "star": 0.3980533187065408
+    },
+    "2025": {
+      "clash": -0.01072573968022409,
+      "crowding": -0.01487250083405631,
+      "defense": 0.9273530553644039,
+      "offense": 1.0800536124943003,
+      "star": 0.4007875019939592
+    }
+  },
+  "stage": "build",
+  "tier": "retrospective_exposed"
+}
