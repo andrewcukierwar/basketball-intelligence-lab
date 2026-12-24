@@ -643,13 +643,19 @@ def _credit_change(choice: CreditChoice, option: TimedEvent) -> Counter[int]:
 
 
 def choose_box_credits(
-    pm: Counter[int], roster: dict[int, PlayerBox], choices: list[CreditChoice]
+    pm: Counter[int],
+    roster: dict[int, PlayerBox],
+    choices: list[CreditChoice],
+    tied: set[int] | None = None,
 ) -> list[tuple[CreditChoice, TimedEvent]]:
     """Find the unique smallest set of same-clock credit changes that matches box plus-minus.
 
     Actual lineups and minutes are unchanged. Only which same-clock lineup state carries a
     scoring event's official plus-minus credit may change. Raise when no set or several
     sets of the smallest size reproduce every player's box value.
+
+    With a ``tied`` set (#933), several smallest sets are accepted: the earliest is used, and
+    ``tied`` receives each allocation on which the sets differ, whose credit stays unknown.
     """
     gap = {player: box.plus_minus - pm[player] for player, box in roster.items()}
     gap = {player: value for player, value in gap.items() if value}
@@ -701,12 +707,33 @@ def choose_box_credits(
         }
         if len(signatures) == 1:
             return min(found, key=lambda solution: sorted(c.allocation for c, _ in solution))
+        if found and tied is not None:
+            sets = [
+                {(choice.allocation, option.lineups) for choice, option in solution}
+                for solution in found
+            ]
+            sure = set.intersection(*sets)
+            tied.update(allocation for allocation, _ in set.union(*sets) - sure)
+            return min(found, key=lambda solution: sorted(c.allocation for c, _ in solution))
         if found:
             raise GameIssue(
                 "player_plus_minus_mismatch",
                 f"{len(gap)} players; {len(found)} same-clock credit sets match the box",
             )
     raise GameIssue("player_plus_minus_mismatch", f"{len(gap)} players")
+
+
+def leave_unresolved(possessions: list[Row], allocations: list[Row], numbers: set[object]) -> int:
+    """Mark possessions unresolved and detach their scores. Return how many changed."""
+    changed = 0
+    for possession in possessions:
+        if possession["possession_seq"] in numbers and possession["status"] != "unresolved":
+            possession["status"] = "unresolved"
+            changed += 1
+    for score in allocations:
+        if score["possession_seq"] in numbers:
+            score.update(possession_seq=None, possession_reason="unresolved")
+    return changed
 
 
 def normalize_game(
@@ -721,6 +748,7 @@ def normalize_game(
     report: dict[str, int] | None = None,
     control_ownership: bool = False,
     team_heaves: bool = False,
+    credit_ties: bool = False,
 ) -> Rows:
     """Normalize one game's parsed stream into the canonical pilot tables.
 
@@ -728,6 +756,9 @@ def normalize_game(
     field-goal attempt or turnover by the other team is left unresolved, as one that a score
     contradicts is. ``report`` then counts as ``control_conflicts`` the possessions left
     unresolved by control evidence alone, not those a score also contradicts.
+
+    With ``credit_ties`` (#933), a score whose same-clock credit the box cannot settle leaves its
+    possession unresolved instead of rejecting the game. ``report`` counts them as ``credit_ties``.
     """
     scope: Row = {"game_id": game.game_id, "stream_revision": 1}
     teams = game.home_id, game.away_id
@@ -777,10 +808,16 @@ def normalize_game(
                 for seq in control_conflicts - score_conflicts
             )
     reconcile_minutes(minutes, roster, truncated_boundaries(events, raw))
-    for choice, option in choose_box_credits(pm, roster, choices):
+    tied: set[int] | None = set() if credit_ties else None
+    for choice, option in choose_box_credits(pm, roster, choices, tied):
         allocation = allocations[choice.allocation]
         allocation["credited_stint_seq"] = by_stint[option.seq]
         allocation["attribution_rule"] = "same_clock_box_credit"
+    if tied:
+        doubtful = {allocations[index]["possession_seq"] for index in tied} - {None}
+        leave_unresolved(possessions, allocations, doubtful)
+        if report is not None:
+            report["credit_ties"] = len(tied)
     return {
         "event": canonical,
         "event_actor": actors,

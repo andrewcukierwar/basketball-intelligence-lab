@@ -103,6 +103,7 @@ class Reconstruction:
     livedata_starters: frozenset[tuple[int, int]]
     relabeled_possessions: int
     control_conflicts: int = 0
+    credit_ties: int = 0
 
 
 def period_scores(events: list[ParserEvent], game: GameBox) -> dict[int, tuple[int, int]]:
@@ -296,6 +297,7 @@ def _build_game(
     conditional: bool = False,
     clock_offer: ClockOffer | None = None,
     extra_labels: tuple[str, ...] = (),
+    credit_ties: bool = False,
 ) -> Rows:
     kind = GAME_PREFIXES[game.game_id[:3]]
     cross = cross or CrossFeed()
@@ -466,6 +468,7 @@ def _build_game(
                         report,
                         control_ownership,
                         HEAVE_VERSION in parser_version,  # team_heaves (#191)
+                        credit_ties,
                     )
                 return Reconstruction(
                     result.events,
@@ -476,6 +479,7 @@ def _build_game(
                     result.livedata_starters,
                     report.get("relabeled_possessions", 0),
                     report.get("control_conflicts", 0),
+                    report.get("credit_ties", 0),
                 )
 
             return choose_starters(
@@ -608,6 +612,14 @@ def _build_game(
                 "control_ownership_conflicts",
                 f"{built.control_conflicts} possessions left unresolved: a field-goal attempt or "
                 "turnover by the other team contradicts the parser offense",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+        if built.credit_ties:
+            labels.append("same_clock_credit_tie")
+            warning = GameIssue(
+                "same_clock_credit_tie",
+                f"{built.credit_ties} scores fit the box under several same-clock lineups; "
+                "their possessions are left unresolved",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         if missed_free_throws is not None:
