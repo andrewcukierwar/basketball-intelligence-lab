@@ -13,6 +13,7 @@ import {
   Copy,
   Load,
   percent,
+  perGame,
   seasonName,
   shortDay,
   signed,
@@ -339,7 +340,15 @@ const rating = ([key, title]) => ({
   title,
   show: (p) => signed(p[key]),
 });
-const columnsFor = ([low, high]) => [
+/** What the three ratings count. Rows hold both, as `net` and `net_game`. */
+const UNITS = {
+  _game: "per game",
+  "": "per 100 possessions",
+};
+const SIDES = ["offense", "defense", "net"];
+const inGames = (p) =>
+  Object.fromEntries(SIDES.map((k) => [`${k}_game`, perGame(p[k], p)]));
+const columnsFor = (unit, [low, high]) => [
   { key: "rank", title: "Rank", up: true },
   {
     key: "name",
@@ -348,20 +357,34 @@ const columnsFor = ([low, high]) => [
     show: (p) => <button className="plain">{p.name}</button>,
   },
   { key: "team", title: "Team", text: true, show: (p) => p.team ?? "—" },
-  ...[
-    ["offense", "Offense"],
-    ["defense", "Defense"],
-    ["net", "Impact"],
-    ["projection", "Projection"],
-    ["change", "Change"],
-  ].map((c) =>
-    c[0] === "net"
-      ? {
-          ...rating(c),
-          show: (p) => <Meter value={p.net} low={low} high={high} />,
-        }
-      : rating(c),
-  ),
+  ...["Offense", "Defense", "Impact"].map((title, i) => {
+    const key = SIDES[i] + unit;
+    return {
+      ...rating([key, title]),
+      help: `Points ${UNITS[unit]} against an average player`,
+      ...(title === "Impact" && {
+        show: (p) =>
+          p[key] == null ? "—" : <Meter value={p[key]} low={low} high={high} />,
+      }),
+    };
+  }),
+  unit
+    ? {
+        ...rating(["net", "Per 100"]),
+        help: "Impact per 100 possessions: how good a player is on the court, whatever the minutes",
+      }
+    : {
+        ...rating(["net_game", "Per game"]),
+        help: "Impact per game: the rating times the possessions a player usually plays",
+      },
+  {
+    ...rating(["projection", "Projection"]),
+    help: "Impact per 100 possessions expected before opening night",
+  },
+  {
+    ...rating(["change", "Change"]),
+    help: "Impact per 100 possessions against that projection",
+  },
   {
     key: "war",
     title: "WAR",
@@ -377,6 +400,9 @@ const columnsFor = ([low, high]) => [
     show: (p) => <Spark values={p.spark} />,
   },
 ];
+const PAST_WAR =
+  "Ratings are from the season's end. WAR is wins above replacement in the possessions really played.";
+const NOW_WAR = "WAR is projected wins above replacement over 82 games.";
 const FLOORS = YEAR ? [0, 500, 1000, 1500] : [0, 100, 300];
 const PAGE = 50;
 
@@ -399,16 +425,29 @@ function Notes() {
         or of the first game of a player who started later.
       </p>
       <Scale />
+      <PerGame />
       <p className="note">
-        <b>Impact is a rate and WAR is a count.</b> WAR turns the rating, the
-        expected minutes and the expected share of games into wins above a
-        replacement player over a full 82 games. That is a player rated −1.3,
-        about what a team finds for minutes that nobody on its roster fills, and
-        a point a game is worth about 2.5 wins. WAR is a forecast and not what a
-        player has won so far; that is on the profile. A dash means that no
-        playing time is expected.
+        <b>WAR counts a season.</b> It turns the rating, the expected minutes
+        and the expected share of games into wins above a replacement player
+        over a full 82 games. That is a player rated −1.3, about what a team
+        finds for minutes that nobody on its roster fills, and a point a game is
+        worth about 2.5 wins. WAR is a forecast and not what a player has won so
+        far; that is on the profile. A dash means that no playing time is
+        expected.
       </p>
     </>
+  );
+}
+
+function PerGame() {
+  return (
+    <p className="note">
+      <b>The table ranks by impact per game.</b> That is the rating per 100
+      possessions times the possessions in the player’s average game, so a
+      reserve who is excellent for 20 minutes stands behind a star who does it
+      for 35. Per 100 says who is best while on the court. Games missed count in
+      neither; WAR has those.
+    </p>
   );
 }
 
@@ -436,13 +475,14 @@ function PastNotes({ day }) {
         projection.
       </p>
       <Scale />
+      <PerGame />
       <p className="note">
-        <b>Impact is a rate and WAR is a count.</b> WAR turns the last rating
-        and the possessions a player really played into wins above a replacement
-        player, who is rated −1.3. So a great player who missed half the season
-        has a high impact and a modest WAR. Playoff games are not counted. Teams
-        have today’s abbreviations, and a player who changed teams is listed
-        with the last one.
+        <b>WAR counts a season.</b> It turns the last rating and the possessions
+        a player really played into wins above a replacement player, who is
+        rated −1.3. So a great player who missed half the season has a high
+        impact and a modest WAR. Playoff games are not counted. Teams have
+        today’s abbreviations, and a player who changed teams is listed with the
+        last one.
       </p>
     </>
   );
@@ -459,11 +499,16 @@ export function Players({ data }) {
     ),
     [spot, setSpot] = useState(""),
     [all, setAll] = useState(false),
-    [sort, setSort] = useState({ key: "net", dir: -1 });
+    [unit, setUnit] = useState("_game"),
+    [sort, setSort] = useState({ key: "net_game", dir: -1 });
   const wanted = query.trim().toLowerCase();
   const ranked = data.players
     .filter((p) => p.minutes >= floor)
-    .sort((a, b) => b.net - a.net)
+    .map((p) => ({ ...p, ...inGames(p) }))
+    .sort(
+      (a, b) =>
+        (b["net" + unit] ?? -99) - (a["net" + unit] ?? -99) || b.net - a.net,
+    )
     .map((p, i) => ({
       ...p,
       rank: i + 1,
@@ -487,8 +532,17 @@ export function Players({ data }) {
   const plotted = rows.filter((p) => p.projection != null);
   const current = rows.find((p) => p.id === (id ?? story?.id)) ?? rows[0];
   const place = rows.indexOf(current);
-  const nets = ranked.map((p) => p.net);
-  const columns = columnsFor([Math.min(0, ...nets), Math.max(1, ...nets)]);
+  const nets = ranked.map((p) => p["net" + unit] ?? 0);
+  /** The same column stays sorted, in the other unit. */
+  const count = (next) => {
+    const side = SIDES.find((k) => k + unit === sort.key);
+    if (side) setSort({ ...sort, key: side + next });
+    setUnit(next);
+  };
+  const columns = columnsFor(unit, [
+    Math.min(0, ...nets),
+    Math.max(1, ...nets),
+  ]);
   const visible = all ? rows : rows.slice(0, Math.max(PAGE, place + 1));
   const reset = () => {
     filter("");
@@ -580,6 +634,18 @@ export function Players({ data }) {
                 </option>
               ))}
             </select>
+            ,{" "}
+            <select
+              aria-label="Count"
+              value={unit}
+              onChange={(e) => count(e.target.value)}
+            >
+              {Object.entries(UNITS).map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </span>
           <input
             type="search"
@@ -600,9 +666,7 @@ export function Players({ data }) {
             copy={{
               title: `JALEN player ratings${YEAR ? `, ${seasonName(YEAR)}` : ""}`,
               kind: "estimate",
-              note: YEAR
-                ? "Ratings at the season's end. WAR is wins above replacement in the possessions really played."
-                : "WAR is projected wins above replacement over 82 games.",
+              note: `Offense, defense and impact are points ${UNITS[unit]}; projection and change are per 100 possessions. ${YEAR ? PAST_WAR : NOW_WAR}`,
             }}
             columns={columns}
             rows={visible}
@@ -669,6 +733,7 @@ export function Profile({ id, data }) {
                       [YEAR ? "Impact at the end" : "Season impact", p.net],
                       ["Offense", p.offense],
                       ["Defense", p.defense],
+                      ["Impact per game", perGame(p.net, p)],
                       [YEAR ? "WAR" : "Projected WAR", p.war],
                       ["Preseason projection", p.projection],
                     ].map(([label, value]) => (

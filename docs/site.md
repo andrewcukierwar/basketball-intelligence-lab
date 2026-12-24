@@ -75,6 +75,9 @@ The season picker at the top right opens a page for an earlier season; the addre
   It is not #794's hindsight value of what happened.
 - **Shown scale (#921, ADR-0121).** On the site, offense is the model's own times 0.93 and defense times 0.85 (`bil.site.scale`); impact is their sum, and ranges and parts follow. From 2018-19 to 2025-26
   teams scored 0.93 points for each point of their players' offense and stopped 0.85 for each point of their defense. The export keeps the model's own ratings, and no forecast or trade result changes. WAR does.
+- **Impact per game (#948, ADR-0123).** The table ranks by it. It is the rating × minutes per game × 2.09 possessions a minute / 100, worked out in the browser (`perGame` in `web/numbers.js`).
+  The league's pace was between 2.045 and 2.13 in every season since 2016-17, so one number serves all of them. "Per 100 possessions" in the table's controls brings the rate back, and it has its own column
+  either way. The chart, projections and changes stay per 100, and so does the API. [How other metrics present theirs](research/impact-units-948.md).
 - **Preseason projection** is the same rating before opening night. A player whom the model did not follow
   then, such as a rookie, has the rating from before the first game instead, and the page gives that date. If the play-by-play of
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.

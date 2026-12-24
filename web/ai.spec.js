@@ -149,3 +149,19 @@ test("llms.txt and the OpenAPI file are served by the site", async ({
   expect(Object.keys(paths).length).toBeGreaterThan(10);
   for (const path of Object.keys(paths)) expect(guide).toContain(path);
 });
+
+test("a copied table says which numbers are per game", async ({ page }) => {
+  const button = page.getByRole("button", { name: "Copy for AI" }).first();
+  const text = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.goto("/");
+  await button.click();
+  await expect
+    .poll(text)
+    .toContain("Offense, defense and impact are points per game;");
+  expect(await text()).toContain("unless this page says per game");
+  await page.getByLabel("Count").selectOption("");
+  await button.click();
+  await expect
+    .poll(text)
+    .toContain("Offense, defense and impact are points per 100 possessions;");
+});
