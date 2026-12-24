@@ -61,10 +61,10 @@ export function Emblem({ name, team, skills, error }) {
 }
 
 /** The emblem with a line that says how to read it. */
-export function Drawing({ skills, ...who }) {
+export function Drawing({ skills, error, ...who }) {
   return (
     <figure className="drawn">
-      <Emblem {...who} skills={skills} />
+      <Emblem {...who} skills={skills} error={error} />
       <figcaption>
         {error
           ? "This player’s skills did not load."
