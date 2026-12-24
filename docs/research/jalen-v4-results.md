@@ -56,7 +56,7 @@ Each possession's points are split with a shot worth 1.1 points. A free throw st
 | Turnovers | -1.1 if it had no shot and no free throw |
 | Rebounding | 1.1 for each chance beyond the first |
 | Free throws | points made, less 1.1 for each shot they stand for |
-| Shooting | the rest: points from the field, less 1.1 per shot |
+| Shooting | the rest: points from the field, less 1.1 per shot, plus 1.1 on every possession (a constant that no rating sees) |
 
 "Turnovers" also holds the few possessions that ended with the clock. Shooting uses the average of actual, luck-adjusted and located points, as JALEN does.
 

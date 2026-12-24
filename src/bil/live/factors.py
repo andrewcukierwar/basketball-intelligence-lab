@@ -24,7 +24,7 @@ from bil.data.pilot_sources import sha256_file
 from bil.evaluation import bil_xrapm_daily as daily
 from bil.evaluation import m12_live_season as live
 from bil.evaluation.sub13_development import write
-from bil.live import run, steps
+from bil.live import steps
 from bil.models import bil_xrapm_pure as model
 from bil.models import four_factors as four
 from bil.models import sub13_xrapm as xr
@@ -89,12 +89,11 @@ def table(snapshots: Sequence[model.Snapshot]) -> dict[str, list[Any]]:
 
 
 def newest(root: Path) -> Path:
-    """The newest finished nightly build."""
-    for day in sorted((root / "runs").iterdir(), reverse=True):
-        found = run.finished(root, date.fromisoformat(day.name), "nightly") if day.is_dir() else []
-        if found:
-            return found[-1]
-    raise ValueError("no finished night")
+    """The newest finished nightly build with ratings. A day without games has none."""
+    for done in sorted((root / "runs").glob("*/nightly-*/done.json"), reverse=True):
+        if json.loads(done.read_text()).get("export"):
+            return done.parent
+    raise ValueError("no finished night with an export")
 
 
 def build(c: steps.Config, folder: Path) -> Path:

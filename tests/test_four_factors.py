@@ -16,7 +16,7 @@ from bil.live import factors
 from bil.models import bil_xrapm_pure as pure
 from bil.models import four_factors as four
 from bil.site import profiles
-from tests.test_bil_xrapm_pure import CUTOFFS, DAYS, PLAYERS, panel
+from tests.test_bil_xrapm_pure import CUTOFFS, DAYS, PLAYERS, box, panel
 
 
 def seen(shots: list[int], thrown: list[int], made: list[int]) -> four.Counts:
@@ -103,6 +103,50 @@ def test_factor_ratings_see_only_earlier_days() -> None:
         assert before[day].offense.std() > 0
     with pytest.raises(ValueError, match="no counts"):
         four.season_blocks(2005, _season(2005)[0], PLAYERS, {}, None)
+
+
+def test_the_future_changes_nothing() -> None:
+    """Counts, filling, box prior and filter together, with every later possession and box score changed."""
+    season, day = CUTOFFS[1]
+    games = [d for days in DAYS.values() for d in days]
+
+    def rated(changed: bool) -> list[pure.Snapshot]:
+        z, found = _season(season)
+        logs = box(games)
+        if changed:
+            late = z["known_ord"] >= day
+            for k in ("y_pp100", "y_luck_pp100"):
+                z[k] = np.where(late, 300 - z[k], z[k])
+            found = {
+                k: v if k in ("game", "possession") else np.where(late, 2, v)
+                for k, v in found.items()
+            }
+            logs = pure.BoxLogs(
+                logs.player, logs.day, np.where((logs.day >= day)[:, None], 5.0, logs.values)
+            )
+        blocks, _ = four.season_blocks(season, z, PLAYERS, {}, found)
+        steps = [(season, d) for d in DAYS[season]]
+        prior = pure.stream_box_prior(
+            blocks, pure.stream_box_features(logs, PLAYERS, steps, {}, {})
+        )
+        return [
+            four.factor_ratings(blocks, prior, PLAYERS, [(season, day)], f)[day] for f in range(4)
+        ]
+
+    for a, b in zip(rated(False), rated(True), strict=True):
+        assert a.offense == pytest.approx(b.offense, abs=1e-9)
+        assert a.defense == pytest.approx(b.defense, abs=1e-9)
+
+
+def test_newest_night_skips_days_without_games(tmp_path: Path) -> None:
+    for name, done in (
+        ("2026-12-23/nightly-1", {"export": {"folder": "x"}}),
+        ("2026-12-24/nightly-2", {"no_games": True}),
+    ):
+        folder = tmp_path / "runs" / name
+        folder.mkdir(parents=True)
+        (folder / "done.json").write_text(json.dumps(done))
+    assert factors.newest(tmp_path).name == "nightly-1"
 
 
 def test_settings_scale_every_variance() -> None:
