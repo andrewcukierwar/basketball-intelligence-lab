@@ -396,7 +396,7 @@ export function InPlay() {
     check = data.check;
   return (
     <>
-      <small>Research · During the game</small>
+      <small>Research / During the game</small>
       <h1>Who is winning, really?</h1>
       <p className="lede">
         The chance to win after every play, from the forecast before the game,

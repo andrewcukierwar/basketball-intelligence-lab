@@ -628,7 +628,7 @@ function Picks({ data }) {
 export function Roster({ data }) {
   return (
     <>
-      <small>Research · Trades, contracts and rest</small>
+      <small>Research / Trades, contracts and rest</small>
       <h1>What is that player worth?</h1>
       <p className="lede">
         JALEN ratings and expected minutes, turned into wins, now and up to five

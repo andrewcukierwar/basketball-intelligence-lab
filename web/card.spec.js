@@ -253,3 +253,15 @@ test("cards say what a color, a range and a projection mean", async ({
   expect(game.uncertainty).toMatch(/80% range of the margin.*80% range of the/);
   expect(game.uncertainty).toContain("Each holds on its own");
 });
+
+test("a card saved while the page still moves is not caught halfway", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.addStyleTag({
+    content: ".label { animation-delay: 60s !important }",
+  });
+  const plot = await saved(page, page.locator("details.save").first(), "SVG");
+  const faded = plot.data.toString().match(/<g[^>]* opacity="0[^"]*"/g);
+  expect(faded).toBeNull();
+});

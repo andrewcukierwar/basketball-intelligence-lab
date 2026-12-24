@@ -1,5 +1,6 @@
-import "@fontsource-variable/inter";
-import "@fontsource-variable/source-serif-4";
+import "@fontsource-variable/libre-franklin";
+import "@fontsource-variable/newsreader/opsz.css";
+import "@fontsource-variable/newsreader/opsz-italic.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { About, Edition, Load, shortDay, useApi } from "./lib.jsx";
@@ -15,6 +16,7 @@ import { Team, Teams } from "./teams.jsx";
 import { Explore } from "./explore.jsx";
 import { Impact } from "./impact.jsx";
 import { Record } from "./record.jsx";
+import { Search } from "./search.jsx";
 import { Styles } from "./styles.jsx";
 import "./style.css";
 
@@ -87,7 +89,7 @@ const tools = [
 function Hub() {
   return (
     <>
-      <small>JALEN · Research</small>
+      <small>JALEN / Research</small>
       <h1>Tools</h1>
       <div className="cards">
         {tools.map(([url, name, about]) => (
@@ -174,14 +176,16 @@ function Notice({ edition }) {
     );
   if (edition.day !== today || edition.clock_given)
     return (
-      <p className="notice" role="note">
+      <p className="stamp" role="note">
         {edition.day !== today &&
           `This is the ${shortDay(edition.day)} edition, not today’s. `}
         {edition.clock_given &&
           "This edition was made by hand, not by the nightly schedule."}
       </p>
     );
-  return null;
+  return (
+    <p className="stamp">Games through {shortDay(edition.data_through)}</p>
+  );
 }
 
 const easternTime = (at) =>
@@ -206,14 +210,9 @@ function App() {
     <>
       <header>
         <a className="logo" href="/">
-          BILL
+          <span>Basketball Intelligence Learning Lab</span>
+          <abbr title="Basketball Intelligence Learning Lab">BILL</abbr>
         </a>
-        <p>
-          <b>Basketball Intelligence Learning Lab</b>
-          <small>
-            {edition.season.replace("-", "–")} season · Updated daily · JALEN
-          </small>
-        </p>
         <nav aria-label="Main">
           {Object.entries(routes).map(([url, label]) => (
             <a
@@ -225,9 +224,11 @@ function App() {
             </a>
           ))}
         </nav>
+        <Search />
       </header>
-      <Notice edition={edition} />
+      {edition.synthetic && <Notice edition={edition} />}
       <main>
+        {!edition.synthetic && <Notice edition={edition} />}
         <Edition value={edition.id}>
           <About value={edition}>
             <Page edition={edition} />

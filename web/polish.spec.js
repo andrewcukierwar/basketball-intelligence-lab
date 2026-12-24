@@ -62,10 +62,10 @@ test("one player still has the line to compare with, and shows focus", async ({
     expect(long, name).toBeGreaterThan(200);
   }
   const dot = page.locator('.plot circle[aria-pressed="true"]');
-  await page.getByLabel("Minutes played").focus();
+  await page.getByRole("searchbox").focus();
   while (!(await dot.evaluate((d) => d === document.activeElement)))
-    await page.keyboard.press("Tab");
-  await expect(dot).toHaveCSS("stroke", "rgb(23, 43, 69)");
+    await page.keyboard.press("Shift+Tab");
+  await expect(dot).toHaveCSS("stroke", "rgb(13, 18, 32)");
 });
 
 const pages = [
@@ -84,7 +84,7 @@ const pages = [
   "/research/season",
   "/research/live",
 ];
-for (const width of [390, 1440])
+for (const width of [390, 1100, 1440])
   test(`every page fits and is quiet at ${width}`, async ({ page }) => {
     const errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -98,11 +98,15 @@ for (const width of [390, 1440])
         () => document.documentElement.scrollWidth - innerWidth,
       );
       expect(wide, url).toBeLessThanOrEqual(0);
+      const menu = await page
+        .locator("nav a")
+        .evaluateAll((all) => all.map((a) => a.getBoundingClientRect().top));
+      expect(new Set(menu).size, url).toBe(1);
     }
     expect(errors).toEqual([]);
   });
 
-test("the front page shows the story and the first rows without scrolling", async ({
+test("the front page opens with the lead, its chart and its player", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -110,13 +114,75 @@ test("the front page shows the story and the first rows without scrolling", asyn
   await expect(page.locator(".delta")).toHaveText(
     /^([+−]\d+\.\d (above|below)|Level with) projection$/,
   );
-  const row = await page.locator("tbody tr").nth(1).boundingBox();
   // the banner over invented data is not on the real page
-  const banner = await page.locator("main").boundingBox();
+  const main = await page.locator("main").boundingBox();
   const header = await page.locator("header").boundingBox();
-  const extra = banner.y - (header.y + header.height + 20);
-  expect(row.y + row.height - extra).toBeLessThan(900);
+  const extra = main.y - (header.y + header.height + 30);
+  for (const part of [".front .marker", ".delta"]) {
+    const box = await page.locator(part).boundingBox();
+    expect(box.y + box.height - extra, part).toBeLessThan(900);
+  }
   expect(await page.locator(".plot .outlier").count()).toBeGreaterThan(0);
+  await expect(page.locator(".stories article")).toHaveCount(3);
+});
+
+test("the mark, the emblem and the row move to the chosen player", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const marker = page.locator(".marker");
+  const emblem = page.locator(".emblem");
+  await page.locator("tbody").getByText("Miles Wells").click();
+  const dot = page.locator('.front circle[aria-label="Miles Wells"]');
+  for (const at of ["cx", "cy"])
+    await expect(marker).toHaveAttribute(at, await dot.getAttribute(at));
+  await expect(emblem).toHaveAttribute("aria-label", /^Miles Wells’s skills/);
+  // a player with too few minutes gets no petals rather than the last player's
+  await page.getByLabel("Minutes played").selectOption("0");
+  await page.locator("tbody").getByText("Jules Price").click();
+  await expect(emblem).toHaveAttribute("aria-label", /too few minutes/);
+  await expect(page.locator(".emblem .percentile")).toHaveCount(0);
+});
+
+test("a profile that does not load is not called too few minutes", async ({
+  page,
+}) => {
+  await page.route(/api\/players\/\d+/, (r) =>
+    r.fulfill({ status: 503, json: { detail: "down" } }),
+  );
+  await page.goto("/");
+  await expect(page.locator(".drawn")).toContainText("did not load");
+  await expect(page.locator(".drawn")).not.toContainText("Too few");
+});
+
+test("a dot under the pointer says who it is", async ({ page }) => {
+  await page.goto("/");
+  await page.locator('.front circle[aria-label="Kai Reid"]').hover();
+  await expect(page.locator(".hint-card")).toContainText("Kai Reid");
+  await page.locator("h1").hover();
+  await expect(page.locator(".hint-card")).toHaveCount(0);
+});
+
+test("the lead stays when the table is filtered, and the header on scroll", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const lead = await page.locator("h1").textContent();
+  await page.getByRole("searchbox").fill("Kai Reid");
+  await expect(page.locator("aside")).toContainText("Kai Reid");
+  await expect(page.locator("h1")).toHaveText(lead);
+  await page.evaluate(() => scrollTo(0, 600));
+  await expect(page.locator("header")).toBeInViewport();
+});
+
+test("the front page stands without its smaller stories", async ({ page }) => {
+  await page.route(/api\/(season|movers|games)/, (r) =>
+    r.fulfill({ status: 404, json: { detail: "none" } }),
+  );
+  await page.goto("/");
+  await expect(page.locator("tbody tr").first()).toBeVisible();
+  await expect(page.locator(".stories article")).toHaveCount(0);
+  await expect(page.locator(".stories")).toBeHidden();
 });
 
 test("a team without a clear gain is folded away", async ({ page }) => {

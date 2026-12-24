@@ -136,7 +136,7 @@ export function Impact({ data }) {
   const held = data.board;
   const heading = (
     <>
-      <small>Research · Player ratings compared</small>
+      <small>Research / Player ratings compared</small>
       <h1>Which player rating explains games best?</h1>
     </>
   );

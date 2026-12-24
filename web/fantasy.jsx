@@ -125,7 +125,7 @@ export function Fantasy({ data }) {
   };
   return (
     <>
-      <small>Research · Fantasy</small>
+      <small>Research / Fantasy</small>
       <h1>Who helps your team most?</h1>
       <p className="lede">
         Expected stats from each player’s current skill, minutes and chance of

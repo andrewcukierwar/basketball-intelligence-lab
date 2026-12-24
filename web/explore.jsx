@@ -821,7 +821,7 @@ export function Explore({ data, edition }) {
   const table = tables.find((t) => t.name === state.table);
   return (
     <>
-      <small>Research · Explore</small>
+      <small>Research / Explore</small>
       <h1>Ask your own question</h1>
       <p className="lede">
         Draw and filter BILL’s numbers, or write SQL. It all happens in your

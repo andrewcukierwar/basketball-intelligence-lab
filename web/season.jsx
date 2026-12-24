@@ -141,7 +141,7 @@ export function Season({ data }) {
   const team = rows.find((r) => r.id === picked);
   return (
     <>
-      <small>Research · Season</small>
+      <small>Research / Season</small>
       <h1>How will the season end?</h1>
       <p className="lede">
         BILL plays the remaining {data.games_left.toLocaleString("en-US")} games

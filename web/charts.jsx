@@ -7,7 +7,12 @@ export function Spark({ values }) {
   const low = Math.min(...known),
     span = Math.max(Math.max(...known) - low, 0.5);
   return (
-    <svg className="spark" width="94" height="26" aria-hidden="true">
+    <svg
+      className="spark"
+      viewBox="0 0 94 26"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
       <polyline
         points={values
           .map((v, i) =>

@@ -12,10 +12,10 @@ import {
   YEARS,
 } from "./styles.js";
 
-const FAMILY = ["#0057a8", "#f58426", "#475569"];
+const FAMILY = ["#0a4fb3", "#e8690b", "#475569"];
 const GRAY = "#8a7f69";
-const RATING = ["#f58426", "#f2b98a", "#b9b3a5", "#7fa9d3", "#0057a8"];
-const AGES = ["#a9c6e4", "#6f9fcf", "#3a78b8", "#0057a8", "#172b45"];
+const RATING = ["#e8690b", "#f2b98a", "#b9b3a5", "#7fa9d3", "#0a4fb3"];
+const AGES = ["#a9c6e4", "#6f9fcf", "#3a78b8", "#0a4fb3", "#0d1220"];
 const COLORS = {
   type: { name: "Player type" },
   net: {
@@ -496,7 +496,7 @@ export function Styles({ data }) {
     : "Your own style";
   return (
     <>
-      <small>Research · Player styles</small>
+      <small>Research / Player styles</small>
       <h1>Who plays like whom?</h1>
       <p className="lede">
         Players close together do the same things as often. Pick anyone, or set
