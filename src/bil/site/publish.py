@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Sequence
@@ -26,19 +27,21 @@ SHARED = (
     "scenario.py",
 )
 REQUIREMENTS = ("fastapi", "uvicorn")
+EDITION = re.compile(r"\d{8}T\d{6}Z")
+DATA = re.compile(r"[a-z]+(/[a-z0-9_]+)?\.(json|bin)")  # a page, or one of a page's items
+BUILT = re.compile(r"index\.html|assets/[\w.-]+\.(js|css|wasm|woff2?)")
 BLUEPRINT = """\
 services:
   - type: web
     name: bill
     runtime: python
     plan: free
-    rootDir: web
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn hosted:app --host 0.0.0.0 --port $PORT
+    buildCommand: pip install -r web/requirements.txt
+    startCommand: uvicorn hosted:app --app-dir web --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
     envVars:
       - key: BILL_LIVE
-        value: ../live
+        value: live
       - key: PYTHON_VERSION
         value: 3.12.11
       - key: BILL_PASSWORD
@@ -46,16 +49,33 @@ services:
 """
 
 
+def _plain(root: Path, name: str) -> Path:
+    """``root/name`` if it is a real file inside ``root`` with no link on the way."""
+    path = root / name
+    if not path.is_file() or path.resolve() != root.resolve() / name:
+        raise ValueError(f"{name} is not a plain file")
+    return path
+
+
 def _edition(live: Path) -> Path:
     """The newest edition, with every file checked against its list."""
-    folder: Path = live / "site" / json.loads((live / "site/latest.json").read_text())["folder"]
-    about = json.loads((folder / "edition.json").read_text())
-    listed = (folder / "files.json").read_bytes()
-    if about["synthetic"] or hashlib.sha256(listed).hexdigest() != about["files_sha256"]:
+    name = json.loads((live / "site/latest.json").read_text())["folder"]
+    if not EDITION.fullmatch(name):
+        raise ValueError("the newest site data has no proper name")
+    folder: Path = live / "site" / name
+    about = json.loads(_plain(folder, "edition.json").read_text())
+    listed = _plain(folder, "files.json").read_bytes()
+    if (
+        about["id"] != name
+        or about["synthetic"]
+        or hashlib.sha256(listed).hexdigest() != about["files_sha256"]
+    ):
         raise ValueError("the newest site data is invented or was changed")
-    for name, digest in json.loads(listed).items():
-        if hashlib.sha256((folder / name).read_bytes()).hexdigest() != digest:
-            raise ValueError(f"{name} was changed")
+    for page, digest in json.loads(listed).items():
+        if not DATA.fullmatch(page):
+            raise ValueError(f"{page} is not a page of the site")
+        if hashlib.sha256(_plain(folder, page).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{page} was changed")
     return folder
 
 
@@ -71,7 +91,12 @@ def bundle(live: Path, web: Path, out: Path) -> Path:
     shared.mkdir(parents=True)
     for name in SERVER:
         shutil.copy(web / name, out / "web" / name)
-    shutil.copytree(web / "dist", out / "web/dist")
+    (out / "web/dist/assets").mkdir(parents=True)
+    for path in sorted(p for p in (web / "dist").rglob("*") if not p.is_dir() or p.is_symlink()):
+        name = path.relative_to(web / "dist").as_posix()
+        if not BUILT.fullmatch(name):
+            raise ValueError(f"{name} is not part of the built pages")
+        shutil.copy(_plain(web / "dist", name), out / "web/dist" / name)
     package = Path(__file__).parent
     for name in SHARED:
         shutil.copy(package / name, shared / name)

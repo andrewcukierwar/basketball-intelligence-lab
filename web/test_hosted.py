@@ -39,6 +39,16 @@ def test_nothing_but_health_is_open(client: TestClient) -> None:
         assert client.get(path).status_code == 401
         assert client.get(path, auth=("anyone", "wrong")).status_code == 401
         assert client.get(path, auth=KEY).status_code == 200
+    for path in (
+        "/healthz%09",
+        "/healthz%0A",
+        "/healthz/",
+        "//healthz",
+        "/healthz/../",
+        "/HEALTHZ",
+        "/healthz%2F",
+    ):
+        assert client.get(path, follow_redirects=False).status_code == 401
     for header in ("Bearer x", "Basic %%%", "Basic", ""):
         assert client.get("/", headers={"Authorization": header}).status_code == 401
     assert set(client.get("/healthz").json()) == {"ok", "days_old", "stale"}

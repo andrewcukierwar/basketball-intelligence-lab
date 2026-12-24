@@ -5,7 +5,7 @@ The Mac mini makes the numbers. Render only shows them, behind a password. This 
 ## How it works
 
 1. `bil.site.publish` packs the built pages, the server and the newest site edition into one folder of about 65 MB. It copies only files it names. Salaries, raw data and model files stay on the Mac ([ADR-0113](DECISIONS.md)).
-2. `--push` replaces the one commit of a **private** GitHub repository, so no history of the data is kept there.
+2. `--push` replaces the one commit of a **private** GitHub repository, so its branch shows only the newest data. GitHub may keep replaced commits for a while.
 3. Render deploys that repository after each push. `render.yaml` in the folder tells it how.
 
 `web/hosted.py` does not start without `BILL_PASSWORD` (12 characters or more). Only `/healthz` is open; it says whether there is data and how old it is. Search engines are told to stay out.

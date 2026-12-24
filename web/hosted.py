@@ -47,12 +47,13 @@ def allowed(header: str) -> bool:
 
 @app.middleware("http")
 async def guard(request: Request, call: Callable[[Request], Awaitable[Response]]) -> Response:
-    if request.url.path != "/healthz" and not allowed(request.headers.get("Authorization", "")):
+    path = request.scope["path"]  # what the router matches; ``request.url`` drops tabs and newlines
+    if path != "/healthz" and not allowed(request.headers.get("Authorization", "")):
         answer = Response("Password needed", 401, {"WWW-Authenticate": 'Basic realm="BILL"'})
     else:
         answer = await call(request)
     answer.headers.update(HEADERS)
-    fixed = request.url.path.startswith("/assets/") and answer.status_code == 200
+    fixed = path.startswith("/assets/") and answer.status_code == 200
     answer.headers["Cache-Control"] = "private, max-age=31536000" if fixed else "private, no-cache"
     return answer
 

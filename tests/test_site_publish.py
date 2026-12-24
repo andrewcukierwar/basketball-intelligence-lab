@@ -24,7 +24,7 @@ def places(tmp_path: Path) -> tuple[Path, Path]:
     files = {"players/7.json": hashlib.sha256(b"{}").hexdigest()}
     listed = json.dumps(files)
     (edition / "files.json").write_text(listed)
-    about = {"synthetic": False, "schema": "9.9", "files_sha256": hashlib.sha256(listed.encode()).hexdigest()}  # fmt: skip
+    about = {"id": edition.name, "synthetic": False, "schema": "9.9", "files_sha256": hashlib.sha256(listed.encode()).hexdigest()}  # fmt: skip
     (edition / "edition.json").write_text(json.dumps(about))
     (live / "site/latest.json").write_text(json.dumps({"folder": edition.name}))
     (live / "salaries.json").write_text("private")
@@ -54,6 +54,46 @@ def test_changed_data_is_refused(places: tuple[Path, Path], tmp_path: Path, name
     (places[0] / "site/20261224T000000Z" / name).write_text(text)
     with pytest.raises(ValueError, match=why):
         publish.bundle(*places, tmp_path / "out")
+
+
+def _seal(live: Path, files: dict[str, str], **about: object) -> None:
+    folder = live / "site/20261224T000000Z"
+    listed = json.dumps(files)
+    (folder / "files.json").write_text(listed)
+    held = json.loads((folder / "edition.json").read_text())
+    held |= {"files_sha256": hashlib.sha256(listed.encode()).hexdigest(), **about}
+    (folder / "edition.json").write_text(json.dumps(held))
+
+
+def test_private_files_cannot_be_listed_or_linked(
+    places: tuple[Path, Path], tmp_path: Path
+) -> None:
+    live, web = places
+    digest = hashlib.sha256(b"private").hexdigest()
+    _seal(live, {"../../salaries.json": digest})
+    with pytest.raises(ValueError, match="not a page"):
+        publish.bundle(live, web, tmp_path / "a")
+    (live / "site/20261224T000000Z/linked.json").symlink_to(live / "salaries.json")
+    _seal(live, {"linked.json": digest})
+    with pytest.raises(ValueError, match="plain file"):
+        publish.bundle(live, web, tmp_path / "b")
+    _seal(live, {}, id="another")
+    with pytest.raises(ValueError, match="changed"):
+        publish.bundle(live, web, tmp_path / "c")
+
+
+def test_strays_among_the_built_pages_are_refused(
+    places: tuple[Path, Path], tmp_path: Path
+) -> None:
+    live, web = places
+    (web / "dist/salaries.json").write_text("private")
+    with pytest.raises(ValueError, match="built pages"):
+        publish.bundle(live, web, tmp_path / "a")
+    (web / "dist/salaries.json").unlink()
+    (web / "dist/assets").mkdir()
+    (web / "dist/assets/a.js").symlink_to(live / "salaries.json")
+    with pytest.raises(ValueError, match="plain file"):
+        publish.bundle(live, web, tmp_path / "b")
 
 
 def test_server_and_data_need_one_schema(places: tuple[Path, Path], tmp_path: Path) -> None:
