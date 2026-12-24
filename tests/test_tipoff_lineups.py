@@ -97,6 +97,21 @@ def test_an_answer_after_tip_is_dropped(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_game_that_begins_while_saving_is_left_out(tmp_path: Path) -> None:
+    games = slate()
+    games[1]["tip"] = (NOW + timedelta(minutes=50)).isoformat()
+    box_of = {GAME: box(), LATER: box(game=LATER)}
+
+    def fetch(url: str, headers: Any, timeout: int) -> FetchResponse:
+        return FetchResponse(200, next(b for g, b in box_of.items() if g in url), {}, url)
+
+    after = NOW + timedelta(minutes=30)
+    times = iter([*[NOW] * 8, *[after] * 9])  # the first game tips as the file is staged
+    polite = PoliteClient(fetcher=fetch, sleep_fn=lambda _: None)
+    c.collect(games, DAY, tmp_path, polite, lambda: next(times))
+    assert tipoff.Lineups.read(tmp_path / f"{DAY}.json").games.keys() == {LATER}
+
+
 def test_only_one_look_runs_at_a_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

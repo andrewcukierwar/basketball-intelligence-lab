@@ -121,6 +121,7 @@ def live(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     folder = tmp_path / "runs/pass"
     (folder / t.PANELS).mkdir(parents=True)
     (folder / "season/extension.json").write_text(json.dumps({"slate": {"games": SLATE}}))
+    (folder / "done.json").write_text(json.dumps({"no_games": False}))
     (folder / "shared.pkl").write_bytes(b"shared")
     np.savez(folder / t.PANELS / "2026-27.npz", **panel([10, 11, 12, 13]))
     minutes = {(int(GAME), HOME): {1: 40.0, 2: 200.0}, (int(GAME), AWAY): {11: 240.0}}
@@ -163,7 +164,7 @@ def test_fives_that_change_back_are_written_again(live: SimpleNamespace) -> None
 
 def test_a_forecast_that_is_ready_after_tip_is_dropped(live: SimpleNamespace) -> None:
     lineups(live.lineups, {GAME: FIVES})
-    times = iter([TIP - timedelta(seconds=1), TIP])  # tip comes while the receipt is written
+    times = iter([*[TIP - timedelta(seconds=1)] * 2, TIP])  # tip comes while the receipt is written
     found = t.run(live.config, live.lineups, NOW, lambda: next(times))
     assert found["written"] == [] and GAME in found["skipped"]
     assert list((live.config.output / "tipoff/2026-12-23").iterdir()) == []
@@ -186,8 +187,21 @@ def test_lineups_that_grow_old_while_forecasting_are_dropped(live: SimpleNamespa
     assert found["written"] == [] and "old" in found["skipped"][GAME]
 
 
-def test_a_day_without_games_is_refused(live: SimpleNamespace) -> None:
+def test_a_quiet_day_differs_from_a_damaged_pass(live: SimpleNamespace) -> None:
     lineups(live.lineups, {GAME: FIVES})
     (live.config.output / "runs/pass/season/extension.json").unlink()
-    with pytest.raises(t.TipoffError, match="no games"):
+    with pytest.raises(t.TipoffError, match="cannot be read"):
         t.run(live.config, live.lineups, NOW)
+    (live.config.output / "runs/pass/done.json").write_text(json.dumps({"no_games": True}))
+    assert t.run(live.config, live.lineups, NOW) == {"written": [], "skipped": {}}
+
+
+def test_a_forecast_known_to_be_late_writes_nothing(live: SimpleNamespace) -> None:
+    lineups(live.lineups, {GAME: FIVES})
+    assert t.run(live.config, live.lineups, NOW, lambda: TIP)["written"] == []
+    assert not (live.config.output / "tipoff").exists()
+
+
+def test_the_two_commands_share_one_lock(tmp_path: Path) -> None:
+    with t.alone(tmp_path), pytest.raises(t.TipoffError, match="running"), t.alone(tmp_path):
+        pass

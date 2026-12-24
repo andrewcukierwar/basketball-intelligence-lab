@@ -32,4 +32,4 @@ The minutes rule is `bil.models.starting_fives`. The odds that a regular starter
 
 ## To turn it on (maintainer)
 
-Run the two commands in that order every five minutes from 60 minutes before the first tip. Compare the receipts' two forecasts after a few weeks before showing the later one on the site.
+Run the two commands one after the other every five minutes from 60 minutes before the first tip. Compare the receipts' two forecasts after a few weeks before showing the later one on the site.

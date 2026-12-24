@@ -17,11 +17,13 @@ listed as skipped. See docs/research/m14-tipoff.md.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -46,6 +48,18 @@ Five = Mapping[str, tuple[int, ...]]  # team id to its starters
 
 class TipoffError(ValueError):
     """The lineup file or the pass cannot be used at all."""
+
+
+@contextmanager
+def alone(lineups: Path) -> Iterator[None]:
+    """Neither this command nor the collector runs while another of them does."""
+    lineups.mkdir(parents=True, exist_ok=True)
+    with (lineups / ".lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise TipoffError("another tip-off command is still running") from error
+        yield
 
 
 @dataclass(frozen=True)
@@ -214,11 +228,13 @@ def newest_pass(root: Path, day: date) -> tuple[Path, Path]:
 
 
 def todays(last: Path) -> list[dict[str, Any]]:
-    """The pass's games. A day without games finishes with no slate."""
+    """The pass's games."""
     try:
+        if json.loads((last / "done.json").read_text()).get("no_games"):
+            return []
         games = json.loads((last / "season/extension.json").read_text())["slate"]["games"]
     except (OSError, ValueError, KeyError) as error:
-        raise TipoffError(f"no games, or a damaged pass, in {last.name}: {error}") from error
+        raise TipoffError(f"the games of {last.name} cannot be read: {error}") from error
     return list(games)
 
 
@@ -251,6 +267,9 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
             return "the lineups grew old before the forecast was ready" if old else None
 
         done = tell()
+        if reason := late():
+            skip[game] = reason
+            continue
         path, reason = keep(c.output / "tipoff" / day.isoformat(), game, done, {
             "game_id": game, "model": c.model, "tip_utc": tips[game].isoformat(),
             "made_utc": done.isoformat(), "pass": last.name,
@@ -273,7 +292,8 @@ def main(argv: Collection[str] | None = None) -> int:
     parser.add_argument("--lineups", type=Path, required=True, help="folder of <day>.json files")
     a = parser.parse_args(None if argv is None else list(argv))
     try:
-        found = run(Config.load(a.config), a.lineups, datetime.now(UTC))
+        with alone(a.lineups):
+            found = run(Config.load(a.config), a.lineups, datetime.now(UTC))
     except TipoffError as reason:
         print(json.dumps({"written": [], "reason": str(reason)}))
         return 1

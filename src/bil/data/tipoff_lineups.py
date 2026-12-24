@@ -13,7 +13,6 @@ runs have to confirm it, and how early they appear.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import tempfile
@@ -29,7 +28,7 @@ from bil.data.local_capture import (
     PoliteClient,
     write_immutable_object,
 )
-from bil.live.tipoff import ET, TipoffError, fives, newest_pass, todays
+from bil.live.tipoff import ET, TipoffError, alone, fives, newest_pass, todays
 
 SOURCE = "cdn.nba.com liveData boxscore"
 AHEAD = timedelta(minutes=60)
@@ -83,15 +82,16 @@ def collect(
         said[game] = "both fives" if five else "no fives yet"
         if five:
             games[game] = five
-    now = clock()
-    if any(now < tip for tip in tips.values()):
-        games = {g: five for g, five in games.items() if now < tips[g]}
+    while any(clock() < tip for tip in tips.values()):
         folder.mkdir(parents=True, exist_ok=True)
+        games = {g: five for g, five in games.items() if clock() < tips[g]}
         row = {"observed_utc": began.isoformat(), "source": SOURCE, "games": games}
         with tempfile.TemporaryDirectory(prefix=".lineups-", dir=folder) as name:
             made = Path(name) / "day.json"
             made.write_text(json.dumps(row, indent=1, sort_keys=True) + "\n")
-            os.replace(made, folder / f"{day.isoformat()}.json")
+            if all(clock() < tips[g] for g in games):  # else a game began meanwhile: leave it out
+                os.replace(made, folder / f"{day.isoformat()}.json")
+                break
     return said
 
 
@@ -104,18 +104,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     a = parser.parse_args(argv)
     day = datetime.now(ET).date()
     try:
-        slate = todays(newest_pass(Config.load(a.config).output, day)[0])
+        with alone(a.lineups):
+            slate = todays(newest_pass(Config.load(a.config).output, day)[0])
+            said = collect(slate, day, a.lineups, PoliteClient(), lambda: datetime.now(UTC))
     except TipoffError as reason:
         print(json.dumps({"reason": str(reason)}))
         return 1
-    a.lineups.mkdir(parents=True, exist_ok=True)
-    with (a.lineups / ".lock").open("w") as lock:  # a slow look must not replace a newer one
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print(json.dumps({"reason": "another look is still running"}))
-            return 1
-        said = collect(slate, day, a.lineups, PoliteClient(), lambda: datetime.now(UTC))
     print(json.dumps(said))
     return 0
 
