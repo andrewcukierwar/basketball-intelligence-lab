@@ -128,11 +128,15 @@ def rotation_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
 
 
 def _minutes_ms(text: str | None) -> int | None:
-    """``"34:15"`` in milliseconds, 0 for a blank, and null for the feed's few unreadable values."""
+    """``"34:15"`` in milliseconds, and 0 for a blank.
+
+    From 1994-95 to 1995-96, and in a few later games, the feed gives whole minutes only
+    (``"21"``), so those values are rounded. A malformed one such as ``"0-45"`` is null.
+    """
     if not text:
         return 0
-    match = re.fullmatch(r"(\d+):(\d{1,2}(?:\.\d+)?)", text)
-    return None if match is None else round((int(match[1]) * 60 + float(match[2])) * 1000)
+    match = re.fullmatch(r"(\d+)(?::(\d{1,2}(?:\.\d+)?))?", text)
+    return None if match is None else round((int(match[1]) * 60 + float(match[2] or 0)) * 1000)
 
 
 def period_start_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:

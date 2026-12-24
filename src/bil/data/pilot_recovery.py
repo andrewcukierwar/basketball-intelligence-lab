@@ -837,8 +837,11 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
         if _accepted(rows) and starters_agree(rows, evidence):
             passed.append((_unresolved(rows), -1, rows, repaired))
     for limit, candidate in orders(repaired, sequence=evidence.order):
-        if passed and (min(passed, key=_rank)[0] == 0 or limit > max(SMALL_SHIFT, passed[0][1])):
-            break
+        # Every order of one size is tried, because equals that disagree must be found.
+        if passed:
+            fewest, size = _rank(min(passed, key=_rank))
+            if limit > (size if fewest == 0 else max(SMALL_SHIFT, passed[0][1])):
+                break
         rows = build(candidate)
         if _accepted(rows) and starters_agree(rows, evidence):
             passed.append((_unresolved(rows), limit, rows, candidate))
