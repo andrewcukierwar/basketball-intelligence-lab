@@ -4,7 +4,7 @@
 
 ## Why
 
-At T−30 the model guesses who starts. Teams announce it 15–30 minutes before tip. In the [M14 forensics](m14-forensics.md), using the five who did start cut game RMSE by 0.019 points [0.009, 0.031] over 2018-19 to 2024-25. Of the leaks a feed could fix, this was the largest. The box score's starters stand in for the announced five. A late change would differ, so the real gain is probably smaller (**Inferred**).
+At T−30 the model guesses who starts. Teams announce it 15–30 minutes before tip. In the [M14 forensics](m14-forensics.md), using the five who did start cut game RMSE by 0.019 points [0.009, 0.031] over 2018-19 to 2024-25. Of the leaks a feed could fix, this was the largest. The box score's starters stand in for the announced five. A late change would differ, so the real gain is probably smaller (**Inferred**). In the [locked 2025-26 test](jalen-v2.md) the same step was worth 0.020 on top of v2 [−0.004, 0.044]. It has not been scored there on v1, the model this would run with.
 
 ## What was built
 
