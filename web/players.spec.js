@@ -45,6 +45,7 @@ for (const width of [390, 1280])
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/players/0");
     for (const heading of [
+      "The four factors",
       "What the rating is made of",
       "Skills this season",
       "Player type: Lead guard",
@@ -56,6 +57,9 @@ for (const width of [390, 1280])
     const [offense, defense] = ["offense", "defense"].map((side) =>
       page.getByLabel(`Parts of the ${side} rating`),
     );
+    await expect(
+      page.getByLabel("Four factors of the defense rating"),
+    ).toContainText("Forcing turnovers");
     await expect(offense).toContainText("Three-point shooting");
     await expect(offense).not.toContainText("Role and playing time");
     await expect(defense).toContainText("Role and playing time");

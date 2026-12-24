@@ -15,6 +15,20 @@ const PARTS = {
   other: "Not split by skill",
   on_court: "Results with this player on court",
 };
+const FACTORS = {
+  offense: {
+    shooting: "Shooting",
+    turnovers: "Avoiding turnovers",
+    rebounding: "Offensive rebounds",
+    free_throws: "Free throws",
+  },
+  defense: {
+    shooting: "Opponents’ shooting",
+    turnovers: "Forcing turnovers",
+    rebounding: "Defensive rebounds",
+    free_throws: "Opponents’ free throws",
+  },
+};
 const season = (s) => `${s}–${String((s + 1) % 100).padStart(2, "0")}`;
 
 /** Bars left and right of zero on one shared scale. */
@@ -36,6 +50,44 @@ export function Bars({ rows, format = signed, label }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function Factors({ factors, p }) {
+  if (!factors) return null;
+  return (
+    <section>
+      <h2>The four factors</h2>
+      <Card
+        title={`${p.name}: the rating as four factors`}
+        kind="estimate"
+        range="Points per 100 possessions, above or below the average player. The split is approximate and has no range."
+        data={factors}
+      >
+        <div className="halves">
+          {["offense", "defense"].map((side) => (
+            <div key={side}>
+              <h3>
+                {side === "offense" ? "Offense" : "Defense"} {signed(p[side])}
+              </h3>
+              <Bars
+                label={`Four factors of the ${side} rating`}
+                rows={Object.entries(FACTORS[side]).map(([key, name]) => ({
+                  name,
+                  value: factors[side][key],
+                }))}
+              />
+            </div>
+          ))}
+        </div>
+      </Card>
+      <p className="note">
+        How the team’s shooting, turnovers, rebounding and free throws change
+        with this player on court, for both teams. It counts what teammates do
+        because of the player, so a passer earns credit for others’ shooting.
+        The factors add up to the rating. To the right is always good.
+      </p>
+    </section>
   );
 }
 
@@ -332,6 +384,7 @@ export function Explained({ p, d, players, last }) {
   const names = Object.fromEntries(players.map((q) => [q.id, q.name]));
   return (
     <>
+      <Factors factors={d.factors} p={p} />
       <Parts parts={d.parts} p={p} />
       <Skills d={d} />
       <Type d={d} />

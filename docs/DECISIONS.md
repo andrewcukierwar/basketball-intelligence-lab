@@ -1938,3 +1938,15 @@ V2 remains the event source of record.
 - **Consequences.** WAR is about 14% smaller. Trades, forecasts, exports and seals do not change. A new rating model needs its own scale.
 - **Unchanged:** the model, ADR-0113, ADR-0114 and ADR-0117.
 - **Links:** [site guide](site.md#players), [diagnosis](research/m14-forensics.md), [#909](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/909)
+
+## ADR-0119 — Split JALEN's rating into the four factors (#916)
+
+- **Status.** Accepted, 2026-12-24. The maintainer asked for ratings that explain the forecasts, and approved the true four factors. **Evidence class:** Original (method), Experimental (result).
+- **Context.** The site explained a rating by box score inputs, plus one part for everything the box score misses. That says what the model read, not what the player changes on the floor.
+- **Decision.**
+  - `bil.models.four_factors` splits each possession's points into shooting, turnovers, rebounding and free throws, and rates players on each. Fixed sizes and shares make the four add up exactly to the published rating.
+  - `bil.live.factors` makes the table for a finished night, in about five minutes. It is separate from the nightly runner. A night without a table only lacks this section.
+  - Constants come from 2016-17 to 2024-25. No 2025-26 or 2026-27 result was used.
+- **Consequences.** No rating, forecast, export or seal changes. The factors have no range, and part of each is a share of what the four do not explain (standard deviation about 0.4 to 0.5 points per side). For years without shot counts (2011-12, 2013-14 and 2017-18) the factors are filled in from points.
+- **Unchanged:** the model, ADR-0117 and ADR-0118.
+- **Links:** [results](research/jalen-v4-results.md), [protocol](research/jalen-v4-protocol.md), [#916](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/916)

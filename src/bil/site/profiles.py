@@ -16,11 +16,14 @@ from typing import Any
 import numpy as np
 
 from bil.data.pilot_sources import sha256_file
+from bil.models import four_factors
 from bil.site import library as lib
 from bil.site import scale
+from bil.site.scale import SHOWN
 from bil.site.source import SourceError, rows
 
 Rows = list[dict[str, Any]]
+SIDES = ("offense", "defense")
 LAST_WEIGHT = 0.5  # last season's possessions, when this season's style is still unsure
 COMPARED = 5
 AGE_SPAN = 4.0  # years that count as one standard deviation
@@ -184,11 +187,32 @@ def defense_parts(parts: Mapping[str, float], shown: float) -> dict[str, float]:
     joined = {k: v for k, v in parts.items() if k not in ROLE}
     if len(joined) < len(parts):
         joined["role"] = sum(parts[k] for k in ROLE if k in parts)
-    tenths = {k: floor(10 * v) for k, v in joined.items()}
+    return _tenths(joined, shown)
+
+
+def _tenths(parts: Mapping[str, float], shown: float) -> dict[str, float]:
+    """``parts`` in tenths that add up to ``shown`` as the page rounds it."""
+    tenths = {k: floor(10 * v) for k, v in parts.items()}
     short = tenth(shown) - sum(tenths.values())
-    for k in sorted(joined, key=lambda k: tenths[k] - 10 * joined[k])[:short]:
+    for k in sorted(parts, key=lambda k: tenths[k] - 10 * parts[k])[:short]:
         tenths[k] += 1
     return {k: v / 10 for k, v in tenths.items()}
+
+
+def factors(
+    pieces: Mapping[str, Sequence[float]] | None, shown: Mapping[str, float]
+) -> dict[str, dict[str, float]] | None:
+    """A player's rating as four factors that add up to it (ADR-0119); ``None`` without a split."""
+    if pieces is None or not np.isfinite([pieces[s] for s in SIDES]).all():
+        return None
+    out = {}
+    for side, name in enumerate(SIDES):
+        own = np.array([pieces[name]]) * SHOWN
+        made = four_factors.ledger(np.array([shown[name]]), own, side)[0]
+        out[name] = _tenths(
+            dict(zip(four_factors.FACTORS, made.tolist(), strict=True)), shown[name]
+        )
+    return out
 
 
 def play_types(library: Library, least: int = 100) -> dict[int, dict[str, Rows]]:

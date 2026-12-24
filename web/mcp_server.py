@@ -86,6 +86,7 @@ def _profile(player: int, edition: str | None) -> dict[str, Any]:
         "player": row,
         "forward_looking": {
             "projected_war": held["war"],
+            "four_factors": held["factors"],
             "parts_of_the_rating": held["parts"],
             "rating_by_week": history[-1::-7][::-1],
         },

@@ -64,7 +64,7 @@ async function saved(page, held, type) {
 
 const CARDS = {
   "/": ["estimate"],
-  "/players/0": ["estimate", "estimate", "hindsight"],
+  "/players/0": ["estimate", "estimate", "estimate", "hindsight"],
   "/forecasts/0022600500": ["estimate"],
   "/track-record": ["record", "record", "record"],
   "/research/styles": ["style", "history"],

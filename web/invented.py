@@ -44,7 +44,13 @@ def explained(i: int, offense: float, defense: float) -> dict[str, object]:
         for side, v in (("offense", offense), ("defense", defense))
     }
     parts["defense"] = dict(role=round(round(defense, 1) - 0.3, 1), on_court=0.3)
-    thin = dict(parts=parts, on_court=round(offense * 0.4 + 0.4, 2), skills=[], regular_minutes=300, types=[], similar=[], play_types={},
+    factors = {
+        side: dict(
+            shooting=round(round(v, 1) - 0.4, 1), turnovers=0.3, rebounding=-0.1, free_throws=0.2
+        )
+        for side, v in (("offense", offense), ("defense", defense))
+    }
+    thin: dict[str, object] = dict(parts=parts, factors=None if i == 4 else factors, on_court=round(offense * 0.4 + 0.4, 2), skills=[], regular_minutes=300, types=[], similar=[], play_types={},
                 matchups=None, happened=None)  # fmt: skip
     if i == 4:
         return thin

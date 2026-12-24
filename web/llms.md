@@ -20,6 +20,7 @@ an **experimental** model, and are rebuilt every night. Do not republish them.
 | `projection` | The same rating before opening night, or before a later starter's first game |
 | `war` | Projected wins above a replacement player (rated -1.3) over a full 82 games. `happened.war` is hindsight: wins so far |
 | `parts` | What a rating is made of. `on_court` is what results with the player on court add to the box score |
+| `factors` | The same rating as four factors that add up to it: `shooting`, `turnovers`, `rebounding` and `free_throws`. On defense, positive is what the player's team stops. `null` if the night has no split |
 | `percentile` | Among regular players; 100 is best |
 | `margin` | In forecasts, home points minus away points. In a team's results and averages, and a player's game log, that team's points minus the opponent's. `home_win_probability` runs from 0 to 1 |
 | `share` | Share of games played, or of possessions, from 0 to 1 |

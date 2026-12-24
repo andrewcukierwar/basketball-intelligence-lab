@@ -56,6 +56,16 @@ Each build is a new folder, `<live output>/site/<UTC time>/`:
   the first game was missing, that rating already knows the player's first box scores, so the page shows no projection.
 - **Minutes** and games count the regular season up to the day before.
 
+### The four factors (#916, ADR-0119)
+
+A profile splits the rating into shooting, turnovers, rebounding and free throws on both ends. Make the night's table before the site build. It takes about five minutes and 6 GB of memory:
+
+```sh
+uv run python -m bil.live.factors --config /path/to/config.json
+```
+
+It reads the newest finished night and writes to `<live output>/factors/`. Without a table, or if a player is not in it, the page leaves the section out. A changed table stops the build.
+
 ## Movers and surprises (#894)
 
 `/research/movers` sorts numbers that the edition already has. Nothing is fitted and no language model is used, so the same edition always gives the same lists. **Original** choices.
