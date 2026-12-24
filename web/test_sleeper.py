@@ -198,6 +198,13 @@ def test_a_trade_keeps_the_score() -> None:
     assert who(advise(data), "Ellis Cole")["last"]["points"] is None  # already there, and sat out
 
 
+def test_a_trade_to_the_opponent_counts_the_game_once() -> None:
+    data = raw()
+    data["players"]["100"]["team"] = "BOS"
+    row = sleeper.League(data, {k: synthetic()[k] for k in ("edition", "fantasy", "schedule")}, NOW)  # type: ignore[misc]
+    assert [g["opponent"] for g in row.sheet("100")["games"]] == ["vs BOS", "vs DEN", "vs DAL"]
+
+
 def test_an_injury_during_the_game_keeps_the_points() -> None:
     data = raw()
     data["schedule"][2]["status"] = "in_game"

@@ -290,7 +290,8 @@ class League:
         ]  # fmt: skip
         if not old:
             return own
-        new = [g for g in own if not g["over"] or g["id"] in seen]
+        ids = {g["id"] for g in old}  # the two teams may meet
+        new = [g for g in own if g["id"] not in ids and (not g["over"] or g["id"] in seen)]
         return sorted(old + new, key=lambda g: g["day"])
 
     def _streak(self, sid: str, missed: int, games: list[Row]) -> int:
