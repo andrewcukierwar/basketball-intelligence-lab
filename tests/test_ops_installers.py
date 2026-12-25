@@ -1,0 +1,128 @@
+"""Dry runs of the #931 installers. Nothing is copied or loaded."""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPTS = Path(__file__).parents[1] / "scripts"
+PREFIX = "com.basketball-intelligence-lab."
+
+
+def install(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(SCRIPTS / args[0]), *args[1:]],
+        capture_output=True, text=True, check=False, env={**os.environ, **env},
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize("job", ["ops-watchdog", "pit-archive", "capture-movement"])
+def test_jobs_render_without_installing(tmp_path: Path, job: str) -> None:
+    render, support = tmp_path / "render", tmp_path / "support dir"
+    args = (job, "--live", "/live", "--store", "/store", "--support-dir", str(support))
+    done = install("install_ops_launchd.sh", *args, "--render-dir", str(render))
+    assert done.returncode == 0, done.stderr
+    assert "dry run" in done.stdout and not support.exists()
+    text = (render / f"{PREFIX}{job}.plist").read_bytes()
+    plist = plistlib.loads(text)
+    assert plist["Label"] == PREFIX + job and b"@" not in text
+    assert "/store" in plist["ProgramArguments"] or job == "ops-watchdog"
+    # Rendering again would overwrite it.
+    again = install("install_ops_launchd.sh", *args, "--render-dir", str(render))
+    assert again.returncode == 73
+
+
+@pytest.mark.parametrize(
+    "args", [("other",), ("ops-watchdog",), ("pit-archive", "--live", "/a"),
+             ("ops-watchdog", "--live", "relative"), ("ops-watchdog", "--live", "/a/../b"),
+             ("ops-watchdog", "--live")]
+)  # fmt: skip
+def test_bad_arguments_are_refused(args: tuple[str, ...]) -> None:
+    assert install("install_ops_launchd.sh", *args).returncode in (64, 65)
+
+
+OLD = "/x/basketball-intelligence-lab/.venv/bin/python"
+# Records its calls. ``bootstrap`` fails while the plist names the new environment.
+LAUNCHCTL = """#!/bin/bash
+echo "$1" >> "$CALLS"
+case "$1" in
+  print) echo "state = $STATE" ;;
+  bootout) if [ -n "$SPOIL" ]; then rm "$LAUNCH_AGENTS"/*.plist.new; fi ;;
+  bootstrap) if [ -n "$REFUSE" ] && grep -q "venv/bin/python" "$3" && ! grep -q "$OLD" "$3"; then exit 5; fi ;;
+esac
+"""
+
+
+@pytest.fixture
+def machine(tmp_path: Path) -> dict[str, str]:
+    """A job, a support folder with its new environment, and a pretend launchctl."""
+    agents, job, tools = tmp_path / "agents", tmp_path / "support/a-job", tmp_path / "bin"
+    for folder in (agents, job / "venv/bin", tools):
+        folder.mkdir(parents=True)
+    body = {"Label": PREFIX + "a-job", "ProgramArguments": [OLD, "x"], "StartInterval": 120}
+    (agents / f"{PREFIX}a-job.plist").write_bytes(plistlib.dumps(body))
+    for name, text in (
+        (job / "venv/bin/python", "#!/bin/bash\n"),
+        (tools / "launchctl", LAUNCHCTL),
+    ):
+        name.write_text(text)
+        name.chmod(0o755)
+    return {
+        "LAUNCH_AGENTS": str(agents), "SUPPORT_ROOT": str(tmp_path / "support"), "RETRY_S": "0",
+        "PATH": f"{tools}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"), "OLD": OLD,
+        "STATE": "not running", "REFUSE": "", "SPOIL": "",
+    }  # fmt: skip
+
+
+def isolate(machine: dict[str, str], *args: str) -> tuple[int, str, list[str]]:
+    """Exit status, the job's Python afterwards, and what launchctl was asked.
+
+    Nothing else in the plist may change.
+    """
+    done = install("isolate_launchd_venv.sh", "a-job", *args, **machine)
+    plist = plistlib.loads((Path(machine["LAUNCH_AGENTS"]) / f"{PREFIX}a-job.plist").read_bytes())
+    python = plist["ProgramArguments"].pop(0)
+    assert plist == {
+        "Label": PREFIX + "a-job", "ProgramArguments": ["x"], "StartInterval": 120
+    }  # fmt: skip
+    calls = Path(machine["CALLS"])
+    asked = calls.read_text().split() if calls.exists() else []
+    return done.returncode, python, asked
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="plutil is part of macOS")
+class TestIsolation:
+    def test_it_only_plans_by_default(self, machine: dict[str, str]) -> None:
+        assert isolate(machine) == (0, OLD, [])
+        assert install("isolate_launchd_venv.sh", "../x", **machine).returncode == 64
+        assert install("isolate_launchd_venv.sh", "none", **machine).returncode == 66
+
+    def test_it_changes_the_python_and_can_change_it_back(self, machine: dict[str, str]) -> None:
+        code, python, asked = isolate(machine, "--install")
+        assert code == 0 and python.endswith("a-job/venv/bin/python")
+        assert asked == ["print", "print", "bootout", "bootstrap"]
+        assert isolate(machine, "--rollback")[:2] == (0, OLD)
+
+    def test_a_running_job_is_left_alone(self, machine: dict[str, str]) -> None:
+        for state in ("running", "spawn scheduled", ""):
+            code, python, asked = isolate({**machine, "STATE": state}, "--install")
+            assert code != 0 and python == OLD and set(asked) == {"print"}
+
+    def test_a_refused_plist_leaves_the_job_loaded_as_before(self, machine: dict[str, str]) -> None:
+        code, python, asked = isolate({**machine, "REFUSE": "1"}, "--install")
+        assert code != 0 and python == OLD
+        assert asked == ["print", "print", "bootout"] + ["bootstrap"] * 11
+        # It can be tried again.
+        assert isolate(machine, "--install")[0] == 0
+
+    def test_a_failed_change_of_the_plist_is_undone_too(self, machine: dict[str, str]) -> None:
+        code, python, asked = isolate({**machine, "SPOIL": "1"}, "--install")
+        assert code != 0 and python == OLD
+        assert asked == ["print", "print", "bootout", "bootstrap"]
+        left = {p.name for p in Path(machine["LAUNCH_AGENTS"]).iterdir()}
+        assert left == {f"{PREFIX}a-job.plist"}

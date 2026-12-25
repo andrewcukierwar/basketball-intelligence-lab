@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keep the live runner's downloads before it prunes them (#931). scripts/install_ops_launchd.sh fills the tokens and installs it.
+     Installing it needs the maintainer's written approval. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.pit-archive</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>@SUPPORT@/runtime/pit_archive.py</string>
+		<string>--runs</string>
+		<string>@LIVE@/runs</string>
+		<string>--store</string>
+		<string>@STORE@</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>15</integer></dict>
+		<dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>15</integer></dict>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/pit-archive.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/pit-archive.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+</dict>
+</plist>
