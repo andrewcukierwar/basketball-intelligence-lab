@@ -247,13 +247,16 @@ picks gave.
 
 - The nightly `replays` step reads each finished game one event at a time, with the forecast from before it. The fit uses only earlier seasons. Tests: [m13-inplay.md](research/m13-inplay.md).
 - A game is left out if its play-by-play stops early or does not add up to the final score.
-- **No live feed is connected.** If the maintainer runs a collector that saves the league's live play-by-play as `FOLDER/<game id>.json`, run
+- **To show games as they go, the maintainer runs one command (#940).** Agents never run it (ADR-0051):
 
   ```sh
-  uv run python -m bil.live.watch --live /path/to/live-output --feed FOLDER
+  uv run python -m bil.data.live_pbp --live /path/to/live-output --feed FOLDER
   ```
 
-  next to the web server. It writes `<live output>/inplay/`, and the page shows the games as they go. The collector must rewrite or touch each file at every check, because a file's age shows whether the feed is alive.
+  It asks ESPN's public game summary for each of today's games every 15 seconds (every 21 or so with 15 games on at once), from five minutes before the tip until ten minutes after the end, and writes `<live output>/inplay/`.
+  It keeps running until stopped (Ctrl-C) and picks up the next day's games by itself. If ESPN refuses a request it stops asking for ten minutes. `--source nba` reads the
+  league's own file instead, which answered 403 to this machine in November and December 2026.
+- Another collector can save files in the league's format as `FOLDER/<game id>.json`; then run `bil.live.watch` with the same two options. Each file must be written or touched at every check, because its age shows whether the feed is alive.
 - The page says how much a forecast can be trusted. **Live** and **final** are current. Otherwise it keeps the last good forecast and says why:
   - **out of date**: the feed's files or the watcher stopped for a minute, or the page cannot reach the server;
   - **no new play**: files still arrive, but without a play for 5 minutes (7 in a break, 20 at half-time);

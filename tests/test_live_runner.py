@@ -605,6 +605,21 @@ def test_every_rostered_player_is_listed_even_without_a_rating(tmp_path: Path) -
     ]  # fmt: skip
 
 
+def test_game_credit_is_named_as_hindsight(tmp_path: Path) -> None:
+    from bil.live import postgame_step
+
+    parts = ("total", "offence", "defence", *postgame_step.COMPONENTS)
+    row = {f"postgame_{w}_{n}": 0.123456 for w in ("points", "wpa") for n in parts}
+    rows = [{"player_id": p, "game_id": "0022600001", **row} for p in (9, 5)]
+    postgame_step.save(rows, tmp_path / "a.parquet")
+    made = export.game_credit(tmp_path / "a.parquet", {5: "A B"})
+    assert [(r["player_id"], r["player"]) for r in made] == [(5, "A B"), (9, None)]
+    assert made[0]["postgame_wpa_offense"] == 0.12346 and len(made[0]) == 9
+    assert all(k.startswith("postgame_") for k in list(made[0])[3:])
+    postgame_step.save([], tmp_path / "b.parquet")
+    assert export.game_credit(tmp_path / "b.parquet", {}) == []
+
+
 def test_a_column_keeps_its_type_when_every_value_is_missing() -> None:
     made = export._table([{"game_id": "1", "report_status": None}])
     assert str(made.schema.field("report_status").type) == "string"
