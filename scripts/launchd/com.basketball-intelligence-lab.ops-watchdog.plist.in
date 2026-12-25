@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Check every live job, the live season's quality and free disk space (#931). scripts/install_ops_launchd.sh fills the tokens and installs it.
+     Installing it needs the maintainer's written approval. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.ops-watchdog</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>@SUPPORT@/runtime/ops_watchdog.py</string>
+		<string>--state</string>
+		<string>@SUPPORT@/state</string>
+		<string>--live</string>
+		<string>@LIVE@/runs</string>
+		<string>--disk</string>
+		<string>@LIVE@</string>
+		<string>--notify</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>40</integer></dict>
+		<dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>40</integer></dict>
+		<dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>40</integer></dict>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/ops-watchdog.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/ops-watchdog.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+</dict>
+</plist>

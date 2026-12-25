@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Save the NBA's transaction list every hour, as ADR-0051 allows on the maintainer's own machine (#931). scripts/install_ops_launchd.sh fills the tokens and installs it.
+     Installing it needs the maintainer's written approval. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.capture-movement</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@SUPPORT@/venv/bin/python</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.data.local_capture</string>
+		<string>@STORE@</string>
+		<string>movement</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartCalendarInterval</key>
+	<dict><key>Minute</key><integer>7</integer></dict>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/capture-movement.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/capture-movement.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>@SUPPORT@/runtime/src</string>
+	</dict>
+</dict>
+</plist>

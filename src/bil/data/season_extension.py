@@ -199,7 +199,7 @@ def fill_crosswalk(crosswalk: Path, capture: Path, through: date) -> list[str]:
             )
             SELECT g.game_id, any_value(h.nba), any_value(a.nba), any_value(e.game_id::VARCHAR)
             FROM (SELECT DISTINCT game_id, game_date, home_team_id, away_team_id FROM schedule
-                  WHERE game_id LIKE '002%' AND game_date::DATE <= ?) g
+                  WHERE left(game_id, 3) IN ('002', '004', '005', '006') AND game_date::DATE <= ?) g
             JOIN team h ON h.nba = g.home_team_id::VARCHAR
             JOIN team a ON a.nba = g.away_team_id::VARCHAR
             JOIN espn_schedule e

@@ -1,0 +1,112 @@
+#!/bin/bash
+# Render, and optionally install, one of the #931 operations jobs:
+#
+#   ops-watchdog      checks every live job, the live season and free space, and shows an alert
+#   pit-archive       keeps each file the live runner downloaded before it is pruned
+#   capture-movement  saves the NBA's transaction list every hour (contacts stats.nba.com)
+#
+# By default this only writes the plist to --render-dir and checks it. --install needs the
+# maintainer's written approval: it copies the committed code and loads the job. It refuses to
+# replace an existing install. docs/operations.md says how to remove one.
+#
+# Usage:
+#   scripts/install_ops_launchd.sh JOB [--live ABS] [--store ABS] [--python PY]
+#       [--support-dir ABS] [--render-dir DIR] [--install]
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/.." && pwd)"
+job="${1:-}"
+case "$job" in
+  ops-watchdog) files=(scripts/ops_watchdog.py) ;;
+  pit-archive) files=(scripts/pit_archive.py) ;;
+  capture-movement) files=(src/bil/__init__.py src/bil/data/__init__.py
+                           src/bil/data/local_capture.py src/bil/data/market_eval.py) ;;
+  *) echo "the job is ops-watchdog, pit-archive or capture-movement" >&2; exit 64 ;;
+esac
+shift
+label="com.basketball-intelligence-lab.$job"
+support="$HOME/Library/Application Support/Basketball Intelligence Lab/$job"
+python="$(command -v python3 || true)"
+live=""
+store=""
+render=""
+install=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --install) install=1; shift; continue ;;
+    --live|--store|--python|--support-dir|--render-dir) ;;
+    *) echo "unknown argument: $1" >&2; exit 64 ;;
+  esac
+  [ $# -ge 2 ] || { echo "$1 requires a value" >&2; exit 64; }
+  case "$1" in
+    --live) live="$2" ;;
+    --store) store="$2" ;;
+    --python) python="$2" ;;
+    --support-dir) support="$2" ;;
+    --render-dir) render="$2" ;;
+  esac
+  shift 2
+done
+
+template="$here/launchd/$label.plist.in"
+for need in live store; do
+  token="@$(printf '%s' "$need" | tr '[:lower:]' '[:upper:]')@"
+  if grep -q "$token" "$template" && [ -z "${!need}" ]; then
+    echo "$job needs --$need" >&2; exit 64
+  fi
+done
+for v in "$support" "$live" "$store"; do
+  case "$v" in ''|/*) ;; *) echo "path must be absolute: $v" >&2; exit 64 ;; esac
+  case "$v" in *'|'*|*'&'*|*'<'*|*'>'*|*'\'*|*..*) echo "unsupported character in path: $v" >&2; exit 65 ;; esac
+done
+
+[ -n "$render" ] || render="$(mktemp -d)"
+mkdir -p "$render"
+plist="$render/$label.plist"
+# Never write over a file, here or below: the target could be a live job's own plist.
+set -C
+if [ -e "$plist" ] || [ -L "$plist" ]; then
+  echo "refusing to overwrite $plist" >&2; exit 73
+fi
+sed -e "s|@SUPPORT@|$support|g" -e "s|@LIVE@|$live|g" -e "s|@STORE@|$store|g" \
+    "$template" > "$plist"
+if grep -Eq '@[A-Z]+@' "$plist"; then
+  echo "unfilled token in $plist" >&2; exit 65
+fi
+if command -v plutil >/dev/null; then plutil -lint "$plist" >/dev/null; fi
+echo "rendered: $plist"
+
+if [ "$install" -ne 1 ]; then
+  echo "dry run: nothing copied or loaded. --install needs the maintainer's approval."
+  exit 0
+fi
+
+installed="$HOME/Library/LaunchAgents/$label.plist"
+for v in "$support/runtime" "$support/venv" "$installed"; do
+  if [ -e "$v" ] || [ -L "$v" ]; then
+    echo "already installed ($v exists); see docs/operations.md" >&2; exit 73
+  fi
+done
+rev="$(git -C "$repo" rev-parse --verify 'HEAD^{commit}')"
+mkdir -p "$support" "$HOME/Library/LaunchAgents"
+mkdir "$support/runtime"  # fails if another install got here first
+chmod 700 "$support"
+for file in "${files[@]}"; do
+  to="$support/runtime/${file#scripts/}"
+  mkdir -p "$(dirname "$to")"
+  git -C "$repo" show "$rev:$file" > "$to"
+done
+printf '%s\n' "$rev" > "$support/runtime/REVISION"
+# Try the copied code before launchd does. None of these makes a request.
+if [ "$job" = capture-movement ]; then
+  "$python" -c 'import sys; assert sys.version_info >= (3, 11), "python 3.11 or later is required"'
+  "$python" -m venv --without-pip "$support/venv"
+  PYTHONPATH="$support/runtime/src" "$support/venv/bin/python" -B -m bil.data.local_capture "$store" movement --help >/dev/null
+else
+  /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
+fi
+cat "$plist" > "$installed"
+launchctl bootstrap "gui/$(id -u)" "$installed"
+echo "loaded: $label (revision $rev)"

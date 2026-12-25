@@ -154,6 +154,26 @@ def test_a_finished_game_missing_from_the_list_of_espn_numbers_is_matched_on_tea
         assert extension.fill_crosswalk(crosswalk, capture, DAY) == []
 
 
+@pytest.mark.parametrize("kind", ["004", "005", "006", "001"])
+def test_playoff_play_in_and_cup_games_are_matched_too(tmp_path: Path, kind: str) -> None:
+    capture, crosswalk = write_capture(tmp_path / "c"), tmp_path / "x.parquet"
+    games = capture / "schedule.parquet"
+    duckdb.execute(
+        f"CREATE OR REPLACE TABLE renamed AS SELECT * REPLACE "
+        f"('{kind}' || substr(game_id, 4) AS game_id) FROM '{games}'"
+    )
+    duckdb.execute(f"COPY renamed TO '{games}' (FORMAT parquet)")
+    rows = (
+        "SELECT '1' AS nba_home_team_id, 11 AS home_espn_team_id, '2' AS nba_away_team_id, "
+        "12 AS away_espn_team_id, '0022600001' AS nba_game_id, '899' AS espn_game_id, "
+        "'both' AS match_method, 1.0 AS match_confidence UNION ALL "
+        "SELECT NULL, 11, NULL, 12, NULL, '900', 'espn_only', NULL"
+    )
+    duckdb.execute(f"COPY ({rows}) TO '{crosswalk}' (FORMAT parquet)")
+    added = extension.fill_crosswalk(crosswalk, capture, DAY)
+    assert added == ([] if kind == "001" else [f"{kind}2600002"])
+
+
 def test_an_unfinished_source_is_named_by_table(tmp_path: Path) -> None:
     yesterday = DAY - timedelta(1)
     assert steps.missing_games(write_capture(tmp_path / "a"), yesterday) == {}
