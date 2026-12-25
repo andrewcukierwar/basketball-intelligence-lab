@@ -72,7 +72,7 @@ def listed_players(db: duckdb.DuckDBPyConnection, data: Path) -> dict[str, dict[
         ],
     ).fetchall()
     for name, player, season in rows:
-        if name and player:
+        if name and player and season <= SEASONS[-1]:
             found[folded(name)][player].add(season)
     return found
 
@@ -98,7 +98,7 @@ def build(data: Path, output: Path) -> dict[str, Any]:
             CREATE TABLE early AS SELECT season::INTEGER AS season_end,
                 (report_datetime AT TIME ZONE 'America/New_York') AS published_at,
                 game_date::DATE AS game_date, nullif(game_id, '') AS game_id, team_id::BIGINT AS team_id,
-                team AS team_name, nullif(trim(report_player_name, ' ,'), '') AS printed_name,
+                team AS team_name, report_matchup AS matchup, nullif(trim(report_player_name, ' ,'), '') AS printed_name,
                 person_id::BIGINT AS player_id, lower(current_status) AS status,
                 nullif(concat_ws(' - ', nullif(category, '-'), nullif(reason, '-')), '') AS reason,
                 match_method AS match
@@ -165,7 +165,7 @@ def build(data: Path, output: Path) -> dict[str, Any]:
                    CASE WHEN bool_or(upper(coalesce(reason, '')) LIKE '%NOT YET SUBMITTED%') OVER w
                         THEN 'not_submitted' ELSE 'reported' END AS state,
                    'sportsdataverse' AS source
-            FROM early WINDOW w AS (PARTITION BY published_at, game_date, team_name)
+            FROM early WINDOW w AS (PARTITION BY published_at, game_date, matchup, team_name)
             UNION ALL BY NAME
             SELECT CASE WHEN month(game_date::DATE) >= 8 THEN year(game_date::DATE) + 1
                         ELSE year(game_date::DATE) END::INTEGER AS season_end,
@@ -207,6 +207,7 @@ def build(data: Path, output: Path) -> dict[str, Any]:
                     data / OFFICIAL / "submissions.parquet",
                     data / MIRROR / "box.parquet",
                     data / MIRROR / "inactive.parquet",
+                    *sorted((data / ROSTERS).glob("rosters_*.parquet")),
                 ]
             },
         }

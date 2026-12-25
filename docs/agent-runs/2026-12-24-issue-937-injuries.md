@@ -28,6 +28,7 @@ minutes and margins. No live or sealed input was changed.
 | Rows without an id | At most 0.12% in every season |
 | Statuses the v10 harness reads | All 88,188 at 30 minutes and all but two of 59,940 at 24 hours are in the ledger |
 | #835's `base` and `trees` | Reproduced to 1e-9 |
+| First review (Astra 6.3, medium) | Four blockers: submission states mixed two match-ups, a 2026-27 list was read, one team keeps v10's minutes against the protocol, and a wrong sentence on training. Fixed or disclosed |
 
 ## Blockers and remaining risks
 

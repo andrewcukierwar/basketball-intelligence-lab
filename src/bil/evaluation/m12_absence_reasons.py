@@ -56,14 +56,14 @@ def load_states(data: Path) -> dict[tuple[str, str], dict[int, int]]:
     found: dict[tuple[str, str], dict[int, int]] = defaultdict(dict)
     with duckdb.connect() as db:
         for game, team, player in db.execute(
-            "SELECT game_id, team_id::VARCHAR, player_id FROM read_parquet(?)",
-            [str(data / MIRROR / "inactive.parquet")],
+            "SELECT game_id, team_id::VARCHAR, player_id FROM read_parquet(?) WHERE season_end <= ?",
+            [str(data / MIRROR / "inactive.parquet"), max(STRESS) + 1],
         ).fetchall():
             found[game, team][player] = INACTIVE
         for game, team, player, comment, played in db.execute(
             "SELECT game_id, team_id::VARCHAR, player_id, coalesce(comment, ''), "
-            "coalesce(played_ms, 0) > 0 FROM read_parquet(?)",
-            [str(data / MIRROR / "box.parquet")],
+            "coalesce(played_ms, 0) > 0 FROM read_parquet(?) WHERE season_end <= ?",
+            [str(data / MIRROR / "box.parquet"), max(STRESS) + 1],
         ).fetchall():
             found[game, team][player] = state(comment, played)
     return dict(found)
@@ -250,7 +250,10 @@ def rotation(shared: fr.Shared, r: em.Rows, plays: FloatArray, index: Any, histo
 
 
 def close(r: em.Rows, base: Mapping[em.Key, Mapping[int, float]], guess: FloatArray) -> dict[em.Key, dict[int, float]]:  # noqa: E501  # fmt: skip
-    """Zero for players ruled out, and 240 minutes a team, as #835 does."""
+    """Zero for players ruled out, and 240 minutes a team, as #835 does.
+
+    A team with too few players left to fill a game keeps v10's minutes, ruled out or not.
+    """
     guess = np.where(r.out, 0.0, guess)
     made: dict[em.Key, dict[int, float]] = {k: dict(v) for k, v in base.items()}
     edges = np.flatnonzero(np.r_[True, r.team[1:] != r.team[:-1], True])
