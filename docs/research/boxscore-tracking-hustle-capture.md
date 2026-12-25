@@ -130,7 +130,7 @@ On December 25, 2026 the mirror added `hustlestatsboxscore`, one file per game, 
 - **Not recorded is null.** Box outs, and loose balls by offense and defense, begin in 2017-18, but the feed says 0 before. In 2018-19, nine games lack contests, screens and box outs, two lack deflections and three loose balls. A category that is 0 for both teams
   together is null for that game. Loose balls and box outs have become rare enough for a true 0, so after 2018-19 they are null only if contests, deflections or screens are 0 too, which happened once. Charges are null only where contests are. Once a category had begun,
   under 1% of its values in a regular season are null, and 1.5% in the 2019 playoffs.
-- **Counting changed over the years.** Per regular-season game, contested shots fall from 127 in 2016-17 to 76 this season, loose balls from 17 in 2017-18 to 7, and box outs from 58 in 2017-18 to 12. Compare players within a season only.
+- **Counting changed over the years.** Per regular-season game, contested shots fall from 127 in 2016-17 to 76 this season, loose balls from 17 in 2017-18 to 7, and box outs from 58.5 in 2017-18 to 12.5. Compare players within a season only.
 - **Clock:** a retrospective tier, as served in December 2026. `hus_received_utc` is null, so the strict rule of `rows_as_of` rejects these rows.
 
 ```sh
