@@ -105,3 +105,7 @@ The archive's `written_utc` is self-reported.
 23:13:47 UTC on Dec 25, two games recorded, three started games skipped. Recorded
 106 and 256 minutes before scheduled tips; the underlying refresh was as of 22:08 UTC.
 This checks the workflow, not forecast accuracy. No job or production setting changed.
+
+**Subsequent authorization:** after the first manual sample the maintainer approved a
+local private [scheduled recorder](readable-980.md) (#980). The underlying forecasts,
+first-record rule and public site are unchanged.
