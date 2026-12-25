@@ -252,6 +252,37 @@ def line_score_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
                 }
 
 
+def game_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``boxscoresummaryv2``: each game's date and teams, preseason included."""
+    season, name = path.split("/")
+    for table, row in _result_sets(payload):
+        if table == "GameSummary":
+            yield {
+                "game_id": name.removesuffix(".json"),
+                "season_end": int(season),
+                "game_date": row["GAME_DATE_EST"][:10],
+                "home_team_id": row["HOME_TEAM_ID"],
+                "away_team_id": row["VISITOR_TEAM_ID"],
+                "status": row["GAME_STATUS_ID"],
+            }
+            return
+
+
+def schedule_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``scheduleleaguev2``: every game's date and tip, also where the box score has none."""
+    for day in payload["leagueSchedule"]["gameDates"]:
+        for game in day["games"]:
+            yield {
+                "game_id": game["gameId"],
+                "season_end": int(path.removesuffix(".json")),
+                "game_date": game["gameDateEst"][:10],
+                "tip_utc": game["gameDateTimeUTC"],
+                "home_team_id": game["homeTeam"]["teamId"],
+                "away_team_id": game["awayTeam"]["teamId"],
+                "status": game["gameStatus"],
+            }
+
+
 def inactive_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
     """``boxscoresummaryv2``: the official Inactive List of each team."""
     season, name = path.split("/")
@@ -338,6 +369,8 @@ TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = 
     "misc": ("boxscoremiscv3", misc_rows),
     "line_score": ("boxscoresummaryv2", line_score_rows),
     "inactive": ("boxscoresummaryv2", inactive_rows),
+    "game": ("boxscoresummaryv2", game_rows),
+    "schedule": ("scheduleleaguev2", schedule_rows),
     "tracking": ("boxscoreplayertrackv3", tracking_rows),
     "defense": ("boxscoredefensivev2", defense_rows),
     "hustle_season": ("leaguehustlestatsplayer", season_rows),

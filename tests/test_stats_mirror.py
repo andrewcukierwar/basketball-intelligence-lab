@@ -63,3 +63,12 @@ def test_season_dashboards_keep_totals_only() -> None:
         "deflections": 3,
     }
     assert not list(sm.season_rows("2025/regular-season_pergame.json", payload))
+
+
+def test_the_schedule_dates_games_by_the_eastern_day() -> None:
+    teams = {"homeTeam": {"teamId": 1}, "awayTeam": {"teamId": 2}}
+    game = {"gameId": "0012500008", "gameDateEst": "2025-10-02T00:00:00Z",
+            "gameDateTimeUTC": "2025-10-03T01:00:00Z", "gameStatus": 3, **teams}  # fmt: skip
+    payload = {"leagueSchedule": {"gameDates": [{"games": []}, {"games": [game]}]}}
+    [row] = sm.schedule_rows("2026.json", payload)
+    assert (row["game_id"], row["season_end"], row["game_date"]) == ("0012500008", 2026, "2025-10-02")  # noqa: E501  # fmt: skip
