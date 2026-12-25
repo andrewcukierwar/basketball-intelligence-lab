@@ -6,9 +6,11 @@
 ``player_game.parquet`` of ``bil.data.boxscore_tracking``. ``OUT/player_game.parquet`` has its columns, with
 ``hus_*`` filled, and rows for games that have no tracking.
 
-**No row.** The NBA leaves out a player without a single event. Such a player gets zeros and ``hus_no_row``.
-**Not recorded.** Where both teams together have 0 in a category that no real game lacks, it was not
-recorded: the values are null, never 0.
+**No row.** Some players who played have no row in the feed. They get zeros, an assumption marked in
+``hus_no_row``: hardly any of them had a block or a steal. A few listed players do have only zeros.
+**Not recorded.** Values are null where both teams together have 0 in a category that no game lacks. For
+loose balls and box outs, now rare enough for a true 0, that holds up to 2018-19 or if another category
+failed too. Charges are null only where contested shots are.
 
 **Clock.** The files were first published on December 25, 2026, so for any earlier game this is what the
 NBA serves today. Use a game's row only for later games.
@@ -38,7 +40,7 @@ COLUMNS = {
     "def_boxouts": "defensive_box_outs", "box_out_player_team_rebs": "box_out_player_team_rebounds",
     "box_out_player_rebs": "box_out_player_rebounds", "box_outs": "box_outs",
 }  # fmt: skip
-#: What a category is not recorded without: 0 for both teams together in the first means null in all
+#: 0 for both teams together in the first means null in all
 GROUPS = {
     "contested_shots": ("contested_shots", "contested_shots_2pt", "contested_shots_3pt", "charges_drawn"),
     "deflections": ("deflections",),
@@ -49,6 +51,8 @@ GROUPS = {
     ),
     "box_outs": ("off_boxouts", "def_boxouts", "box_out_player_team_rebs", "box_out_player_rebs", "box_outs"),
 }  # fmt: skip
+OFTEN = ("contested_shots", "deflections", "screen_assists")
+SURE_UNTIL = 2019  # season end: 15 loose balls and 49 box outs a game or more, when recorded
 SECONDS = 1
 
 
@@ -57,10 +61,15 @@ class HustleError(ValueError):
 
 
 def prepare(db: duckdb.DuckDBPyConnection, hustle: str, box: str, schedule: str) -> None:
-    """``filled``: one row per player who played in a game with a hustle box score."""
+    """``filled``: one row per player who played, or is listed, in a game with a hustle box score."""
     if twice := db.execute(f"SELECT game_id, player_id FROM {hustle} GROUP BY ALL HAVING count(*) > 1").fetchall():  # noqa: E501, S608  # fmt: skip
         raise HustleError(f"players listed twice: {twice[:3]}")
-    checks = ", ".join(f"sum({k}) > 0 AS g{i}" for i, k in enumerate(GROUPS))
+    fine = " AND ".join(f"sum({c}) > 0" for c in OFTEN)
+    checks = ", ".join(
+        f"sum({k}) > 0" + ("" if k in OFTEN else f" OR (any_value(season_end) > {SURE_UNTIL} AND {fine})")
+        + f" AS g{i}"
+        for i, k in enumerate(GROUPS)
+    )  # fmt: skip
     group = {c: f"g{i}" for i, columns in enumerate(GROUPS.values()) for c in columns}
     values = ", ".join(
         (f"CASE WHEN {group[c]} THEN coalesce(h.{c}, 0) END" if c in group else "b.points")
@@ -70,7 +79,8 @@ def prepare(db: duckdb.DuckDBPyConnection, hustle: str, box: str, schedule: str)
     db.execute(f"""CREATE TABLE filled AS
         WITH had AS (SELECT game_id, {checks} FROM {hustle} GROUP BY 1),
         played AS (
-            SELECT game_id, team_id, player_id, points, played_ms FROM {box} WHERE played_ms > 0
+            SELECT game_id, team_id, player_id, points, played_ms FROM {box} b
+            WHERE played_ms > 0 OR EXISTS (FROM {hustle} h WHERE h.game_id = b.game_id AND h.player_id = b.player_id)
         )
         SELECT b.game_id, b.player_id AS person_id, b.team_id,
             CASE WHEN b.team_id = s.home_team_id THEN s.away_team_id ELSE s.home_team_id END AS opponent_team_id,
@@ -87,18 +97,18 @@ def reconcile(db: duckdb.DuckDBPyConnection, hustle: str, box: str) -> dict[str,
         row = db.execute(query).fetchone()
         return row[0] if row else None
 
-    listed = f"{hustle} h LEFT JOIN (SELECT * FROM {box} WHERE played_ms > 0) b USING (game_id, team_id, player_id)"  # noqa: E501, S608
+    listed = f"{hustle} h LEFT JOIN {box} b USING (game_id, team_id, player_id)"  # noqa: E501, S608
     out = {
         "games": one(f"SELECT count(DISTINCT game_id) FROM {hustle}"),  # noqa: S608
         "games_not_in_table": one(f"SELECT count(*) FROM (SELECT DISTINCT game_id FROM {hustle}) ANTI JOIN filled USING (game_id)"),  # noqa: E501, S608
         "feed_rows": one(f"SELECT count(*) FROM {hustle}"),  # noqa: S608
-        "feed_rows_without_box": one(f"SELECT count(*) FROM {listed} WHERE b.points IS NULL AND h.played_ms > 0"),  # noqa: E501, S608
+        "feed_rows_without_box": one(f"SELECT count(*) FROM {listed} WHERE b.points IS NULL"),  # noqa: E501, S608
         "minutes_differ": one(f"SELECT count(*) FROM {listed} WHERE abs(h.played_ms - b.played_ms) > {SECONDS * 1000}"),  # noqa: E501, S608
         "points_differ": one(f"SELECT count(*) FROM {listed} WHERE h.pts <> b.points"),  # noqa: S608
         "rows": one("SELECT count(*) FROM filled"),
-        "rows_without_events": one("SELECT count(*) FROM filled WHERE hus_no_row"),
+        "rows_without_feed_row": one("SELECT count(*) FROM filled WHERE hus_no_row"),
     }  # fmt: skip
-    # A block is a contested shot, and most steals are deflections: hardly any without a row
+    # A block is a contested shot, and most steals are deflections
     out["share_with_a_block_or_steal"] = {
         ("no row" if key else "row"): [round(v, 4) for v in (blocks, steals)]
         for key, blocks, steals in db.execute(
@@ -120,17 +130,23 @@ def reconcile(db: duckdb.DuckDBPyConnection, hustle: str, box: str) -> dict[str,
     return out
 
 
-def season_check(db: duckdb.DuckDBPyConnection, hustle: str, season: str) -> dict[str, float]:
-    """Per category: summed differences to the NBA's own season totals, as a share of those totals."""
+def season_check(db: duckdb.DuckDBPyConnection, hustle: str, season: str) -> dict[str, Any]:
+    """Summed differences to the NBA's own season totals, as a share of those: the largest, by season."""
     names = [c for c in COLUMNS if c != "pts"]
     total = ", ".join(f"sum({c}) AS {c}" for c in names)
-    share = ", ".join(f"sum(abs(coalesce(a.{c}, 0) - b.{c})) / sum(b.{c})" for c in names)
-    row = db.execute(f"""SELECT {share} FROM
+    share = ", ".join(
+        f"sum(abs(coalesce(a.{c}, 0) - b.{c})) / nullif(sum(b.{c}), 0)" for c in names
+    )
+    rows = db.execute(f"""SELECT season_end, season_type, {share} FROM
         (SELECT season_end, season_type, player_id, {total} FROM {season} WHERE season_end < 2027 GROUP BY ALL) b
         LEFT JOIN (SELECT season_end, player_id, CASE substr(game_id, 1, 3) WHEN '002' THEN 'regular-season'
             WHEN '004' THEN 'playoffs' END AS season_type, {total} FROM {hustle} GROUP BY ALL) a
-        USING (season_end, season_type, player_id)""").fetchone()  # noqa: S608
-    return {} if row is None else {c: round(v, 5) for c, v in zip(names, row, strict=True)}
+        USING (season_end, season_type, player_id) GROUP BY 1, 2 ORDER BY 1, 2""").fetchall()  # noqa: S608
+    worst = {}
+    for end, kind, *shares in rows:
+        value, name = max((v, n) for v, n in zip(shares, names, strict=True) if v is not None)
+        worst[f"{end} {kind}"] = [name, round(value, 4)]
+    return worst
 
 
 def merge(db: duckdb.DuckDBPyConnection, tracking: str) -> str:
@@ -151,6 +167,11 @@ def merge(db: duckdb.DuckDBPyConnection, tracking: str) -> str:
     ).fetchone()
     if lost and lost[0]:
         raise HustleError(f"{lost[0]} players of tracked games are not in the tracking table")
+    twice = db.execute(
+        "SELECT count(*) - count(DISTINCT (game_id, person_id)) FROM merged"
+    ).fetchone()
+    if twice and twice[0]:
+        raise HustleError(f"{twice[0]} rows are there twice")
     return "merged"
 
 
@@ -163,7 +184,14 @@ def build(hustle: Path, box: Path, seasons: Path, tracking: Path, out: Path) -> 
         db.read_parquet(str(tracking)).create_view("tracking")
         prepare(db, "hustle", "box", "schedule")
         report = reconcile(db, "hustle", "box")
-        report["difference_to_season_totals"] = season_check(db, "hustle", "hustle_season")
+        kept = report["rows"] - report["rows_without_feed_row"]
+        if (
+            report["games_not_in_table"]
+            or report["feed_rows_without_box"]
+            or kept != report["feed_rows"]
+        ):
+            raise HustleError(f"{report['feed_rows'] - kept} rows of the feed are lost")
+        report["largest_difference_to_season_totals"] = season_check(db, "hustle", "hustle_season")
         merge(db, "tracking")
         out.mkdir(parents=True)
         target = out / "player_game.parquet"
@@ -173,7 +201,8 @@ def build(hustle: Path, box: Path, seasons: Path, tracking: Path, out: Path) -> 
     made = {
         "version": VERSION, "attribution": sm.ATTRIBUTION, "commit": source["commit"], "built_at": utc_now(),
         "merged_rows_and_games": list(found or ()), **report,
-        "inputs": {"hustle": source["output_sha256"], "tracking": sha256_file(tracking)},
+        "inputs": {"hustle": source["output_sha256"], "tracking": sha256_file(tracking)}
+        | {n: sha256_file(d / f"{n}.parquet") for d, n in ((box, "box"), (seasons, "schedule"), (seasons, "hustle_season"))},
         "output_sha256": sha256_file(target),
     }  # fmt: skip
     write_json(out / "manifest.json", made)

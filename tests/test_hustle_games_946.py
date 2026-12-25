@@ -64,7 +64,7 @@ def test_no_row_is_zero_and_an_empty_category_is_unknown(db: duckdb.DuckDBPyConn
     }
     told = hg.reconcile(db, "hustle", "box")
     assert (told["games_not_in_table"], told["minutes_differ"], told["points_differ"]) == (0, 0, 0)
-    assert told["rows_without_events"] == 1
+    assert told["rows_without_feed_row"] == 1
 
 
 def tracking(
@@ -94,6 +94,17 @@ def test_merging_fills_the_tracking_rows_and_adds_games_without_tracking(
     ]
 
 
+def test_merging_leaves_every_other_column_as_it_was(db: duckdb.DuckDBPyConnection) -> None:
+    hg.prepare(db, "hustle", "box", "schedule")
+    tracking(db)
+    hg.merge(db, "tracking")
+    others = "game_id, person_id, team_id, trk_seconds, hus_comment, hus_sha256, hus_received_utc"
+    changed = db.execute(
+        f"SELECT {others} FROM tracking EXCEPT ALL SELECT {others} FROM merged"
+    ).fetchall()
+    assert changed == []
+
+
 def test_merging_refuses_what_does_not_fit(db: duckdb.DuckDBPyConnection) -> None:
     hg.prepare(db, "hustle", "box", "schedule")
     tracking(db, people=(7,))
@@ -105,15 +116,15 @@ def test_merging_refuses_what_does_not_fit(db: duckdb.DuckDBPyConnection) -> Non
         hg.merge(db, "tracking")
 
 
-def test_the_difference_to_the_season_totals_is_a_share(db: duckdb.DuckDBPyConnection) -> None:
-    total = {c: 10 for c in ZERO} | {"deflections": 4}
+def test_the_largest_difference_to_a_seasons_totals_is_told(db: duckdb.DuckDBPyConnection) -> None:
+    total = ZERO | FULL | {"deflections": 4, "loose_balls_recovered": 2}
     table(
         db,
         "season",
         [{"season_end": 2019, "season_type": "regular-season", "player_id": 7, **total}],
     )
     got = hg.season_check(db, "hustle", "season")
-    assert got["deflections"] == 0.25 and got["contested_shots"] == 0.7
+    assert got == {"2019 regular-season": ["deflections", 0.25]}
 
 
 def test_a_file_gives_its_players_and_must_hold_its_own_game() -> None:
@@ -125,3 +136,42 @@ def test_a_file_gives_its_players_and_must_hold_its_own_game() -> None:
     assert (row["played_ms"], row["deflections"], row["season_end"]) == (630_000, 1, 2019)
     with pytest.raises(sm.MirrorError, match="holds game"):
         list(sm.hustle_rows("2019/0021800002.json", {"resultSets": sets}))
+
+
+def test_a_listed_player_without_a_second_stays_and_a_lost_row_shows() -> None:
+    with duckdb.connect() as db:
+        table(
+            db, "hustle", [feed("0021800001", 7, **FULL), feed("0021800001", 5, team=2, box_outs=1)]
+        )
+        table(db, "box", [{"game_id": "0021800001", "player_id": p, "team_id": t, "points": 2, "played_ms": ms,
+                           "blocks": 0, "steals": 0} for p, t, ms in ((7, 1, 600_000), (5, 2, 0), (6, 2, 0))])  # fmt: skip
+        table(db, "schedule", [{"game_id": "0021800001", "game_date": "2018-10-16", "home_team_id": 1, "away_team_id": 2}])  # noqa: E501  # fmt: skip
+        hg.prepare(db, "hustle", "box", "schedule")
+        got = db.execute(
+            "SELECT person_id, hus_seconds, hus_box_outs, hus_no_row FROM filled ORDER BY 1"
+        ).fetchall()
+        assert got == [(5, 0, 1.0, False), (7, 600, 2.0, False)]  # 6 did not play
+
+
+@pytest.mark.parametrize(
+    ("season", "lacking", "loose", "outs"),
+    [
+        (2026, {}, 0.0, 0.0),  # rare by now: a true 0
+        (2019, {}, None, None),
+        (2026, {"deflections": 0}, None, None),  # something failed that night
+    ],
+)
+def test_a_rare_category_can_be_a_true_zero(
+    season: int, lacking: dict[str, int], loose: float | None, outs: float | None
+) -> None:  # noqa: E501
+    values = {"contested_shots": 3, "deflections": 2, "screen_assists": 1} | lacking
+    with duckdb.connect() as db:
+        table(db, "hustle", [feed("0021800001", 7, **values) | {"season_end": season}])
+        table(db, "box", [{"game_id": "0021800001", "player_id": 7, "team_id": 1, "points": 2, "played_ms": 600_000,
+                           "blocks": 0, "steals": 0}])  # fmt: skip
+        table(db, "schedule", [{"game_id": "0021800001", "game_date": "2018-10-16", "home_team_id": 1, "away_team_id": 2}])  # noqa: E501  # fmt: skip
+        hg.prepare(db, "hustle", "box", "schedule")
+        got = db.execute(
+            "SELECT hus_loose_balls_recovered_total, hus_box_outs, hus_charges_drawn FROM filled"
+        ).fetchall()  # noqa: E501
+        assert got == [(loose, outs, 0.0)]

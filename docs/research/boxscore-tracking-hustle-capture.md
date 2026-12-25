@@ -115,18 +115,22 @@ uv run python -m bil.data.boxscore_tracking_mirror_672 build "$M/store" "$D/proc
 
 ## 7. Hustle from the same mirror (2026-12-25)
 
-**Evidence class:** Original engineering; source facts **Documented** from the pinned files; the reading of missing rows is **Inferred**.
+**Evidence class:** Original engineering; source facts **Documented** from the pinned files; zeros for missing rows are an assumption (**Inferred**).
 
 On December 25, 2026 the mirror added `hustlestatsboxscore`, one file per game, and now adds each night's games. `bil.data.stats_mirror` reads it at commit `b45c20fc` into `hustle.parquet` (`data/raw/stats-mirror-946-v1`).
 `bil.data.hustle_games_946` joins it to the box scores and to the tracking table: `data/processed/boxscore-tracking-672/mirror-v3`, 443,087 rows and 17,251 games, private. `mirror-v2` stays for the models that pin it.
 
-- **Coverage:** every regular-season, playoff and play-in game of 2016-17 to 2025-26, 452 games of 2026-27, all 86 playoff games of 2016, and nine regular-season games of 2015-16. The NBA began in the 2016 playoffs.
-- **Checks:** of 272,718 rows, 14 differ by over a second from the box score's minutes and two from its points. No row lacks a box score. Summed over a season, the categories are within 0.11% of the NBA's own season totals.
-- **A player without an event has no row.** That is 4.6% of players who played, 59% of those under three minutes and 0.06% of those over 30. Only 0.1% of them blocked a shot (33% of listed players) and 2% had a steal (49%).
-  The table gives them zeros and marks them in `hus_no_row`. The feed's team lines are no proof either way: they only add up the listed players, points included.
-- **Not recorded is null.** Box outs, and loose balls by offense and defense, begin in 2017-18, but the feed says 0 before. Nine games of 2018-19 lack contests, screens and box outs, three lack deflections and ten loose balls.
-  A category that is 0 for both teams together is null for that game. Among players who played, at most 1.5% of a season's values are null for this reason, and under 1% in every regular season.
-- **Counting changed over the years.** Contested shots fall from 127 a game in 2016-17 to 76 this season, loose balls from 17 to 7, and box outs from 58 to 12. Compare players within a season only.
+- **Coverage:** every regular-season, playoff and play-in game of 2016-17 to 2025-26 and the Cup finals from 2023; 453 games of 2026-27; all 86 playoff games of 2016 and nine regular-season games of 2015-16. The NBA began in the 2016 playoffs.
+- **Against the box scores:** of 272,718 rows, 14 differ by over a second in minutes and two in points. No row lacks a box score, and every row is in the table.
+- **Against the NBA's own season totals**, player by player: from 2016-17 on, no category is off by more than 0.31% in a regular season or 1.2% in a playoffs (one charge of 83). The few games of 2015-16 fit worse, with up to 3.7% in the playoffs and 9% in
+  the nine regular-season games. The manifest has the largest difference of each season.
+- **Players without a row: zeros, by assumption.** 4.6% of players who played have no row: 59% of those under three minutes and 0.06% of those over 30. The table gives them zeros and marks them in `hus_no_row`.
+  Only 0.1% of them blocked a shot (33% of listed players) and 2% had a steal (49%), so they had few events at most. It is not proven: 217 listed players have only zeros, so the feed does not simply leave out empty lines, and 15 players without a row did
+  block a shot. The feed's team lines do not help, since they only add up the listed players, points included.
+- **Not recorded is null.** Box outs, and loose balls by offense and defense, begin in 2017-18, but the feed says 0 before. In 2018-19, nine games lack contests, screens and box outs, two lack deflections and three loose balls. A category that is 0 for both teams
+  together is null for that game. Loose balls and box outs have become rare enough for a true 0, so after 2018-19 they are null only if contests, deflections or screens are 0 too, which happened once. Charges are null only where contests are. Once a category had begun,
+  under 1% of its values in a regular season are null, and 1.5% in the 2019 playoffs.
+- **Counting changed over the years.** Per regular-season game, contested shots fall from 127 in 2016-17 to 76 this season, loose balls from 17 in 2017-18 to 7, and box outs from 58 in 2017-18 to 12. Compare players within a season only.
 - **Clock:** a retrospective tier, as served in December 2026. `hus_received_utc` is null, so the strict rule of `rows_as_of` rejects these rows.
 
 ```sh

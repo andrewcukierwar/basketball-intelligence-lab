@@ -364,8 +364,8 @@ def season_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
 def hustle_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
     """``hustlestatsboxscore``: the hustle box score of one game, as served.
 
-    A player without a single event has no row, and what was not recorded yet is 0. The team lines
-    only add up the listed players, so they are left out. ``bil.data.hustle_games_946`` sorts this out.
+    Some players who played have no row, and what was not recorded yet is 0. The team lines only
+    add up the listed players, so they are left out. ``bil.data.hustle_games_946`` sorts this out.
     """
     season, name = path.split("/")
     for table, row in _result_sets(payload):
