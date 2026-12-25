@@ -12,21 +12,22 @@ was contacted and nothing live was changed.
 
 ## Work completed
 
-- `bil.data.stats_mirror` reads game dates (`game` table), preseason included.
+- `bil.data.stats_mirror` reads game dates (`game` and `schedule` tables), preseason included.
 - `bil.evaluation.preseason_938` projects and scores opening-week minutes, under a protocol committed first. `opening_night` is the entry point for use.
 
 ## Key decisions and discoveries
 
 - ADR-0129, with the numbers in [the results](../research/preseason-minutes-938.md).
 - Usable preseason minutes start in 2005-06, not 2002-03. 2019-20 and 2026-27 are missing from every licensed source checked.
-- An unlicensed GitHub copy has both missing preseasons and equals the licensed one where they overlap.
+- An unlicensed GitHub copy has both missing preseasons and agrees with the licensed one in the 2022 preseason, the overlap that was checked.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| Misplaced minutes, games 1 to 5, against v10 | −6.1 [−7.5, −4.7] choosing, −4.3 [−5.9, −2.8] later |
-| Player stat line CRPS | −1.5% choosing, −0.8% later |
+| Misplaced minutes, games 1 to 5, against v10 | −6.2 [−7.6, −4.7] choosing, −4.5 [−6.0, −3.0] later |
+| Player stat line CRPS | −1.4% choosing, −0.8% later |
+| First review (Astra 6.3, medium) | Four blockers: game order, a traded player's last team, undated games and short box scores. All fixed and scored again |
 
 ## Blockers and remaining risks
 

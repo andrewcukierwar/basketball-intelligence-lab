@@ -25,6 +25,7 @@ from bil.models.sub13_minutes import allocate
 FIRST, OPENING = 2005, 5  # 2005-06 is the first season whose preseason files hold minutes
 NO_PRESEASON = 2019
 CHOOSE, LATER = (2018, 2020, 2021, 2022), (2023, 2024, 2025)
+WHOLE = 235.0  # minutes of a team in a preseason game, below which some are missing
 PLAIN = 11  # the inputs before the preseason ones
 Key = tuple[int, str]
 
@@ -34,13 +35,16 @@ class Season:
     """Shares of team minutes by game, in playing order, for one season (start year)."""
 
     regular: dict[int, list[tuple[str, dict[int, float]]]] = field(default_factory=dict)
+    preseason: dict[int, list[tuple[str, dict[int, float]]]] = field(default_factory=dict)
     day: dict[str, str] = field(default_factory=dict)
-    preseason_ids: dict[int, list[str]] = field(default_factory=dict)
-    preseason: dict[int, list[dict[int, float]]] = field(default_factory=dict)
+
+    def warmups(self, team: int, today: str) -> list[dict[int, float]]:
+        """The team's preseason games from before ``today``."""
+        return [s for g, s in self.preseason.get(team, []) if self.day[g] < today]
 
 
 def load(box: Path) -> dict[int, Season]:
-    """Every team's games. Game ids run in date order within the preseason."""
+    """Every team's games. A preseason game that lacks some of its minutes is left out."""
     minutes: dict[tuple[int, str, int], dict[int, float]] = defaultdict(dict)
     with duckdb.connect() as db:
         rows = db.execute(
@@ -54,37 +58,38 @@ def load(box: Path) -> dict[int, Season]:
     out: dict[int, Season] = defaultdict(Season)
     for (season, game, team), played in sorted(minutes.items(), key=lambda i: i[0]):
         total = sum(played.values()) / 240
+        if game.startswith("001") and total < WHOLE / 240:
+            continue
         shares = {p: m / total for p, m in played.items()}
-        if game.startswith("001"):
-            out[season].preseason.setdefault(team, []).append(shares)
-            out[season].preseason_ids.setdefault(team, []).append(game)
-        else:
-            out[season].regular.setdefault(team, []).append((game, shares))
+        kind = out[season].preseason if game.startswith("001") else out[season].regular
+        kind.setdefault(team, []).append((game, shares))
     return dict(out)
 
 
-def order(seasons: Mapping[int, Season], dates: Path) -> None:
-    """Regular-season games by date. Ids do not follow dates after postponements."""
-    day = dict(duckdb.execute("SELECT game_id, game_date FROM read_parquet(?)", [str(dates)]).fetchall())  # noqa: E501  # fmt: skip
+def order(seasons: Mapping[int, Season], dates: Path, schedule: Path) -> None:
+    """Games by date, which ids do not follow. The schedule fills dates that box scores lack."""
+    day: dict[str, str] = {}
+    for path in (schedule, dates):
+        found = duckdb.execute("SELECT game_id, game_date FROM read_parquet(?)", [str(path)])
+        day |= {g: d for g, d in found.fetchall() if d}
     for s in seasons.values():
-        for games in s.regular.values():
+        for games in [*s.regular.values(), *s.preseason.values()]:
+            if missing := [g for g, _ in games if g not in day]:
+                raise ValueError(f"games without a date: {missing[:3]}")
             games.sort(key=lambda g: (day[g[0]], g[0]))
             s.day.update({g[0]: day[g[0]] for g in games})
-        for ids in s.preseason_ids.values():
-            s.day.update({g: day[g] for g in ids if day.get(g)})
 
 
 def career(season: Season | None) -> dict[int, tuple[int, list[float]]]:
     """Player to his last team and his minutes in the games he played, oldest first."""
-    found: dict[int, tuple[int, list[tuple[int, float]]]] = {}
-    for team, games in (season.regular if season else {}).items():
-        for n, (_, shares) in enumerate(games):
+    if season is None:
+        return {}
+    found: dict[int, list[tuple[str, int, float]]] = defaultdict(list)
+    for team, games in season.regular.items():
+        for game, shares in games:
             for p, m in shares.items():
-                held = found.get(p, (team, []))[1]
-                held.append((n, m))
-                last = max(held)[0]
-                found[p] = (team if n >= last else found[p][0], held)
-    return {p: (t, [m for _, m in sorted(held)]) for p, (t, held) in found.items()}
+                found[p].append((season.day[game], team, m))
+    return {p: (max(v)[1], [m for *_, m in sorted(v)]) for p, v in found.items()}
 
 
 def candidates(now: Season, team: int, n: int, last: Mapping[int, tuple[int, list[float]]], use_preseason: bool) -> set[int]:  # noqa: E501  # fmt: skip
@@ -100,15 +105,16 @@ def candidates(now: Season, team: int, n: int, last: Mapping[int, tuple[int, lis
         for p in shares
     }
     if use_preseason:
-        mine |= {p for shares in now.preseason.get(team, []) for p in shares} - elsewhere
-        elsewhere |= {p for t, games in now.preseason.items() if t != team for s in games for p in s}  # noqa: E501  # fmt: skip
+        warm = {t: {p for s in now.warmups(t, today) for p in s} for t in now.preseason}
+        mine |= warm.get(team, set()) - elsewhere
+        elsewhere |= {p for t, players in warm.items() if t != team for p in players}
     return mine | {p for p, (t, _) in last.items() if t == team and p not in elsewhere}
 
 
 def inputs(now: Season, team: int, n: int, p: int, last: Mapping[int, tuple[int, list[float]]]) -> list[float]:  # noqa: E501  # fmt: skip
     was, old = last.get(p, (0, []))
     soon = [s.get(p, 0.0) for _, s in now.regular[team][:n]]
-    before = [s.get(p, 0.0) for s in now.preseason.get(team, [])]
+    before = [s.get(p, 0.0) for s in now.warmups(team, now.day[now.regular[team][n][0]])]
     on, warm = [m for m in soon if m > 0], [m for m in before if m > 0]
     nan = float("nan")
     return [
@@ -168,18 +174,10 @@ def projected(t: Table, guess: FloatArray, out: Mapping[Key, set[int]]) -> dict[
 
 
 def before(season: Season, today: str) -> Season:
-    """The season as it was known on the morning of ``today``. An undated game is refused."""
-    ids = [g for games in season.preseason_ids.values() for g in games]
-    if missing := sorted({g for g in ids if g not in season.day}):
-        raise ValueError(f"preseason games without a date: {missing[:3]}")
+    """The season as it was known on the morning of ``today``."""
     kept = Season(day={g: d for g, d in season.day.items() if d < today})
-    for team, games in season.regular.items():
-        kept.regular[team] = [g for g in games if g[0] in kept.day]
-    for team, shares in season.preseason.items():
-        pairs = zip(season.preseason_ids[team], shares, strict=True)
-        held = [(g, s) for g, s in pairs if g in kept.day]
-        kept.preseason[team] = [s for _, s in held]
-        kept.preseason_ids[team] = [g for g, _ in held]
+    for now, was in ((kept.regular, season.regular), (kept.preseason, season.preseason)):
+        now.update({t: [g for g in games if g[0] in kept.day] for t, games in was.items()})
     return kept
 
 
@@ -232,7 +230,7 @@ def line_scores(rows: ml.Rows, minutes: FloatArray, shapes: Sequence[tuple[str, 
 
 def score(args: argparse.Namespace) -> dict[str, Any]:
     seasons = load(args.box)
-    order(seasons, args.dates)
+    order(seasons, args.dates, args.schedule)
     scored = (*CHOOSE, NO_PRESEASON, *LATER)
     with args.kept.open("rb") as stream:
         kept = pickle.load(stream)  # noqa: S301 - the harness's own inputs, cached
@@ -304,7 +302,17 @@ def lines(args: argparse.Namespace, t: Table, real: Mapping[Key, Any], scored: S
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    for flag in ("box", "dates", "kept", "known", "rows", "minutes", "lines-run", "output"):
+    for flag in (
+        "box",
+        "dates",
+        "schedule",
+        "kept",
+        "known",
+        "rows",
+        "minutes",
+        "lines-run",
+        "output",
+    ):
         parser.add_argument(f"--{flag}", type=Path, required=True)
     args = parser.parse_args(argv)
     result = score(args)

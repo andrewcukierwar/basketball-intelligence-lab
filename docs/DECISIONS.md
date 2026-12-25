@@ -2041,6 +2041,6 @@ V2 remains the event source of record.
 - **Date:** 2026-12-24
 - **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Experimental.
 - **Decision:** For a team's first game, projected minutes come from `preseason_938.opening_night`, which reads only preseason games dated before the day of the forecast. From the second game on, #835's minutes are better and stay. Without that season's preseason box scores the older minutes are used.
-- **Why:** Misplaced minutes on opening night fell from 80 to 46 per team in 2018-19 and 2020-21 to 2022-23, and from 72 to 45 in 2023-24 to 2025-26. Player stat lines over the first five games improved by 1.5% and 0.8%.
+- **Why:** Misplaced minutes on opening night fell from 80 to 46 per team in 2018-19 and 2020-21 to 2022-23, and from 72 to 44 in 2023-24 to 2025-26. Player stat lines over the first five games improved by 1.4% and 0.8%.
 - **Limits:** Retrospective evidence. Switching after the first game was read off the results. Preseason box scores of 2019-20 and 2026-27 are missing from every admitted source, and those before 2005-06 hold no usable minutes. First live use is October 2027.
 - **Links:** [results](research/preseason-minutes-938.md), [protocol](research/preseason-minutes-938-protocol.md), [#938](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/938)
