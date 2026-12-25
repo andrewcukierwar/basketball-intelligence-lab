@@ -459,6 +459,13 @@ uv run python -m bil.features.skill_decay_build \
 
 Outputs, all Parquet except the manifest: `fits` (statistic, clock, fit window and cutoff, seed, parameters, objective, evaluations, bound hits), `clock_selection` (inner-fold losses per clock and the selected clock per outer block), `predictions` (outer-block targets with every clock's and baseline's prediction and pregame group fields), `scores` (log loss and weighted MSE levels, plus model-minus-baseline and clock deltas with game-clustered bootstrap intervals for the pooled blocks), `exclusions` (reason counts for every outer-block target), `snapshots` (date-specific skill estimates at each outer block's start) and `manifest.json` (inputs, frozen settings, #31 reconciliation, #31 unscored-target reasons, runtime and peak memory).
 
+## Recovering quarantined games
+
+`build --recovery TABLES` tries each quarantined game again after repairing its inputs from official
+evidence, and lists every repair in the manifest (ADR-0124). `check` and `scripts/season_quality.py`
+take the same `--recovery TABLES`. Without the option, builds are unchanged. `--event-source v3r5` needs
+it too. [Results by season, method and limits](research/possession-recovery-m15.md).
+
 ## Development seasons: 2017–18 through 2021–22
 
 [Issue #25](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/25) builds the five seasons before 2022–23 with the pilot rules and the [M1 thresholds](#m1-acceptance-for-the-202223-pilot) unchanged. All five builds used commit `4b72175` and parser version `pbpstats-1.3.11-bil-v6` on 2026-11-23. The 2025–26 holdout was not built, and none of its payloads were read.
