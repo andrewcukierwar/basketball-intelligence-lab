@@ -57,12 +57,37 @@ def test_a_bad_capture_is_reported_and_stops_no_other(tmp_path: Path) -> None:
     assert [p.stem for p in (store / "captures").rglob("*.json")] == ["nightly-9"]
 
 
-def test_a_damaged_file_in_the_store_is_reported(tmp_path: Path) -> None:
+def test_a_damaged_or_lost_file_is_restored_while_the_runner_has_it(tmp_path: Path) -> None:
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    first = capture(runs, "nightly-1", pbp=b"PAR1")
+    pit.archive(runs, store)
+    [kept] = (store / "objects").rglob("*.parquet")
+    assert kept.stat().st_mode & 0o222 == 0
+
+    def damage() -> None:
+        kept.chmod(0o644)
+        kept.write_bytes(b"rot")
+
+    for harm in (damage, kept.unlink):
+        harm()
+        done = pit.archive(runs, store)
+        assert done == {"archived": ["nightly-1"], "bytes_added": 4, "failed": []}
+        assert kept.read_bytes() == b"PAR1"
+    # Once the runner has pruned its copy, only a report is possible, every time.
+    for path in first.iterdir():
+        path.unlink()
+    for harm in (damage, kept.unlink):
+        harm()
+        assert pit.archive(runs, store)["failed"] == ["nightly-1 has lost pbp"]
+
+
+def test_a_new_capture_never_relies_on_a_damaged_file(tmp_path: Path) -> None:
     runs, store = tmp_path / "runs", tmp_path / "store"
     capture(runs, "nightly-1", pbp=b"PAR1")
     pit.archive(runs, store)
     [kept] = (store / "objects").rglob("*.parquet")
-    assert kept.stat().st_mode & 0o222 == 0
     kept.chmod(0o644)
     kept.write_bytes(b"rot")
-    assert pit.archive(runs, store)["failed"] == [f"damaged: {kept.name}"]
+    (runs / "2026-12-24/nightly-1/capture/capture.json").unlink()
+    capture(runs, "nightly-2", pbp=b"PAR1")
+    assert pit.archive(runs, store)["failed"] == [] and kept.read_bytes() == b"PAR1"

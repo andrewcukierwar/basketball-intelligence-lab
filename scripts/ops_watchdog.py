@@ -102,12 +102,12 @@ def check_job(
     before: dict[str, Any],
     now: datetime,
     runs: int | None = None,
-    checked: datetime | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """One job's facts and its problems.
 
-    ``before`` is what the last check, at ``checked``, recorded. ``runs`` is launchd's own count of
-    the job's starts. A log says less: some jobs print nothing when there is nothing to do.
+    ``before`` is what the last check recorded. ``runs`` is launchd's own count of the job's starts.
+    A log says less: some jobs print nothing when there is nothing to do. ``runs_since`` is when a
+    check first saw this count, so a start missed after it stays a problem until the job runs.
     """
     arguments = [str(a) for a in plist.get("ProgramArguments", [])]
     problems = []
@@ -126,7 +126,10 @@ def check_job(
         "last_due": due.isoformat(timespec="seconds") if due else None,
         "stderr_bytes": err_size,
         "runs": runs,
+        "runs_since": now.isoformat(timespec="seconds"),
     }
+    if runs is not None and runs == before.get("runs") and "runs_since" in before:
+        facts["runs_since"] = before["runs_since"]
     if over:
         return facts, problems
     if label not in loaded:
@@ -137,12 +140,11 @@ def check_job(
         problems.append(f"cannot run: {arguments[0]} is missing")
     if err_path and err_size > int(before.get("stderr_bytes", err_size)):
         problems.append(f"wrote an error: {_last_line(err_path)}")
-    # The slot before the grace period counts, if it came after the last check.
-    due = last_due(plist, now - GRACE)
-    if due and checked and due > checked and runs is not None and runs == before.get("runs"):
-        problems.append(
-            f"has not started since {checked:%b %d %H:%M}; it was due {due:%b %d %H:%M}"
-        )
+    due, since = last_due(plist, now - GRACE), datetime.fromisoformat(facts["runs_since"])
+    if due and runs is None:
+        problems.append("has no readable count of its starts")
+    elif due and due > since:
+        problems.append(f"has not started since {since:%b %d %H:%M}; it was due {due:%b %d %H:%M}")
     return facts, problems
 
 
@@ -219,7 +221,7 @@ def check_live(runs: Path, now: datetime) -> tuple[dict[str, Any], list[str]]:
         share = coverage["accepted"] / coverage["expected"]
         counts = {k: v for k, v in summary["matchups"].items() if isinstance(v, int)}
         missing = counts["missing"] / sum(counts.values())
-    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         return facts, [*problems, f"the season of {played[-1].name} has no summary: {error!r}"]
     facts.update(games_accepted=round(share, 4), matchups_missing=round(missing, 4))
     if share < MIN_ACCEPTED:
@@ -238,6 +240,15 @@ def notify(text: str) -> None:
     )
 
 
+def _guarded(what: str, check: Any, *args: Any) -> tuple[dict[str, Any], list[str]]:
+    """One check's result. Damaged input must never stop the other checks or the alert."""
+    try:
+        facts, problems = check(*args)
+    except Exception as error:  # noqa: BLE001 - see above
+        return {}, [f"{what} could not be checked: {error!r}"]
+    return facts, problems
+
+
 def run(
     state: Path,
     agents: Path,
@@ -250,7 +261,6 @@ def run(
     """Check everything, record it, and return the result and the alert to show, if any."""
     status = state / "status.json"
     before = json.loads(status.read_text(encoding="utf-8")) if status.exists() else {}
-    checked = datetime.fromisoformat(before["checked_at"]) if "checked_at" in before else None
     loaded, jobs, problems = loaded_jobs(listing), {}, []
     for path in sorted(agents.glob(PREFIX + "*.plist")):
         label = path.stem
@@ -262,13 +272,12 @@ def run(
         if label == OWN:
             continue
         old = before.get("jobs", {}).get(label, {})
-        jobs[label], found = check_job(
-            label, plist, loaded, old, now, (runs or {}).get(label), checked
-        )
+        count = (runs or {}).get(label)
+        jobs[label], found = _guarded(label, check_job, label, plist, loaded, old, now, count)
         problems += [f"{label[len(PREFIX) :]} {problem}" for problem in found]
     result: dict[str, Any] = {"checked_at": now.isoformat(timespec="seconds"), "jobs": jobs}
     if live is not None:
-        result["live"], found = check_live(live, now)
+        result["live"], found = _guarded("the live season", check_live, live, now)
         problems += found
     if disk is not None:
         try:

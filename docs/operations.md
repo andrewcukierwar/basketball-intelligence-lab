@@ -9,7 +9,7 @@ Installing, changing or removing a live job needs the maintainer's written appro
 
 | Check | Problem when |
 |---|---|
-| Each job in `~/Library/LaunchAgents` | not loaded, last exit not 0, its Python is missing, its error log grew, or launchd has not started it since the last check although it was due (45 minutes' grace) |
+| Each job in `~/Library/LaunchAgents` | not loaded, last exit not 0, its Python is missing, its error log grew, or it was due (45 minutes' grace) and launchd's count of its starts has not moved |
 | End dates (`--until`, `--end`) | passed, and the job is still loaded |
 | The live season (`runs/*/nightly-*`) | no finished night yesterday (from noon: today), an unreadable record, under 97% of games accepted, or over 1% of player-games without matchups |
 | The SSD | not there, or under 100 GB free |
@@ -20,8 +20,9 @@ environment nor a missing SSD can stop it. An alert is a macOS
 notification when a new problem appears, then once a day while it lasts, and when all is well again.
 `state/status.json` has the last result and `state/alerts.log` every alert.
 
-It cannot report its own absence: `status.json` older than a day means it did not run. It also cannot
-name a single missed start of a job that has started again since.
+A missed start stays a problem until the job runs. It cannot report its own absence: `status.json`
+older than a day means it did not run. It also cannot name a missed start of a job that has started
+again since.
 
 ## Other operations jobs
 
@@ -29,7 +30,8 @@ name a single missed start of a job that has started again since.
   a file, before the runner removes them (it keeps the last 7 days with a whole build). Upstream
   overwrites its season files, so earlier versions exist nowhere else. About 11 MB a day in December.
   It keeps the versions a night was built from. When upstream is not ready, the runner deletes that
-  download within a minute, and it is not archived. Every run also checks all stored files.
+  download within a minute, and it is not archived. Every run also checks that each
+  listed night still has all its files unchanged, and restores one while the runner still has it.
 - **`capture-movement`** (hourly, minute 7) saves the NBA's transaction list. A transaction dated only
   by day then also has the hour in which this job first saw it; a failed request widens that. The
   request is conditional. These copies are for research: the live runner still reads the list of the
@@ -62,7 +64,8 @@ Still on the main `.venv` on 2026-12-24: `availability-170-daily`, `jalen-v3-sha
 - After sleep, launchd starts a missed `StartCalendarInterval` job once, on waking. A missed
   `StartInterval` start is skipped. After a restart, missed starts are not made up.
 - LaunchAgents run only while the user is logged in. After a power cut this Mac starts by itself
-  (`autorestart 1`); whether it also logs in is the maintainer's choice in System Settings. The next watchdog run names a job that has not started since.
+  (`autorestart 1`); whether it also logs in is the maintainer's choice in System Settings. A restart also resets launchd's counts, so the watchdog
+  can miss a start that fell in the time the Mac was off.
 
 ## Known, and not faults
 

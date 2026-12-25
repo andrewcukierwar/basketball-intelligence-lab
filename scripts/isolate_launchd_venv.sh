@@ -36,23 +36,30 @@ load() {  # launchd needs a moment after bootout
   return 1
 }
 
-swap() {  # put plist $1 in place, or keep the job as it was
-  local before
-  if launchctl print "$target" | grep -q 'state = running'; then
-    echo "$label is running now; try again when it has finished" >&2; return 75
+# Put plist $1 in place. Every step is checked, because a function called in a condition does not
+# stop at an error. Returns 1 if the job is loaded as before, 2 if it is not loaded or not certain.
+swap() {
+  local state
+  state="$(launchctl print "$target" 2>/dev/null | sed -n 's/^[[:space:]]*state = //p' | head -1)"
+  if [ "$state" != "not running" ]; then
+    echo "$label must be loaded and idle; it is: ${state:-unknown}. Try again later." >&2; return 1
   fi
-  before="$(mktemp)"
-  cp "$plist" "$before"
-  launchctl bootout "$target" || { echo "launchd did not unload $label; nothing changed" >&2; return 1; }
-  cp "$1" "$plist"
-  if load; then return 0; fi
-  cp "$before" "$plist"
-  if load; then
+  # Both files are ready beside the plist before the job stops, so each change is one rename.
+  cp "$1" "$plist.new" && cmp -s "$1" "$plist.new" &&
+    cp "$plist" "$plist.old" && cmp -s "$plist" "$plist.old" ||
+    { echo "could not prepare the plist; nothing changed" >&2; rm -f "$plist.new" "$plist.old"; return 1; }
+  if ! launchctl bootout "$target"; then
+    echo "launchd did not unload $label; its plist is unchanged" >&2
+    rm -f "$plist.new" "$plist.old"; return 2
+  fi
+  if mv "$plist.new" "$plist" && load; then rm -f "$plist.old"; return 0; fi
+  if mv "$plist.old" "$plist" && load; then
     echo "launchd refused the new plist; $label runs as before" >&2
-  else
-    echo "$label IS NOT LOADED. Its plist is as before. Run: launchctl bootstrap gui/$(id -u) '$plist'" >&2
+    rm -f "$plist.new"; return 1
   fi
-  return 1
+  echo "$label IS NOT LOADED. The earlier plist is $plist, $plist.old or $backup." >&2
+  echo "Run: launchctl bootstrap gui/$(id -u) '$plist'" >&2
+  return 2
 }
 
 if [ "$mode" = --rollback ]; then
@@ -89,5 +96,9 @@ plutil -remove ProgramArguments.0 "$staged"
 plutil -insert ProgramArguments.0 -string "$venv/bin/python" "$staged"
 plutil -lint "$staged" >/dev/null
 cp "$plist" "$backup"
-if ! swap "$staged"; then rm "$backup"; exit 1; fi
+done=0
+swap "$staged" || done=$?
+# The backup goes only when the job certainly runs as before.
+if [ "$done" -eq 1 ] && cmp -s "$backup" "$plist"; then rm "$backup"; fi
+[ "$done" -eq 0 ] || exit "$done"
 echo "isolated: $label"

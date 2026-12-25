@@ -51,9 +51,9 @@ def job(tmp_path: Path, *arguments: str, **more: Any) -> dict[str, Any]:
 
 def problems(plist: dict[str, Any], loaded: dict[str, int] | None = None, **before: Any) -> str:
     """What the watchdog says of a job that launchd has started nine times."""
-    jobs, checked = {LABEL: 0} if loaded is None else loaded, NOW - timedelta(hours=5)
-    before = {"runs": 3, **before}
-    return "; ".join(watchdog.check_job(LABEL, plist, jobs, before, NOW, 9, checked)[1])
+    jobs = {LABEL: 0} if loaded is None else loaded
+    before = {"runs": 3, "runs_since": "2026-12-24T14:30:00", **before}
+    return "; ".join(watchdog.check_job(LABEL, plist, jobs, before, NOW, 9)[1])
 
 
 def test_a_healthy_job_has_no_problem_even_if_it_prints_nothing(tmp_path: Path) -> None:
@@ -75,10 +75,22 @@ def test_each_way_to_fail_is_named(tmp_path: Path) -> None:
 
 def test_a_job_that_was_due_and_did_not_start_is_named(tmp_path: Path) -> None:
     assert "has not started since Dec 24 14:30" in problems(job(tmp_path), runs=9)
-    # Not due since the last check, or reloaded in between: nothing to say.
+    # Not due since then, or reloaded in between: nothing to say.
     monday = {"StartInterval": None, "StartCalendarInterval": {"Weekday": 1, "Hour": 9}}
     assert problems(job(tmp_path, **monday), runs=9) == ""
     assert problems(job(tmp_path), runs=500) == ""
+
+
+def test_a_missed_start_stays_a_problem_until_the_job_runs(tmp_path: Path) -> None:
+    weekly = job(tmp_path, StartInterval=None,
+                 StartCalendarInterval={"Weekday": 1, "Hour": 15, "Minute": 35})  # fmt: skip
+    said, before = [], {}
+    for day, hour, runs in ((21, 9, 4), (21, 17, 4), (21, 22, 4), (24, 9, 4), (24, 17, 5)):
+        now = datetime(2026, 12, day, hour, 40)
+        before, found = watchdog.check_job(LABEL, weekly, {LABEL: 0}, before, now, runs)
+        said.append(bool(found))
+    assert said == [False, True, True, True, False]
+    assert "no readable count" in watchdog.check_job(LABEL, weekly, {LABEL: 0}, {}, NOW, None)[1][0]
 
 
 def test_a_job_past_its_end_date_should_be_unloaded(tmp_path: Path) -> None:
@@ -125,6 +137,22 @@ def test_only_a_night_without_games_may_lack_a_season(tmp_path: Path) -> None:
     assert "cannot be read" in watchdog.check_live(tmp_path, NOW)[1][0]
 
 
+def test_damaged_input_stops_no_other_check(tmp_path: Path) -> None:
+    runs = tmp_path / "runs"
+    night(runs, "2026-12-24", 99)
+    season = runs / "2026-12-24/nightly-20261224T130806Z/season/extension.json"
+    for broken in ({"summary": {"possessions": {"regular": {}}, "matchups": None}}, [], {}):
+        season.write_text(json.dumps(broken))
+        assert "has no summary" in watchdog.check_live(runs, NOW)[1][0]
+    (runs / "2026-12-24").rename(runs / "someday")
+    (tmp_path / "agents").mkdir()
+    result, alert = watchdog.run(
+        tmp_path / "state", tmp_path / "agents", "PID\tStatus\tLabel\n", NOW, runs, tmp_path
+    )
+    assert alert is not None and "the live season could not be checked" in alert
+    assert "free_gb" in result
+
+
 def test_a_missing_disk_is_itself_an_alert(tmp_path: Path) -> None:
     (tmp_path / "agents").mkdir()
     gone = tmp_path / "unmounted"
@@ -144,7 +172,8 @@ def test_alerts_come_on_change_and_once_a_day(tmp_path: Path) -> None:
     listing = f"PID\tStatus\tLabel\n-\t1\t{LABEL}\n"
 
     def check(text: str, now: datetime = NOW) -> str | None:
-        return watchdog.run(state, agents, text, now)[1]
+        starts = {LABEL: int(now.timestamp()) // 600}
+        return watchdog.run(state, agents, text, now, runs=starts)[1]
 
     first = check(listing)
     assert first is not None and "status 1" in first and "broken" in first

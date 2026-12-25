@@ -7,7 +7,8 @@ store that never changes a file: ``objects/<sha256[:2]>/<sha256>.parquet``, once
 host for anything, and reads the runner's folders only.
 
 What the runner itself discards is not kept: when upstream is not ready yet, it deletes that
-download at once and tries again later. Each run also checks every file in the store.
+download at once and tries again later. Each run also checks that every listed capture still has
+all of its files unchanged, and restores one from the runner's copy while that exists.
 
     python3 -I scripts/pit_archive.py --runs LIVE/runs --store STORE
 """
@@ -50,52 +51,74 @@ def _place(target: Path, body: bytes) -> None:
         os.unlink(temporary)
 
 
-def archive_one(capture: Path, store: Path) -> int:
-    """Archive one capture folder. Returns the bytes added."""
-    raw = (capture / "capture.json").read_bytes()
+def wanted(raw: bytes) -> dict[str, str]:
+    """The digest of each file that a receipt names."""
     receipts = json.loads(raw)
     if not isinstance(receipts, dict) or not receipts:
         raise ValueError("the receipt names no files")
-    if {f"{name}.parquet" for name in receipts} != {p.name for p in capture.glob("*.parquet")}:
-        raise ValueError("the receipt does not name the files that are there")
-    added = 0
+    found = {}
     for name, receipt in sorted(receipts.items()):
         want = str(receipt["sha256"])
         if not SHA256.fullmatch(want) or not NAME.fullmatch(name):
             raise ValueError(f"malformed receipt for {name!r}")
-        target = store / "objects" / want[:2] / f"{want}.parquet"
-        if target.exists():
+        found[name] = want
+    return found
+
+
+def _object(store: Path, want: str) -> Path:
+    return store / "objects" / want[:2] / f"{want}.parquet"
+
+
+def archive_one(capture: Path, store: Path, good: set[str]) -> int:
+    """Archive one capture folder. Returns the bytes added. ``good`` are the sound stored digests."""
+    raw = (capture / "capture.json").read_bytes()
+    files = wanted(raw)
+    if {f"{name}.parquet" for name in files} != {p.name for p in capture.glob("*.parquet")}:
+        raise ValueError("the receipt does not name the files that are there")
+    added = 0
+    for name, want in files.items():
+        if want in good:
             continue
         body = (capture / f"{name}.parquet").read_bytes()
         if hashlib.sha256(body).hexdigest() != want:
             raise ValueError(f"{name} is not what was downloaded")
+        target = _object(store, want)
+        if target.exists():  # damaged: set it aside
+            target.replace(target.with_suffix(".damaged"))
         _place(target, body)
+        good.add(want)
         added += len(body)
     # Last, so a listed capture always has all of its files.
-    _place(store / "captures" / capture.parent.parent.name / f"{capture.parent.name}.json", raw)
+    listed = store / "captures" / capture.parent.parent.name / f"{capture.parent.name}.json"
+    if not listed.exists():
+        _place(listed, raw)
     return added
 
 
 def archive(runs: Path, store: Path) -> dict[str, Any]:
-    """Archive every finished capture that the store does not list yet."""
+    """Archive every finished capture that the store lacks, and check the whole store."""
+    good = {p.stem for p in (store / "objects").glob("*/*.parquet") if digest(p) == p.stem}
     new, added, failed = [], 0, []
     for receipt in sorted(runs.glob("*/*/capture/capture.json")):
         run = receipt.parent.parent
-        if (store / "captures" / run.parent.name / f"{run.name}.json").exists():
-            continue
+        listed = (store / "captures" / run.parent.name / f"{run.name}.json").exists()
         try:
-            added += archive_one(receipt.parent, store)
+            if listed and set(wanted(receipt.read_bytes()).values()) <= good:
+                continue
+            added += archive_one(receipt.parent, store, good)
             new.append(run.name)
         except (OSError, ValueError, KeyError, TypeError) as error:
             # The runner may be pruning it, and one bad folder must not stop the others.
             failed.append(f"{run.name}: {error}")
-    failed += [f"damaged: {p.name}" for p in damaged(store)]
+    for path in sorted((store / "captures").glob("*/*.json")):
+        try:
+            lost = sorted(n for n, want in wanted(path.read_bytes()).items() if want not in good)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            failed.append(f"stored receipt {path.stem}: {error}")
+            continue
+        if lost:
+            failed.append(f"{path.stem} has lost {', '.join(lost)}")
     return {"archived": new, "bytes_added": added, "failed": failed}
-
-
-def damaged(store: Path) -> list[Path]:
-    """Stored files whose content no longer matches their name."""
-    return [p for p in sorted((store / "objects").glob("*/*.parquet")) if digest(p) != p.stem]
 
 
 def main() -> int:

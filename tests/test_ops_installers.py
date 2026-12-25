@@ -52,6 +52,7 @@ LAUNCHCTL = """#!/bin/bash
 echo "$1" >> "$CALLS"
 case "$1" in
   print) echo "state = $STATE" ;;
+  bootout) if [ -n "$SPOIL" ]; then rm "$LAUNCH_AGENTS"/*.plist.new; fi ;;
   bootstrap) if [ -n "$REFUSE" ] && grep -q "venv/bin/python" "$3" && ! grep -q "$OLD" "$3"; then exit 5; fi ;;
 esac
 """
@@ -74,7 +75,7 @@ def machine(tmp_path: Path) -> dict[str, str]:
     return {
         "LAUNCH_AGENTS": str(agents), "SUPPORT_ROOT": str(tmp_path / "support"), "RETRY_S": "0",
         "PATH": f"{tools}:{os.environ['PATH']}", "CALLS": str(tmp_path / "calls"), "OLD": OLD,
-        "STATE": "not running", "REFUSE": "",
+        "STATE": "not running", "REFUSE": "", "SPOIL": "",
     }  # fmt: skip
 
 
@@ -108,8 +109,9 @@ class TestIsolation:
         assert isolate(machine, "--rollback")[:2] == (0, OLD)
 
     def test_a_running_job_is_left_alone(self, machine: dict[str, str]) -> None:
-        code, python, asked = isolate({**machine, "STATE": "running"}, "--install")
-        assert code != 0 and python == OLD and asked == ["print"]
+        for state in ("running", "spawn scheduled", ""):
+            code, python, asked = isolate({**machine, "STATE": state}, "--install")
+            assert code != 0 and python == OLD and set(asked) == {"print"}
 
     def test_a_refused_plist_leaves_the_job_loaded_as_before(self, machine: dict[str, str]) -> None:
         code, python, asked = isolate({**machine, "REFUSE": "1"}, "--install")
@@ -117,3 +119,10 @@ class TestIsolation:
         assert asked == ["print", "bootout"] + ["bootstrap"] * 11
         # It can be tried again.
         assert isolate(machine, "--install")[0] == 0
+
+    def test_a_failed_change_of_the_plist_is_undone_too(self, machine: dict[str, str]) -> None:
+        code, python, asked = isolate({**machine, "SPOIL": "1"}, "--install")
+        assert code != 0 and python == OLD
+        assert asked == ["print", "bootout", "bootstrap"]
+        left = {p.name for p in Path(machine["LAUNCH_AGENTS"]).iterdir()}
+        assert left == {f"{PREFIX}a-job.plist"}

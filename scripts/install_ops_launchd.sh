@@ -96,7 +96,9 @@ rev="$(git -C "$repo" rev-parse --verify 'HEAD^{commit}')"
 mkdir -p "$support" "$HOME/Library/LaunchAgents"
 mkdir "$support/runtime"  # fails if another install got here first
 # From here on, a failure takes back what this run made, so that it can simply be run again.
-trap 'rm -rf "$support/runtime" "$support/venv"; rm -f "$installed"; echo "not installed" >&2' ERR
+wrote=0
+trap 'rm -rf "$support/runtime" "$support/venv"; [ "$wrote" -eq 0 ] || rm -f "$installed"
+      echo "not installed" >&2' ERR
 chmod 700 "$support"
 for file in "${files[@]}"; do
   to="$support/runtime/${file#scripts/}"
@@ -112,7 +114,8 @@ if [ "$job" = capture-movement ]; then
 else
   /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi
-cat "$plist" > "$installed"
+cat "$plist" > "$installed"  # refuses if another install wrote it meanwhile
+wrote=1
 launchctl bootstrap "gui/$(id -u)" "$installed"
 trap - ERR
 echo "loaded: $label (revision $rev)"
