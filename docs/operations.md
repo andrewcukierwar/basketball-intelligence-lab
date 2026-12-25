@@ -37,11 +37,16 @@ again since.
   request is conditional. These copies are for research: the live runner still reads the list of the
   11:00 and 16:30 pregame captures.
 
+- **`tipoff`** (every 5 minutes) asks cdn.nba.com for the starting fives of games that tip within the hour and
+  forecasts them again. See [m14-tipoff](research/m14-tipoff.md#the-job-932). It runs on `live-865`'s
+  code, so it fails while that is being reinstalled.
+
 ```sh
 LIVE="/Volumes/Mini SSD/bil-live-865"
 scripts/install_ops_launchd.sh ops-watchdog --live "$LIVE"                       # dry run
 scripts/install_ops_launchd.sh pit-archive --live "$LIVE" --store ABSOLUTE_PATH
 scripts/install_ops_launchd.sh capture-movement --store ABSOLUTE_PATH/data/raw/local-captures
+scripts/install_ops_launchd.sh tipoff --runner "$HOME/Library/Application Support/Basketball Intelligence Lab/live-865"
 ```
 
 Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete

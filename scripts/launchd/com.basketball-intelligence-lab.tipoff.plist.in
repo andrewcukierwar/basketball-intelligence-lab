@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Look for announced starting fives and forecast those games again (#932). scripts/install_ops_launchd.sh fills the tokens and installs it.
+     It runs with the live runner's own code and environment. Approved by the maintainer on December 25, 2026 (ADR-0134). -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.tipoff</string>
+	<key>ProcessType</key>
+	<string>Standard</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@RUNNER@/runtime/.venv/bin/python</string>
+		<string>-B</string>
+		<string>@SUPPORT@/runtime/tipoff_job.py</string>
+		<string>--config</string>
+		<string>@RUNNER@/config.json</string>
+		<string>--lineups</string>
+		<string>@SUPPORT@/lineups</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONPATH</key>
+		<string>@RUNNER@/runtime/src</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/tipoff.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/tipoff.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+</dict>
+</plist>
