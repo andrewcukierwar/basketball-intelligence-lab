@@ -9,6 +9,7 @@ import duckdb
 import numpy as np
 import pytest
 
+from bil.data import stint_split
 from bil.data.pilot_sources import sha256_file
 from bil.features import recovered
 from bil.live import factors
@@ -79,3 +80,40 @@ def test_counts_need_the_build_that_the_panel_names(tmp_path: Path) -> None:
     (build / "manifest.json").write_text("{}")
     with pytest.raises(ValueError, match="not the build"):
         recovered.build_counts(data, panel, tmp_path / "b", [2017])
+
+
+def test_every_registered_season_is_named_once() -> None:
+    history = recovered.recovered_sources(part="history")
+    assert [s.year for s in history] == list(range(1996, 2003))
+    years = [s.year for s in [*history, *recovered.recovered_sources(), *season_sources()]]
+    assert sorted(years) == list(range(1996, 2026))
+
+
+def split(folder: Path, value: str = "0.5", points: int = 2) -> None:
+    folder.mkdir(parents=True)
+    key = "'7' AS game_id, 1 AS stream_revision, 1 AS possession_seq"
+    for name in stint_split.TABLES:
+        extra = f"{value}::DOUBLE AS weight, {points} AS points_delta"
+        duckdb.execute(f"COPY (SELECT {key}, {extra}) TO '{folder / f'{name}.parquet'}'")
+
+
+def test_a_split_store_must_match_its_builds(tmp_path: Path) -> None:
+    build = tmp_path / "build"
+    build.mkdir()
+    duckdb.execute(f"COPY (SELECT 'accepted' AS status) TO '{build / 'possession.parquet'}'")
+    duckdb.execute(f"COPY (SELECT 2 AS points_delta) TO '{build / 'score_allocation.parquet'}'")
+    split(tmp_path / "good/2016-17")
+    split(tmp_path / "good/2026-27")
+    found = recovered.check_splits(tmp_path / "good", {"2016-17": build})
+    assert found == {"2016-17": {"possessions": 1, "points": 2}}
+    split(tmp_path / "points/2016-17", points=3)
+    with pytest.raises(ValueError, match="differ from"):
+        recovered.check_splits(tmp_path / "points", {"2016-17": build})
+    for n, value in enumerate(("'nan'", "'inf'", "NULL")):
+        split(tmp_path / f"value{n}/2016-17", value)
+        with pytest.raises(ValueError, match="finite number"):
+            recovered.check_splits(tmp_path / f"value{n}", {"2016-17": build})
+    split(tmp_path / "schema/2016-17")
+    split(tmp_path / "schema/2017-18", "0.5::DOUBLE AS more, 1")
+    with pytest.raises(ValueError, match="another schema"):
+        recovered.check_splits(tmp_path / "schema", {})

@@ -2013,3 +2013,12 @@ V2 remains the event source of record.
 - **Why:** The shot model improves in seven of nine comparable seasons, most in 2018-19 (Brier 0.2308 to 0.2276).
 - **Limits:** No model was trained again. Using the new store in a model needs its own protocol.
 - **Links:** [results](research/recovered-features-942.md), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)
+
+## ADR-0126 — One split store for 31 seasons (#943)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original.
+- **Decision:** `stint-split-history-v1` holds the split ledgers and free-throw-aware weights of 1996-97 to 2026-27. The eleven recovered seasons come from their ADR-0124 builds. `stint-split-v1-reviewed` stays as it is for the frozen models.
+- **Why:** The splits had a seam at 2004-05 and four gaps after it. The new store has one schema, and its possessions and points equal each season's build.
+- **Limits:** This makes no season eligible for training. 1996-97 to 2002-03 stay under ADR-0045 and ADR-0068.
+- **Links:** [checks](research/stint-split-history-943.md), [#943](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/943)
