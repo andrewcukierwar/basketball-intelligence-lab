@@ -752,6 +752,34 @@ def test_refuses_two_different_scores(tmp_path: Path, monkeypatch: pytest.Monkey
         build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
 
 
+@pytest.mark.parametrize("minutes", [238.7, 240.0])
+def test_the_final_score_counts_where_the_box_score_stopped_early(
+    minutes: float,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _live(tmp_path)
+
+    def rows(sql: str, *p: Any) -> list[dict[str, Any]]:
+        if sql.startswith("SELECT game_id FROM"):
+            return [{"game_id": "0022600000"}] if minutes < 239.9 else []
+        made = source.rows(sql, *p)
+        if sql.startswith("SELECT game_id, home_pts - away_pts"):
+            for r in made:
+                r["margin"] += 3 * (r["game_id"] == "0022600000")
+        return made
+
+    monkeypatch.setattr(build, "rows", rows)
+    now = datetime(2026, 10, 24, 17, tzinfo=UTC)
+    if minutes == 240.0:
+        with pytest.raises(source.SourceError, match="different scores"):
+            build.build(tmp_path, now)
+        return
+    build.build(tmp_path, now)
+    assert "0022600000: the box score is unfinished" in capsys.readouterr().out
+
+
 def test_lineups_count_points_for_and_against(tmp_path: Path) -> None:
     _panel(tmp_path / "season")
     with np.load(tmp_path / "season/panel-cache-v2/s2026.npz") as z:

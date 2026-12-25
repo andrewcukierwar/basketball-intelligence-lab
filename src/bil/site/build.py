@@ -292,7 +292,8 @@ def team_pages(
 def games(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], int]:
     """Finished games before today, and how many were played in all.
 
-    Margins come from the model's own game list, and must equal the scores in the schedule.
+    Margins come from the model's own game list, and must equal the scores in the schedule. Where a
+    game's box score was saved before the end, the schedule's final score counts.
     """
     from bil.evaluation.m12_live_season import load
 
@@ -302,15 +303,24 @@ def games(e: Edition, s: Season, capture: Path) -> tuple[list[record.Final], int
         "WHERE game_id NOT LIKE '001%' AND home_pts IS NOT NULL AND game_date < ?",
         capture / "schedule.parquet", e.day.isoformat(),
     )}  # fmt: skip
+    # A finished game has 240 minutes a team or more. Rounding takes away less than a second
+    unfinished = {r["game_id"] for r in rows(
+        "SELECT game_id FROM read_parquet(?) GROUP BY game_id, team_id HAVING sum(min) < 239.9",
+        capture / "player_logs.parquet",
+    )}  # fmt: skip
     done = []
     for g in load(e.file("shared", "shared.pkl")).pool:
         if g.day >= e.day:
             continue
         game = f"{g.game_id:010d}"
-        if g.season == s.start and scores.get(game) != g.margin:
-            raise SourceError(f"two sources give game {game} different scores")
+        margin = g.margin
+        if g.season == s.start and scores.get(game) != margin:
+            if game not in scores or game not in unfinished:
+                raise SourceError(f"two sources give game {game} different scores")
+            print(f"game {game}: the box score is unfinished, so the schedule's score counts")
+            margin = float(scores[game])
         done.append(record.Final(
-            game, g.season, g.day, names[g.home_team], names[g.away_team], g.neutral, g.margin,
+            game, g.season, g.day, names[g.home_team], names[g.away_team], g.neutral, margin,
         ))  # fmt: skip
     return done, len(scores)
 
