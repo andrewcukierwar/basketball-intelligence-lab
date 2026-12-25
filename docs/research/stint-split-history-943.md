@@ -34,7 +34,7 @@ still reads the old one.
 
 - **1996-97 to 2002-03 are history only.** ADR-0045 and ADR-0068 still say which models may use them.
   1996-97 and 2002-03 miss the Gold limit for playoff games.
-- 2026-27 ends on 22 December 2026 and comes from the `v3r5` recovery build. The live runner still
+- 2026-27 ends on 23 December 2026 and comes from the `v3r5` recovery build. The live runner still
   makes its own split each night. That season has no pinned box score here, so its minutes and
   plus-minus were checked by the build only.
 - `stint-split-v1-reviewed` is unchanged, and no model reads the new store yet.
