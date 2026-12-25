@@ -2091,3 +2091,14 @@ V2 remains the event source of record.
 - **Why:** On the download of December 25, 442 of 452 regular-season games are accepted, against 390. No game that was accepted before is lost, and all accounting checks pass.
 - **Limits:** The models are the same and get more games of this season. Whether forecasts improve was not measured, and 2026-27 results choose nothing. Some possessions at the end of a period are numbered anew, so the first night needs `--accept-lost-rows`. The build keeps the folder name `issue-861-v3r4`, which earlier nights use as a path.
 - **Links:** [#933](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/933), [method](research/possession-recovery-m15.md)
+
+## ADR-0133 — Two unlicensed copies for private use (#938, #939)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted by the maintainer, as ADR-0089 asks for each such repository. **Evidence class:** Original (table), Experimental (test).
+- **Decision:** These copies may be read on this machine for private research. Neither they nor tables made from them are committed, published, shown on the site or put in its bundle.
+  - `AmeyaMprojects/nba-predictor`: preseason box scores of 2019-20 and 2026-27, and October 2022 for comparison. `bil.data.preseason_gap_938` makes `preseason-gap-938-v1`.
+  - `JaseZiv/nblr_data`: box scores of Australia's NBL, 2015-16 to 2026-27 (`data/raw/nbl-unlicensed-939`). No table is made yet.
+- **Why:** 2019-20 confirms the opening-night minutes of ADR-0129: 44.1 misplaced minutes per team against v10's 79.2. The Australian points add up in every line that has them, but only 30 players have such games before an NBA debut, too few for a fair test.
+- **Limits:** Nothing else in either repository is approved. The first also holds predictions, betting odds and injury reports, which are not read.
+- **Links:** [preseason](research/preseason-minutes-938.md), [#938](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/938), [#939](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/939)
