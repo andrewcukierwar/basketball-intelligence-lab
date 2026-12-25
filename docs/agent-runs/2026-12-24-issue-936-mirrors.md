@@ -1,7 +1,7 @@
 # Agent run: what the GitHub mirrors add
 
 - **Date:** 2026-12-24
-- **Status:** Awaiting review
+- **Status:** Reviewed and approved
 - **Related issues:** #936, #946, #483, tracker #947
 - **Branch:** `claude/issue-936-mirrors`
 
@@ -31,7 +31,7 @@ captures are for. No NBA host was contacted and no live job was changed.
 | Defensive files against reviewed matchups | At least 99.9% equal in every season |
 | Rebuilt single games against the NBA's per-game tracking | 99.2% of passes, 99.1% of touches, 98.9% of rim shots defended |
 | First review (Astra 6.3, medium) | Five blockers, all about single games: the delay was chosen with later data, one game was mixed up with the next, shot dashboards lag their game count, rates were differenced, and negative rows were miscounted. Games are now found by their own numbers |
-| Second review | One blocker: a count missing from the earlier snapshot was read as zero. Fixed; no stored row changed |
+| Second review | One blocker: a count missing from the earlier snapshot was read as zero. Fixed; no stored row changed. The third review approved it |
 | Full test suite | All pass but the known `test_line_logger` args2, which fails only in a worktree whose `data` is a link |
 | Assignment difficulty on 2025-26 | No change: 0.000 [−0.002, +0.002] RMSE |
 
