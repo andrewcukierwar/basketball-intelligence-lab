@@ -780,6 +780,31 @@ def test_the_final_score_counts_where_the_box_score_stopped_early(
     assert "0022600000: the box score is unfinished" in capsys.readouterr().out
 
 
+def test_a_credited_player_may_have_no_minutes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _live(tmp_path)
+    gone: list[tuple[int, str]] = []
+
+    def rows(sql: str, *p: Any) -> list[dict[str, Any]]:
+        made = source.rows(sql, *p)
+        if "AS day, CAST(min AS DOUBLE)" in sql:  # a few seconds are 0.0 minutes in the log
+            credit = {(r["player_id"], r["game_id"]) for r in source.rows(
+                "SELECT player_id, game_id FROM read_parquet(?)",
+                next(tmp_path.rglob("attribution.parquet")),
+            )}  # fmt: skip
+            who = next(r for r in made if (int(r["player_id"]), r["game_id"]) in credit)
+            gone.append((int(who["player_id"]), who["game_id"]))
+            made.remove(who)
+        return made
+
+    monkeypatch.setattr(build, "rows", rows)
+    out = build.build(tmp_path, datetime(2026, 10, 24, 17, tzinfo=UTC))
+    [(player, game)] = gone
+    log = json.loads((out / f"players/{player}.json").read_text())["happened"]["credit"]["log"]
+    assert game in {r["game_id"] for r in log}
+
+
 def test_lineups_count_points_for_and_against(tmp_path: Path) -> None:
     _panel(tmp_path / "season")
     with np.load(tmp_path / "season/panel-cache-v2/s2026.npz") as z:

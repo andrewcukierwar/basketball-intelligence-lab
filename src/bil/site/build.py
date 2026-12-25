@@ -171,6 +171,15 @@ def finished(e: Edition, capture: Path) -> tuple[list[Made], list[Made]]:
     return games, logs
 
 
+def teams_played_for(logs: Path) -> dict[tuple[int, str], int]:
+    """The team of every player in every game. A few seconds on court are 0.0 minutes in the log."""
+    found = rows(
+        "SELECT CAST(player_id AS BIGINT) AS who, game_id, CAST(team_id AS BIGINT) AS team "
+        "FROM read_parquet(?)", logs,
+    )  # fmt: skip
+    return {(r["who"], r["game_id"]): r["team"] for r in found}
+
+
 def explain_players(
     e: Edition,
     s: Season,
@@ -207,7 +216,7 @@ def explain_players(
         rows("SELECT * FROM read_parquet(?)", e.file("attribution", "attribution.parquet")),
     )
     found = {(t, g["game_id"]): g for t, team in results.items() for g in team["games"]}
-    team_of = {(int(r["player_id"]), r["game_id"]): r["team_id"] for r in minutes}
+    team_of = teams_played_for(logs)
     for who, about in past.items():
         for g in about.get("credit", {}).get("log", []):
             g |= found[team_of[who, g["game_id"]], g["game_id"]]
