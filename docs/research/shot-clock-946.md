@@ -5,14 +5,14 @@
 **Why.** The NBA's shooting splits by shot clock (`LeagueDashPlayerPtShot`) are in no permitted copy, and the maintainer's own capture is blocked. The licensed mirror's `leaguedashplayerptshot` files are totals without any split.
 Play-by-play tells when each possession began, so the shot clock can be worked out.
 
-**Data:** `data/processed/shot-clock-946-v1`, private. 2,936,111 field goal attempts, 2013-14 to December 24, 2026, from the mirror's `playbyplayv3` (CC-BY-4.0, commit `b45c20fc`).
+**Data:** `data/processed/shot-clock-946-v1`, private. 3,000,111 field goal attempts, 2013-14 to December 23, 2026, from the mirror's `playbyplayv3` (CC-BY-4.0, commit `b45c20fc`).
 
 - `shots.parquet`: one row per attempt with the estimated clock, what started it and the NBA's range.
 - `player_season.parquet`: attempts and makes, all and threes, per player, season type and range.
 
 ## How good it is
 
-**Attempts** agree with the box score for every player in every game, except three players' games of 2016-17. The splits therefore add up to a player's full attempts. The NBA's own dashboard misses 0.1% to 1.3% of them in finished seasons.
+**Attempts** agree with the box score for every player in every game, except three players' games of 2016-17. The splits therefore add up to a player's full attempts. The NBA's own dashboard misses 0.1% to 1.2% of them in finished regular seasons.
 
 **The clock**, in 33,943 shots from odd-numbered games of 2026-27, which were not used to set the delays:
 
