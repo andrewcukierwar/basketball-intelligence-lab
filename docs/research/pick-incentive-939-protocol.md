@@ -35,3 +35,5 @@ tried on v10's margins; these make 51. Closing lines are not read.
   A seed is settled when no team of the conference can pass or be passed, by wins and games left, and the team is not out of the race. The arm adds one coefficient,
   estimated on those seasons only, to v10. The same rule decides, and 52 changes have now been tried. It was found after v10's errors in the judging seasons had been
   seen for this group, so it needs a prospective check before use.
+- **An independent review found four departures from this protocol, now corrected and scored again:** games of May 2021 were included; whole calendar weeks were resampled; the games left came from the season
+  as it was played, so the stop of March 2020 was known in advance; and trades told in notes further down the page counted as undated. No conclusion changed.

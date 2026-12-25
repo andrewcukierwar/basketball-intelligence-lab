@@ -10,7 +10,7 @@ links. The first link also brings the player's lines at other colleges, by ESPN'
 
 A Combine row whose id never belonged to an NBA player is linked to the one player with the same
 full name who came to the league that season or within eight years of it and whose listed height
-fits. All values describe the time before a player's debut, and all links are made afterwards.
+fits. A player with nearly the same name is only reported. All values describe the time before a player's debut, and all links are made afterwards.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -159,6 +160,23 @@ def inches(text: str | None) -> float | None:
     return 12.0 * int(found[1]) + int(found[2]) if found else None
 
 
+def near(name: str, year: int, barefoot: float | None, players: Mapping[int, Row]) -> list[str]:
+    """Players of those years who may be the same person under another spelling."""
+    first, _, last = key(name).partition(" ")
+    out = []
+    for p, player in players.items():
+        if not 0 <= debut(player) - 1 - year <= COMBINE_WAIT:
+            continue
+        theirs, _, other = key(full_name(player)).partition(" ")
+        surname = SequenceMatcher(None, last, other).ratio()
+        nickname = last == other and first[:1] == theirs[:1]
+        tall = inches(player["HEIGHT"])
+        fits = not tall or not barefoot or TALLER[0] <= tall - barefoot <= TALLER[1]
+        if fits and (nickname or (first == theirs and surname >= 0.8)):
+            out.append(f"{full_name(player)} ({p})")
+    return out
+
+
 def combine(quarantine: Sequence[Row], names: Mapping[tuple[int, int], str], players: Mapping[int, Row]) -> list[Row]:  # noqa: E501  # fmt: skip
     """Each quarantined Combine row with the player it belongs to, or why it stays."""
     by_name: dict[str, list[int]] = defaultdict(list)
@@ -177,8 +195,9 @@ def combine(quarantine: Sequence[Row], names: Mapping[tuple[int, int], str], pla
             tall = inches(players[p]["HEIGHT"])
             if tall and barefoot and TALLER[0] <= tall - barefoot <= TALLER[1]:
                 fits.append(p)
-        why = "linked" if len(fits) == 1 else "several players" if fits else "height" if timely else "years" if same else "never in the NBA"  # noqa: E501  # fmt: skip
-        out.append({**r, "source_player_id": r["player_id"], "name": name, "status": why,
+        alias = [] if timely else near(name, r["draft_year"], barefoot, players)
+        why = "linked" if len(fits) == 1 else "several players" if fits else "height" if timely else "near name" if alias else "years" if same else "no such name"  # noqa: E501  # fmt: skip
+        out.append({**r, "source_player_id": r["player_id"], "name": name, "status": why, "near": ", ".join(alias),
                     "player_id": fits[0] if why == "linked" else None})  # fmt: skip
     return out
 
@@ -207,7 +226,8 @@ def build(mirror: Path, raw: Path, known: Path, measured: Path, out: Path) -> Ro
     players = {int(p["PERSON_ID"]): p for p in table(mirror, "playerindex/2027", pinned)}
     lines: list[Row] = []
     for path in sorted(raw.glob("ncaa_mbb_player_box_*.parquet")):
-        lines += ncaa_season_lines(path, int(path.stem[-4:]))
+        season = ncaa_season_lines(path, int(path.stem[-4:]))
+        lines += [r for r in season if (r["mins"] or 0) > 0]  # some games list opponents by mistake
     old = rows(known)
     new, checked = link(players, Lines(lines, espn_ids(raw)), old)
     quarantine = rows(measured / "combine_quarantine.parquet")

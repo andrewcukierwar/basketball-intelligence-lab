@@ -41,12 +41,43 @@ def test_picks_read_the_team_that_made_the_pick_and_the_one_it_came_from() -> No
         dp.check([first, second])
 
 
+@pytest.mark.parametrize(
+    ("said", "day"),
+    [
+        # Portland's pick left on the day of the draft. The other trade was about Dallas's pick
+        ("Hours before the start of the draft, Utah acquired the 3rd pick from Portland. Previously, "
+         "Utah acquired a pick on June 24, 2004, from Dallas.", "2005-06-30"),
+        ("On June 24, 2004, Denver acquired the pick from Orlando. Previously, Orlando acquired a "
+         "pick on August 1, 2001, from Portland.", "2001-08-01"),
+        ("He became a citizen on May 5, 2001. March 1, 2004: Portland to Utah", "2004-03-01"),
+        ("nothing dated", None),
+    ],
+)  # fmt: skip
+def test_the_trade_that_names_the_team_gives_the_date(said: str, day: str | None) -> None:
+    assert dp.left_on(said, "Portland", 2005) == day
+
+
+@pytest.mark.parametrize(
+    ("mark", "note"),
+    [
+        ("{{ref label|Note1|a|a}}", "*{{note label|Note1|a|a}} On June 24, 2021, Utah traded it.<ref>May 1, 1999</ref>"),
+        ("{{refn|name=deal|group=a}}", "{{refn|group=a|name=deal|June 24, 2021: Utah to Lakers}}"),
+        ('<ref name="deal" group="n"/>', '<ref name="deal" group="n">June 24, 2021: Utah to Lakers</ref>'),
+    ],
+)  # fmt: skip
+def test_a_note_is_read_wherever_the_page_keeps_it(mark: str, note: str) -> None:
+    start = PAGE.index("{{refn|")
+    page = PAGE[:start] + mark + PAGE[PAGE.index(" || Duke", start) :] + note
+    assert list(dp.picks(2021, page))[1]["first_trade"] == "2021-06-24"
+
+
 EAST = [1610612737, 1610612738, 1610612739, 1610612741, 1610612748, 1610612749, 1610612751,
         1610612752, 1610612753, 1610612754, 1610612755]  # fmt: skip
 
 
-def test_the_race_is_judged_from_earlier_days_only() -> None:
+def test_the_race_is_judged_from_earlier_days_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """Eleven teams of one conference; the first beats everyone and the last loses to everyone."""
+    monkeypatch.setitem(pi.PLANNED, 2010, 40)
     games, n = [], 0
     for lap in range(4):
         for i, a in enumerate(EAST):
@@ -62,6 +93,17 @@ def test_the_race_is_judged_from_earlier_days_only() -> None:
     same = {g.id for g in games if g.day == games[march - 1].day}
     again = pi.standings(changed)
     assert all(again[k] == v for k, v in found.items() if k[0] in same)
+    # That a season ends early, or goes on into May, is not known or not wanted either
+    early = pi.standings([g for g in games if g.id < march or g.id in same])
+    assert all(found[k] == v for k, v in early.items())
+    may = pi.Game(n + 1, 2010, date(2010, 5, 2), EAST[0], EAST[1], 5)
+    assert (n + 1, EAST[0]) not in pi.standings([*games, may])
+
+
+def test_both_teams_of_a_game_are_counted() -> None:
+    g = pi.Game(1, 2020, date(2020, 3, 3), 10, 20, 4)
+    state = {(1, 10): "out", (1, 20): "out"}
+    assert pi.team_games([g, g], state, {(2020, 20)}, [True, False]) == [1, 1, 0]
 
 
 def test_features_split_owned_and_traded_picks() -> None:
@@ -133,8 +175,13 @@ def test_combine_rows_need_a_debut_and_a_height_that_fit() -> None:
     made = cl.combine([row(i) for i in (91, 92, 93, 4, 95, 96)], names, players)
     assert [(r["player_id"], r["status"]) for r in made] == [
         (1, "linked"), (None, "height"), (None, "years"), (4, "linked"),
-        (None, "several players"), (None, "never in the NBA"),
+        (None, "several players"), (None, "no such name"),
     ]  # fmt: skip
+    players = {7: player("Jimmer Fredette", 2011, None), 8: player("Josh Minott", 2012, None)}
+    names = {(97, 2010): "James Fredette", (98, 2010): "Josh Minnott"}
+    made = cl.combine([row(97), row(98)], names, players)
+    assert [(r["status"], r["player_id"]) for r in made] == [("near name", None)] * 2
+    assert "(7)" in made[0]["near"] and "(8)" in made[1]["near"]
 
 
 def act(who: str, what: str, clock: str = "10:00", period: int = 1, team: str = "AAA", info: str = "", score: tuple[str, str] = ("", "")) -> dict[str, Any]:  # noqa: E501  # fmt: skip
@@ -192,8 +239,24 @@ def test_a_game_whose_totals_disagree_is_refused() -> None:
 
 def test_minutes_that_do_not_add_up_are_left_out() -> None:
     made, _ = el.lines(game()[:-1])  # four players from the fifth minute on
-    assert {r["mins"] for r in made if r["team"] == "AAA"} == {None}
+    assert {r["mins"] for r in made} == {None}  # for the other team as well
     assert el.elapsed(5, 43, "02:30") == 42.5 and el.elapsed(2, 11, "10:00") == 10.0
+
+
+def late(who: str, what: str, minute: int, clock: str, team: str = "AAA") -> dict[str, Any]:
+    return {**act(who, what, "05:00", 4, team), "PERIOD": "5", "MINUTE": str(minute), "MARKERTIME": clock}  # noqa: E501  # fmt: skip
+
+
+def test_two_overtimes_and_records_after_the_end() -> None:
+    swap = [late("A1", "OUT", 48, "02:30"), late("A8", "IN", 48, "02:30")]
+    end = {**act("", "EG", "00:00", 4, ""), "PERIOD": "5"}
+    made, _ = el.lines([*game(), *swap, end])
+    by = {r["euroleague_id"]: r["mins"] for r in made}
+    assert (by["A1"], by["A8"], by["B1"]) == (47.5, 2.5, 50.0)
+    after = [late("A1", "OUT", 41, "05:00"), late("A8", "IN", 41, "05:00")]
+    made, _ = el.lines([*game(), end, *after])
+    by = {r["euroleague_id"]: r["mins"] for r in made}
+    assert (by["A1"], by["B1"], by["A9"]) == (40.0, 40.0, 35.0)
 
 
 def test_a_euroleague_link_needs_one_player_on_each_side_and_no_clash() -> None:
@@ -204,9 +267,11 @@ def test_a_euroleague_link_needs_one_player_on_each_side_and_no_clash() -> None:
                3: player("Cy Both", 2016, None), 4: player("Di Before", 2013, None)}  # fmt: skip
     rows = [played("a", "FITS, AL"), played("b", "TWO, BO"), played("c", "TWO, BO"),
             played("d", "BOTH, CY"), played("e", "BEFORE, DI")]  # fmt: skip
-    found, count = el.link(rows, players, {3: [date(2015, 1, 10)]})
+    found, count = el.link(rows, players, {3: [date(2015, 1, 10)]}, {})
     assert found == {"a": 1}
     assert count == {"linked": 1, "several players": 1, "in both leagues at once": 1}
+    college = {1: [(date(2014, 11, 9), date(2015, 3, 9))]}
+    assert el.link(rows[:1], players, {}, college) == ({}, {"in college at the time": 1})
 
 
 def test_only_lines_before_the_debut_are_used_and_later_debuts_do_not_matter() -> None:

@@ -5,9 +5,11 @@
 
 ``fetch`` makes one request to Wikipedia's API for the pages of the drafts from 2005 to 2026 (text
 under CC BY-SA 4.0). ``build`` writes one row per pick: the team whose record set its place, the
-team that held it on draft day and the date of the first trade that the page gives for it.
+team that made the pick and the day the page gives for the first trade away from the first team.
+The trade is often told in a note further down, which is looked up.
 
-**Clock.** A trade's date says when the pick left. Its place says nothing before the season ends.
+**Clock.** A trade's date says when the pick left. The place, and whether a protected pick changed
+hands, were known only after the season.
 """
 
 from __future__ import annotations
@@ -52,7 +54,17 @@ HOLDER = re.compile(
     rf"(?:^|\|\s*)(Los Angeles Lakers|Los Angeles Clippers|(?:{NAMES})(?=(?:/Oklahoma City)? [A-Z7]))"
 )
 NOTE = re.compile(r"\{\{\s*(refn|#tag:ref|efn|note label|ref label|cref)", re.IGNORECASE)
-DATED = re.compile(r"([A-Z][a-z]+ \d{1,2}, \d{4})")
+LABEL = re.compile(r"\{\{\s*ref label\s*\|\s*([^|}]+)", re.IGNORECASE)
+LABELLED = re.compile(r"\{\{\s*note label\s*\|\s*([^|}]+)[^}]*\}\}([^\n]*)", re.IGNORECASE)
+NAME = re.compile(r"\bname\s*=\s*\"?([^|}\"/>]+)")
+GROUPED = re.compile(r"<ref([^>]*\bgroup\s*=[^>/]*)>(.*?)</ref>", re.DOTALL)
+SHORT = re.compile(r"<ref([^>]*\bgroup\s*=[^>]*)/>")
+CITATION = re.compile(r"<ref[^>/]*/>|<ref[^>]*>.*?</ref>|<!--.*?-->", re.DOTALL)
+#: Where a trade starts in a note: a date, or words for the day of the draft
+WHEN = re.compile(
+    r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4})"
+    r"|(?P<draft>[Hh]ours before the (?:start of the )?draft|[Oo]n (?:the )?(?:draft[- ](?:day|night)|(?:day|night) of the draft))"
+)
 
 
 class PickError(ValueError):
@@ -108,9 +120,40 @@ def plain(text: str) -> str:
     return " ".join(re.sub(r"<[^>]+>|''+", " ", text).split())
 
 
+def told(page: str) -> dict[str, str]:
+    """The text of each named note, wherever the page keeps it."""
+    out = {m[1].strip(): m[2] for m in LABELLED.finditer(page)}
+    for body in split_notes(page)[1]:
+        if (name := NAME.search(body)) and len(body) > len(out.get(name[1].strip(), "")):
+            out[name[1].strip()] = body
+    return out
+
+
+def left_on(said: str, own: str, draft: int) -> str | None:
+    """The day of the first trade that names the pick's own team, or of the first one."""
+    trades = []
+    for sentence in re.split(r"(?<=[a-z)]\.)\s+(?=[A-Z])", said):
+        found = list(WHEN.finditer(sentence))
+        for i, m in enumerate(found):
+            day = f"{draft}-06-30"  # the draft itself: only the month matters
+            if m["date"]:
+                try:
+                    day = datetime.strptime(m["date"], "%B %d, %Y").date().isoformat()
+                except ValueError:
+                    continue
+            start = m.start() if i else 0
+            end = found[i + 1].start() if i + 1 < len(found) else len(sentence)
+            trades.append((day, own in sentence[start:end]))
+    return min(
+        (d for d, named in trades if named), default=min((d for d, _ in trades), default=None)
+    )
+
+
 def picks(draft: int, page: str) -> Iterator[dict[str, Any]]:
     """The first round of one draft."""
-    page = re.sub(r"<ref[^>/]*/>|<ref[^>]*>.*?</ref>|<!--.*?-->", "", page, flags=re.DOTALL)
+    page = GROUPED.sub(r"{{refn|\1|\2}}", SHORT.sub(r"{{refn|\1}}", page))
+    page = CITATION.sub("", page)
+    known = told(page)
     start = re.search(r"==\s*Draft selections\s*==", page)
     end = re.search(r"\n==\s*Notable undrafted", page)
     if not start or not end:
@@ -127,12 +170,14 @@ def picks(draft: int, page: str) -> Iterator[dict[str, Any]]:
         holder = HOLDER.search(cell)
         source = re.search(rf"\(\s*from (?:the )?({NAMES})", cell)
         assert holder
-        said = " ".join(plain(n) for n in notes)
-        dates = [datetime.strptime(d, "%B %d, %Y").date() for d in DATED.findall(said)]
+        keys = [m[1].strip() for n in notes if (m := LABEL.match(n) or NAME.search(n))]
+        said = " ".join(
+            dict.fromkeys(plain(t) for t in [*notes, *(known.get(k, "") for k in keys)])
+        )
         yield {
             "draft": draft, "pick": int(numbers[1]), "own_team_id": TEAMS[(source or holder)[1]],
             "holder_team_id": TEAMS[holder[1]], "traded": source is not None,
-            "first_trade": min(dates).isoformat() if source and dates else None,
+            "first_trade": left_on(said, source[1], draft) if source else None,
             "notes": said if source else "",
         }  # fmt: skip
 

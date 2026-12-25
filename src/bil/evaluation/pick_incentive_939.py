@@ -25,7 +25,10 @@ from bil.evaluation.m12_strength import FloatArray
 TUNE, OLD = range(1997, 2005), range(2005, 2019)  # season end years
 CHOOSE, LATER = range(2019, 2024), range(2024, 2027)
 PLAY_IN = 2021
-MARCH = 3
+SPRING = (3, 4)  # March and April
+#: Games each team was to play, as known in March. Seasons that ended early count in full
+PLANNED = {1999: 50, 2012: 66, 2021: 72}
+LENGTH = 82
 
 
 @dataclass(frozen=True)
@@ -82,13 +85,15 @@ def tuned(played: Sequence[Game]) -> tuple[float, float, float]:
 
 
 def standings(played: Sequence[Game]) -> dict[tuple[int, int], str]:
-    """(game, team) for games from March 1 on: ``out``, ``settled`` or ``open``, that morning."""
+    """(game, team) for games in March and April: ``out``, ``settled`` or ``open``, that morning."""
     found: dict[tuple[int, int], str] = {}
     by_season: dict[int, list[Game]] = defaultdict(list)
     for g in played:
         by_season[g.season].append(g)
     for season, mine in by_season.items():
-        length = Counter(t for g in mine for t in (g.home, g.away))
+        length = dict.fromkeys(
+            (t for g in mine for t in (g.home, g.away)), PLANNED.get(season, LENGTH)
+        )
         place = (10 if season >= PLAY_IN else 8) - 1
         side = {t: conference(t, season - 1) for t in length}
         won: Counter[int] = Counter()
@@ -100,7 +105,7 @@ def standings(played: Sequence[Game]) -> dict[tuple[int, int], str]:
                 won[p.home if p.margin > 0 else p.away] += 1
                 lost[p.away if p.margin > 0 else p.home] += 1
                 at += 1
-            if not MARCH <= g.day.month <= 6:
+            if g.day.month not in SPRING:
                 continue
             for team in (g.home, g.away):
                 half = [t for t in length if side[t] == side[team]]
@@ -148,6 +153,17 @@ def features(played: Sequence[Game], state: Mapping[tuple[int, int], str], left:
     return np.array(rows)
 
 
+def team_games(played: Sequence[Game], state: Mapping[tuple[int, int], str], left: set[tuple[int, int]], at: Any) -> list[int]:  # noqa: E501  # fmt: skip
+    """Teams out and owning their pick, out without it, and settled, both teams of a game counted."""
+    n = Counter(
+        (state.get((g.id, t)), (g.season, t) in left)
+        for g, keep in zip(played, at, strict=True)
+        if keep
+        for t in (g.home, g.away)
+    )
+    return [n["out", False], n["out", True], n["settled", False] + n["settled", True]]
+
+
 def solve(x: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray]:
     """Least squares and its standard errors."""
     inverse = np.linalg.inv(x.T @ x)
@@ -156,9 +172,9 @@ def solve(x: FloatArray, y: FloatArray) -> tuple[FloatArray, FloatArray]:
     return beta, np.sqrt(np.diag(inverse) * noise)
 
 
-def compare(new: FloatArray, old: FloatArray, week: Any) -> dict[str, Any]:
-    """RMSE change, resampling weeks."""
-    _, at = np.unique(week, return_inverse=True)
+def compare(new: FloatArray, old: FloatArray, group: Any) -> dict[str, Any]:
+    """RMSE change, resampling groups of games."""
+    _, at = np.unique(group, return_inverse=True)
     n, a, b = (np.bincount(at, w) for w in (np.ones(new.size), new**2, old**2))
     draw = np.random.default_rng(535).integers(0, n.size, (10_000, n.size))
     moved = np.sqrt(a[draw].sum(1) / n[draw].sum(1)) - np.sqrt(b[draw].sum(1) / n[draw].sum(1))
@@ -171,11 +187,19 @@ def score(a: argparse.Namespace) -> dict[str, Any]:
     played = games(a.box, a.schedule)
     settings = tuned(played)
     expected = elo(played, *settings)
-    x3 = features(played, standings(played), gone(a.picks))
+    state, left = standings(played), gone(a.picks)
+    x3 = features(played, state, left)
     x, rest = x3[:, :2], x3[:, 2:]
     season = np.array([g.season for g in played])
-    spring = np.array([MARCH <= g.day.month <= 6 for g in played])
+    spring = np.array([g.day.month in SPRING for g in played])
     week = np.array([g.season * 100 + g.day.isocalendar().week for g in played])
+    # The protocol's unit: a pair of teams in one week. Whole weeks are shown too, as elsewhere
+    pair = np.array(
+        [
+            f"{w} {min(g.home, g.away)} {max(g.home, g.away)}"
+            for w, g in zip(week, played, strict=True)
+        ]
+    )  # noqa: E501
     real = np.array([g.margin for g in played], dtype=float)
     pool = fr.load_shared(a.shared, a.shared, a.shared, a.shared).pool
     with a.known.open("rb") as stream:
@@ -201,19 +225,20 @@ def score(a: argparse.Namespace) -> dict[str, Any]:
         "settled": rest @ settled,
     }
     made: dict[str, Any] = {
-        "elo": settings, "old_games": int(old.sum()), "games_out": np.abs(x[old]).sum(0).tolist(),
+        "elo": settings, "old_games": int(old.sum()), "team_games": team_games(played, state, left, old),
         "both": [float(both[0]), float(both_se[0])], "own": [float(beta[0]), float(se[0])],
         "gone": [float(beta[1]), float(se[1])],
-        "settled": [float(settled[0]), float(settled_se[0]), int(np.abs(rest[old]).sum())],
+        "settled": [float(settled[0]), float(settled_se[0])],
     }  # fmt: skip
     for name, years in (("choose", CHOOSE), ("later", LATER)):
         at = good & np.isin(season, years)
         own, own_se = solve(x3[at], error[at])
         made[name] = {
-            "games": int(at.sum()), "team_games_out": np.abs(x3[at]).sum(0).tolist(),
+            "games": int(at.sum()), "team_games": team_games(played, state, left, at),
             "v10_rmse": float(np.sqrt(np.mean(error[at] ** 2))),
             "v10_error_own_gone_settled": [own.tolist(), own_se.tolist()],
-            "arms": {k: compare((error - v)[at], error[at], week[at]) for k, v in arms.items()},
+            "arms": {k: compare((error - v)[at], error[at], pair[at]) for k, v in arms.items()},
+            "arms_by_week": {k: compare((error - v)[at], error[at], week[at])["ci95"] for k, v in arms.items()},  # noqa: E501
         }  # fmt: skip
     return made
 

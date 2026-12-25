@@ -2079,6 +2079,6 @@ V2 remains the event source of record.
   - `euroleague-939-v1` counts EuroLeague plays from an MIT-licensed copy. A game counts only if its points agree with the league's running score.
   - `draft-picks-939-v1` says which first-round picks had left their team, from Wikipedia (CC BY-SA 4.0).
   - v10 and the rookie priors do not change.
-- **Why:** Owning the pick adds nothing to being out of the race. New college lines do not improve rookie forecasts, and EuroLeague lines do so only within their uncertainty.
+- **Why:** No sign was found that owning the pick matters beyond being out of the race. New college lines do not improve rookie forecasts, and EuroLeague lines do so only within their uncertainty.
 - **Limits:** Pick protections and the 2027 draft are not covered. EuroLeague links rest on names. Other foreign leagues have no licensed copy.
 - **Links:** [picks](research/pick-incentive-939.md), [rookies](research/rookie-lines-939.md), [#939](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/939)

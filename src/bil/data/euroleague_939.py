@@ -1,7 +1,8 @@
 """EuroLeague box scores before players came to the NBA, from a licensed copy (#939).
 
     python -m bil.data.euroleague_939 fetch RAW
-    python -m bil.data.euroleague_939 build RAW --mirror CLONE --box NBA_BOX --schedule NBA_GAMES OUT
+    python -m bil.data.euroleague_939 build RAW --mirror CLONE --box NBA_BOX --schedule NBA_GAMES
+        --college LINES [LINES ...] --out OUT
 
 ``fetch`` downloads the plays and schedules of 2007-08 to 2025-26 from an MIT-licensed GitHub
 repository at a fixed commit. No league site is asked. ``build`` counts each player's plays into one
@@ -9,7 +10,7 @@ row per game. The plays carry the league's running points of the shooter and the
 game counts only if both agree with the count.
 
 A player is linked to the NBA by his full name, if one player on each side has it. A link is dropped
-when he would have played in both leagues within three days.
+when he would have played in the NBA within three days or during one of his college seasons.
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ SHOTS = {
 OTHER = {
     "O": "offensive_rebounds", "D": "defensive_rebounds", "AS": "assists", "ST": "steals",
     "FV": "blocks", "TO": "turnovers", "CM": "fouls", "OF": "fouls", "CMU": "fouls",
-    "CMT": "fouls", "CMD": "fouls", "CMTI": "fouls",
+    "CMT": "fouls", "CMD": "fouls", "CMTI": "fouls", "F": "fouls",
 }  # fmt: skip
 COUNTS = (
     "points", "twos_made", "twos_attempted", "threes_made", "threes_attempted", "free_throws_made",
@@ -85,11 +86,16 @@ def elapsed(period: int, minute: int, clock: str) -> float | None:
     return minute - seconds / 60 if seconds else float(minute - 1)
 
 
-def minutes(plays: Sequence[Row]) -> dict[str, float] | None:
+def full_time(plays: Sequence[Row]) -> float:
+    """The game's length. Some games keep records after the end, in an overtime without a clock."""
+    ended = [i for i, p in enumerate(plays) if p["PLAYTYPE"] == "EG"]
+    played = plays[: ended[0]] if ended else plays
+    last = max((int(p["MINUTE"] or 0) for p in played if p["PLAYER_ID"]), default=0) - 4 * QUARTER
+    return 4 * QUARTER + OVERTIME * -(-max(last, 0) // OVERTIME)
+
+
+def minutes(plays: Sequence[Row], length: float) -> dict[str, float] | None:
     """One team's minutes, if they add up to five players all game."""
-    length = 4 * QUARTER
-    if last := max((int(p["MINUTE"] or 0) for p in plays), default=0) - 40:
-        length += OVERTIME * -(-max(last, 0) // OVERTIME)
     since: dict[str, float] = {}
     total: dict[str, float] = defaultdict(float)
     seen: set[str] = set()
@@ -99,6 +105,8 @@ def minutes(plays: Sequence[Row]) -> dict[str, float] | None:
         if not who or what in ("C", "B", "CCH", "BF"):
             continue
         now = max(now, elapsed(int(p["PERIOD"]), int(p["MINUTE"] or 0), p["MARKERTIME"]) or now)
+        if now >= length:
+            break
         if what == "IN":
             since[who] = now
         elif what == "OUT":
@@ -143,11 +151,11 @@ def lines(plays: Sequence[Row]) -> tuple[list[Row], str | None]:
         return [], "score"
     if any(made[k]["points"] != n for k, n in said.items()):
         return [], "player points"
-    for team in teams:
-        time = minutes([p for p in plays if p["CODETEAM"] == team])
-        for (t, who), r in made.items():
-            if t == team:
-                r["mins"] = time.get(who, 0.0) if time else None
+    length = full_time(plays)
+    time = {t: minutes([p for p in plays if p["CODETEAM"] == t], length) for t in teams}
+    whole = all(time.values())  # both teams or neither
+    for (team, who), r in made.items():
+        r["mins"] = (time[team] or {}).get(who, 0.0) if whole else None
     return list(made.values()), None
 
 
@@ -181,7 +189,7 @@ def named(text: str) -> str:
     return key(f"{first} {last}")
 
 
-def link(found: Iterable[Row], players: Mapping[int, Row], days: Mapping[int, Sequence[date]]) -> tuple[dict[str, int], Counter[str]]:  # noqa: E501  # fmt: skip
+def link(found: Iterable[Row], players: Mapping[int, Row], days: Mapping[int, Sequence[date]], college: Mapping[int, Sequence[tuple[date, date]]]) -> tuple[dict[str, int], Counter[str]]:  # noqa: E501  # fmt: skip
     """EuroLeague ids of NBA players who played there before their debut."""
     names: dict[str, set[str]] = defaultdict(set)
     played: dict[str, set[date]] = defaultdict(set)
@@ -207,6 +215,9 @@ def link(found: Iterable[Row], players: Mapping[int, Row], days: Mapping[int, Se
         if any(abs(a - b) <= APART for a in played[i] for b in days.get(p, ())):
             count["in both leagues at once"] += 1
             continue
+        if any(a <= day <= b for day in played[i] for a, b in college.get(p, ())):
+            count["in college at the time"] += 1
+            continue
         out[i] = p
         count["linked"] += 1
     return out, count
@@ -222,7 +233,20 @@ def nba_days(box: Path, schedule: Path) -> dict[int, list[date]]:
     return {int(p): d for p, d in found}
 
 
-def build(raw: Path, mirror: Path, box: Path, schedule: Path, out: Path) -> Row:
+def college_seasons(paths: Sequence[Path]) -> dict[int, list[tuple[date, date]]]:
+    """First and last game of each player's college seasons."""
+    out: dict[int, list[tuple[date, date]]] = defaultdict(list)
+    for path in paths:
+        for r in pq.read_table(
+            path, columns=["player_id", "first_game_date", "last_game_date"]
+        ).to_pylist():
+            out[r["player_id"]].append((r["first_game_date"], r["last_game_date"]))
+    return out
+
+
+def build(
+    raw: Path, mirror: Path, box: Path, schedule: Path, college: Sequence[Path], out: Path
+) -> Row:
     manifest = json.loads((raw / "manifest.json").read_text())
     for name, digest in manifest["files"].items():
         if sha256_file(raw / name) != digest:
@@ -235,7 +259,7 @@ def build(raw: Path, mirror: Path, box: Path, schedule: Path, out: Path) -> Row:
             count[str(year + 1)] = dict(n)
     pinned: dict[str, str] = {}
     players = {int(p["PERSON_ID"]): p for p in table(mirror, "playerindex/2027", pinned)}
-    linked, links = link(rows, players, nba_days(box, schedule))
+    linked, links = link(rows, players, nba_days(box, schedule), college_seasons(college))
     for r in rows:
         r["player_id"] = linked.get(r["euroleague_id"])
         r["before_debut"] = r["player_id"] is not None and r["season_end"] < debut(players[r["player_id"]])  # noqa: E501  # fmt: skip
@@ -245,6 +269,7 @@ def build(raw: Path, mirror: Path, box: Path, schedule: Path, out: Path) -> Row:
         "version": VERSION, "repository": REPOSITORY, "commit": COMMIT, "license": "MIT",
         "raw": sha256_file(raw / "manifest.json"), "mirror": pinned, "seasons": count,
         "nba": {p.name: sha256_file(p) for p in (box, schedule)},
+        "college": [sha256_file(p) for p in college],
         "links": dict(links), "rows": len(rows),
         "rows_before_debut": sum(r["before_debut"] for r in rows),
         "sha256": sha256_file(out / "player_game.parquet"),
@@ -261,12 +286,13 @@ def main() -> None:
     b.add_argument("raw", type=Path)
     for flag in ("mirror", "box", "schedule"):
         b.add_argument(f"--{flag}", type=Path, required=True)
-    b.add_argument("out", type=Path)
+    b.add_argument("--college", type=Path, nargs="+", required=True)
+    b.add_argument("--out", type=Path, required=True)
     a = parser.parse_args()
     if a.command == "fetch":
         fetch(a.raw)
     else:
-        print(json.dumps(build(a.raw, a.mirror, a.box, a.schedule, a.out), indent=1))
+        print(json.dumps(build(a.raw, a.mirror, a.box, a.schedule, a.college, a.out), indent=1))
 
 
 if __name__ == "__main__":
