@@ -37,3 +37,14 @@ tried on v10's margins; these make 51. Closing lines are not read.
   seen for this group, so it needs a prospective check before use.
 - **An independent review found four departures from this protocol, now corrected and scored again:** games of May 2021 were included; whole calendar weeks were resampled; the games left came from the season
   as it was played, so the stop of March 2020 was known in advance; and trades told in notes further down the page counted as undated. No conclusion changed.
+
+## Added on 2026-12-25: protections (written before scoring)
+
+The draft pages do not tell which picks were protected. Wikipedia's lists of each season's transactions (2004-05 to 2026-27, CC BY-SA 4.0) do: every trade has its day and its picks, protected ones are marked, and from 2019-20 on
+notes give the range. `pick_protections_939` reads every traded first-round pick from them.
+
+**A pick is protected** for the spring of a draft year if, before March 1, a list shows its team trading it with a protection for that year, or with one that rolls over to that year and the team still had its pick the year before. If the
+draft ledger has the pick with its own team, or shows no trade before March 1, only a trade in a list counts.
+
+**One new arm, `protections`.** As `ledger`, but a protected pick counts as owned whether or not it changed hands in the end, because on March 1 losing could still keep it. Same seasons, same rule, and it must also beat `ledger`. It makes 53
+changes tried on v10's margins. **Expected limits:** few teams are both out of the race and have a protected pick, and before 2009 hardly any protection is marked.

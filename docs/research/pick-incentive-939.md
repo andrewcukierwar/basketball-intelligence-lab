@@ -31,5 +31,22 @@ was before March 1 of the draft year, for 16 it was later, and 2 left on the day
 **Limits**
 
 - The ledger tells what happened to a pick, not what was known in March. A protected pick that changed hands counts as gone, although its team may still have hoped to keep it. A swap counts as a trade.
-- The pages do not say which picks were owed but kept through a protection, nor how far a protection reached, and they do not cover the 2027 draft. The protocol expected them to name some.
-  The acceptance point on protections therefore stays open.
+- The draft pages do not say which picks were owed but kept through a protection, nor how far a protection reached, and they do not cover the 2027 draft. The next section fills that from other pages.
+
+## Protections and the 2027 draft (added 2026-12-25)
+
+`pick-protections-939-v3` reads every trade in Wikipedia's lists of season transactions, 2004-05 to 2026-27 (CC BY-SA 4.0, pinned revisions): 371 first-round picks with the day of the trade, 58 of them rights to swap. 124 are protected, 105 with a known range for their first year; 33 are the pick of whichever of several teams, and count as nobody's own. Three picks whose line has no year were read by hand from their notes. `terms` in `trades.parquet` gives, for each draft in which a pick may go, the places for which it does.
+
+- **`spring.parquet`** says for each team and draft whether its own pick was traded on March 1, whether it was protected, and whether that protection had rolled over from an earlier year. Of the 100 protected picks of 2005 to 2026, 43 stayed with their team.
+- **The 2027 draft:** 12 teams' own first-round picks have been traded, as of December 25, 2026. Dallas, Denver, the Lakers, Miami and Philadelphia keep theirs in a top range (2, 5, 4, 14 and 8); Atlanta, Cleveland, Milwaukee, Minnesota, New York, Phoenix and San Antonio have no protection against the first team they traded with. Swaps and picks from a pool, which concern New Orleans and Utah among others, are in `trades.parquet` only.
+
+**Protections do not change the answer.** The arm `protections` counts a protected pick as still worth losing for.
+
+| Against | Judging seasons | Later seasons |
+| --- | --- | --- |
+| v10 | −0.004 [−0.014, 0.006] | −0.025 [−0.037, −0.013] |
+| `ledger` | −0.001 [−0.007, 0.005] | 0.000 [−0.008, 0.008] |
+
+It fails its rule and does not beat `ledger`. Once protected picks are set apart, only 17 team games in the judging seasons are of a team out of the race with nothing to gain (59 before), so the question can hardly be answered from these seasons. All earlier figures came out exactly the same. A first version of the parser took some pooled picks for a team's own and some fallback years for protected ones; the review found it, and correcting it moved no figure in the table.
+
+**Limits.** No protection is marked in a trade before 2010, so earlier ones are missing. A pick without a team's name or a note is taken for the giver's own. Ranges are mostly from 2018-19 on. About 30 picks that the pages call "future" without a year are left out. 72 picks that the draft ledger shows as gone have no trade here: swaps, picks without a year, and early seasons. The pages are read as they are today, so a note may have been written after the trade. As in `ledger`, whether an unprotected pick was gone comes from who made it in the end if it had left by March 1, so the test looks back and is not a forecast made at the time.
