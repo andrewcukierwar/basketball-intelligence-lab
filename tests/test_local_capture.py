@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError
 
 import pytest
@@ -28,6 +29,7 @@ from bil.data.local_capture import (
     extract_completed_games,
     host_allowed,
     object_path,
+    run_movement_capture,
     run_postgame_capture,
     run_pregame_capture,
     write_immutable_object,
@@ -263,6 +265,35 @@ def test_pregame_capture_etag_304_and_movement_diff(tmp_path: Path) -> None:
     assert inj_entry["status"] == 304
     assert inj_entry["not_modified"] is True
     assert object_path(tmp_path, inj_entry["sha256"]).exists()
+
+
+def test_movement_job_asks_for_one_file_and_only_when_it_changed(tmp_path: Path) -> None:
+    def body(*players: int) -> bytes:
+        rows = [{"TRANSACTION_DATE": "2026-12-24T00:00:00", "PLAYER_ID": p} for p in players]
+        return _json_bytes({"NBA_Player_Movement": {"rows": rows}})
+
+    current = {"tag": '"a"', "body": body(1)}
+    asked: list[str] = []
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        asked.append(url)
+        if headers.get("If-None-Match") == current["tag"]:
+            return FetchResponse(304, b"", {}, url)
+        return FetchResponse(200, current["body"], {"etag": current["tag"]}, url)
+
+    client = PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1)
+
+    def at(hour: int) -> dict[str, Any]:
+        now = datetime(2026, 12, 24, hour, 7, tzinfo=UTC)
+        return run_movement_capture(tmp_path, client=client, now_fn=lambda: now)
+
+    assert at(1)["movement_diff"]["baseline_snapshot"] is True
+    same = at(2)
+    assert same["entries"][0]["not_modified"] is True and same["movement_diff"]["new_rows"] == 0
+    current.update(tag='"b"', body=body(1, 2))
+    assert at(3)["movement_diff"]["sample_new_events"][0]["player_id"] == 2
+    assert set(asked) == {NBA_PLAYER_MOVEMENT_URL}
+    assert len(list((tmp_path / "captures/movement").glob("*/manifest.json"))) == 3
 
 
 def test_compute_movement_diff_handles_missing_payload() -> None:

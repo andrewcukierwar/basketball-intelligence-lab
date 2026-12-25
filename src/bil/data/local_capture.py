@@ -827,6 +827,51 @@ def run_pregame_capture(
     return manifest
 
 
+def run_movement_capture(
+    store: Path,
+    *,
+    client: PoliteClient | None = None,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> dict[str, Any]:
+    """Capture only the NBA's transaction list, for an hourly job (#931).
+
+    The list dates a transaction by day. An hourly copy also shows between which two hours it
+    first appeared. The request is conditional, so an unchanged list is not sent again. It keeps
+    its own request state, because the pregame job may run at the same time.
+    """
+    client = client or PoliteClient()
+    now = now_fn()
+    cache_path = store / "state" / "http_cache_movement.json"
+    http_cache: dict[str, dict[str, Any]] = _load_json_file(cache_path, {})
+    previous: bytes | None = None
+    if sha := http_cache.get(NBA_PLAYER_MOVEMENT_URL, {}).get("sha256"):
+        path = object_path(store, str(sha))
+        previous = path.read_bytes() if path.exists() else None
+    entry, payload = _fetch_and_store(
+        store,
+        client,
+        http_cache,
+        key="nba_player_movement",
+        url=NBA_PLAYER_MOVEMENT_URL,
+        now_fn=now_fn,
+        validator=_validate_player_movement,
+    )
+    manifest: dict[str, Any] = {
+        "version": VERSION,
+        "job": "movement",
+        "captured_utc": _iso_utc(now),
+        "movement_diff": compute_movement_diff(previous, payload),
+        "entries": [entry],
+        "failures": [] if entry["ok"] else [entry],
+    }
+    manifest_path = store / "captures" / "movement" / _utc_stamp(now) / "manifest.json"
+    _save_json_file(manifest_path, manifest)
+    # Last: if this is lost, the next run sees the change again instead of never.
+    _save_json_file(cache_path, http_cache)
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
+
+
 def _lineup_groups(data: dict[str, Any]) -> list[tuple[dict[str, Any], list[Any]]]:
     rosters = data.get("rosters")
     if isinstance(rosters, list) and rosters:
@@ -1239,6 +1284,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_pre.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
 
+    p_move = sub.add_parser("movement", help="Capture only the NBA's transaction list (hourly)")
+    p_move.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
+
     p_lineup = sub.add_parser(
         "pregame-lineups",
         help="Capture announced ESPN starters for games tipping within the window (pre-tip only)",
@@ -1271,6 +1319,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             explicit_game_ids=args.game_ids,
             force_games=args.force_games,
         )
+    elif args.job == "movement":
+        manifest = run_movement_capture(args.store, client=client)
     elif args.job == "pregame-lineups":
         manifest = run_pregame_lineup_capture(
             args.store,
