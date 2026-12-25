@@ -4,11 +4,16 @@ The maintainer runs this, not agents (ADR-0051), at home and with any VPN off::
 
     BIL_MAINTAINER_CAPTURE=1 python -m bil.data.nba_paths_944 OUT --confirm-maintainer-run
 
-It asks each address once over HTTP/2 and once over HTTP/1.1, at least three seconds apart, and
-writes the status, protocol, times and headers to ``OUT/report.json``. Nothing is retried. Each
-host's robots.txt is read first, and an address that it closes is not asked for. After two refusals
-(401, 403 or 429) or two timeouts from one host over one protocol, that pair is left alone. Answers
-are checked for the table they should hold and are not kept, apart from the start of an error page.
+It asks each address once over HTTP/2 and once over HTTP/1.1, at least three seconds apart. Nothing
+is retried and no redirect is followed. ``OUT/report.json`` gets the status, the protocol spoken, the
+times and a few harmless headers. Answers, error texts and other headers are not kept, since they can
+hold cookies or this machine's address.
+
+**When it stops.** Each host's robots.txt is read first, and an address that it closes is not asked
+for. If the file is refused or cannot be read, the host is not asked at all, unless the maintainer
+adds ``--without-robots`` (RFC 9309 reads a refused file as no rules). After one 429, or two answers of
+401 or 403 over either protocol, the host is left alone. Two timeouts end one protocol only, because
+the difference between the protocols is what the check is for.
 """
 
 from __future__ import annotations
@@ -35,8 +40,11 @@ GAME = "0022500001"  # a finished game of 2025-26
 LIVE, STATS = "https://cdn.nba.com/static/json/liveData", "https://stats.nba.com"
 SPACE = 3.0  # seconds between requests
 TIMEOUT = 20
-ENOUGH = 2  # refusals or timeouts after which a host is left alone
-REFUSED = (401, 403, 429)
+ENOUGH = 2  # refusals by a host, or timeouts over one protocol
+SLOW_DOWN = 429
+REFUSED = (401, 403, SLOW_DOWN)
+KEPT = ("server", "content-type", "content-encoding", "content-length", "retry-after")
+SPOKEN = {"2": "HTTP/2", "1.1": "HTTP/1.1"}
 PROTOCOLS = {"HTTP/2": "--http2", "HTTP/1.1": "--http1.1"}
 TIMES = ("time_namelookup", "time_connect", "time_appconnect", "time_starttransfer", "time_total")
 Result = dict[str, Any]
@@ -53,7 +61,7 @@ def _log(season: str, kind: str, league: str = "00") -> str:
     )  # fmt: skip
 
 
-#: name -> address and the JSON key that a good answer has
+#: name -> address and what a good answer holds: a list of tables, or one named part
 ADDRESSES = {
     "control: player movement": (f"{STATS}/js/data/playermovement/NBA_Player_Movement.json", "NBA_Player_Movement"),  # noqa: E501
     "live scoreboard": (f"{LIVE}/scoreboard/todaysScoreboard_00.json", "scoreboard"),
@@ -62,7 +70,7 @@ ADDRESSES = {
     "game log 1960-61 (#945)": (_log("1960-61", "Regular Season"), "resultSets"),
     "game log preseason 2026-27 (#938)": (_log("2026-27", "Pre Season"), "resultSets"),
     "G League game log 2016-17 (#674)": (_log("2016-17", "Regular Season", "20"), "resultSets"),
-    "hustle box score (#946)": (_stats("boxscorehustlev2", GameID=GAME), "resultSets"),
+    "hustle box score (#946)": (_stats("boxscorehustlev2", GameID=GAME), "boxScoreHustle"),
     "shot clock splits 2025-26 (#673)": (
         _stats(
             "leaguedashplayerptshot", CloseDefDistRange="", College="", Conference="", Country="",
@@ -98,25 +106,48 @@ def ask(url: str, protocol: str) -> Result:
         headers = head.read_text(errors="replace").splitlines() if head.exists() else []
         return {
             "status": int(said.get("http_code") or 0), "spoke": said.get("http_version"),
-            "curl_exit": done.returncode, "error": done.stderr.strip()[:300],
+            "curl_exit": done.returncode,
             "times": {k: said.get(k) for k in TIMES}, "bytes": said.get("size_download"),
-            "headers": [h for h in headers if h and not h.lower().startswith("set-cookie")],
+            "headers": {
+                name.lower(): value.strip()[:80]
+                for name, mark, value in (h.partition(":") for h in headers)
+                if mark and name.lower() in KEPT
+            },
             "body": body.read_bytes() if body.exists() else b"",
         }  # fmt: skip
 
 
 def judge(result: Result, expected: str) -> str:
-    if result["status"] == 0:
-        return "timeout" if result["curl_exit"] == 28 else "no connection"
+    """What one answer means. A cut-off answer never counts as good, whatever its status."""
     if result["status"] in REFUSED:
         return "refused"
+    if result["curl_exit"]:
+        return "timeout" if result["curl_exit"] == 28 else "no whole answer"
     if result["status"] != 200:
         return "error"
     try:
         found = json.loads(result["body"])
     except ValueError:
         return "not JSON"
-    return "works" if isinstance(found, dict) and found.get(expected) else "empty"
+    part = found.get(expected) if isinstance(found, dict) else None
+    if expected == "resultSets":
+        tables = part if isinstance(part, list) else []
+        return "works" if any(isinstance(t, dict) and t.get("rowSet") for t in tables) else "empty"
+    return "works" if part else "empty"
+
+
+def rules(result: Result, without: bool) -> RobotFileParser | None:
+    """The host's rules, or None if they cannot be known."""
+    parser = RobotFileParser()
+    text = result["body"].decode(errors="replace")
+    if result["status"] in (404, 410) and not result["curl_exit"]:
+        text = ""  # there is no such file, so there are no rules
+    elif result["status"] != 200 or result["curl_exit"] or "<html" in text.lower():
+        if not without or result["status"] == SLOW_DOWN:
+            return None
+        text = ""
+    parser.parse(text.splitlines())
+    return parser
 
 
 def route() -> str:
@@ -127,11 +158,14 @@ def route() -> str:
 
 
 def matrix(
-    asker: Callable[[str, str], Result] = ask, sleep: Callable[[float], None] = time.sleep
+    asker: Callable[[str, str], Result] = ask,
+    sleep: Callable[[float], None] = time.sleep,
+    without_robots: bool = False,
 ) -> list[Result]:
     rows: list[Result] = []
-    bad: Counter[tuple[str, str]] = Counter()
-    rules: dict[str, RobotFileParser] = {}
+    refusals: Counter[str] = Counter()
+    timeouts: Counter[tuple[str, str]] = Counter()
+    known: dict[str, RobotFileParser | None] = {}
 
     def look(name: str, url: str, protocol: str) -> Result:
         if rows:
@@ -142,26 +176,33 @@ def matrix(
 
     for host in dict.fromkeys(urlsplit(u).netloc for u, _ in ADDRESSES.values()):
         r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2")
-        r["verdict"] = "read" if r["status"] == 200 else "not read"
-        rules[host] = RobotFileParser()
-        # Without the file its rules are not known. The addresses are the ones ADR-0051 admits.
-        rules[host].parse(r["body"].decode(errors="replace").splitlines() if r["status"] == 200 else [])  # noqa: E501  # fmt: skip
+        known[host] = rules(r, without_robots)
+        r["verdict"] = "read" if known[host] else "not readable"
+        refusals[host] += r["status"] in REFUSED
     for protocol in PROTOCOLS:
         for name, (url, expected) in ADDRESSES.items():
             host = urlsplit(url).netloc
-            if not rules[host].can_fetch(default_headers_for(url)["User-Agent"], url):
-                rows.append({"name": name, "url": url, "asked": protocol, "verdict": "closed by robots.txt"})  # noqa: E501  # fmt: skip
-                continue
-            if bad[host, protocol] >= ENOUGH:
-                rows.append({"name": name, "url": url, "asked": protocol, "verdict": "not asked"})
+            allowed = known[host]
+            why = None
+            if allowed is None:
+                why = "not asked: robots.txt not readable"
+            elif not allowed.can_fetch(default_headers_for(url)["User-Agent"], url):
+                why = "closed by robots.txt"
+            elif refusals[host] >= ENOUGH:
+                why = "not asked: host refuses"
+            elif timeouts[host, protocol] >= ENOUGH:
+                why = "not asked: timeouts"
+            if why:
+                rows.append({"name": name, "url": url, "asked": protocol, "verdict": why})
                 continue
             r = look(name, url, protocol)
             r["verdict"] = judge(r, expected)
-            bad[host, protocol] += r["verdict"] in ("refused", "timeout", "no connection")
+            if r["verdict"] == "works" and SPOKEN.get(str(r["spoke"])) != protocol:
+                r["verdict"] = "works, but over another protocol"
+            refusals[host] += ENOUGH if r["status"] == SLOW_DOWN else r["verdict"] == "refused"
+            timeouts[host, protocol] += r["verdict"] in ("timeout", "no whole answer")
     for r in rows:
-        body = r.pop("body", b"")
-        if r["verdict"] in ("refused", "error", "not JSON", "read"):
-            r["start"] = body[:1000].decode(errors="replace")
+        r.pop("body", None)
     return rows
 
 
@@ -180,14 +221,19 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("out", type=Path, help="a new folder for the report")
     parser.add_argument("--confirm-maintainer-run", action="store_true")
+    parser.add_argument(
+        "--without-robots", action="store_true", help="also ask a host whose robots.txt is refused"
+    )  # noqa: E501
     a = parser.parse_args(argv)
     guard(os.environ, a.confirm_maintainer_run, what="address check")
     used = route()
     if used.startswith(("utun", "ppp", "ipsec")):
         raise SystemExit(f"A VPN is on (interface {used}). Turn it off and run this again.")
-    a.out.mkdir(parents=True)
-    rows = matrix()
     curl = subprocess.run(["curl", "--version"], capture_output=True, text=True, check=False).stdout
+    if "HTTP2" not in curl:
+        raise SystemExit("This machine's curl does not speak HTTP/2.")
+    a.out.mkdir(parents=True)
+    rows = matrix(without_robots=a.without_robots)
     write_json(a.out / "report.json", {"system": platform.platform(), "interface": used, "curl": curl.splitlines()[:1], "rows": rows})  # noqa: E501  # fmt: skip
     print(show(rows))
 

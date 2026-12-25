@@ -516,12 +516,17 @@ The maintainer runs this once, at home with any VPN off. Agents never do (ADR-00
 BIL_MAINTAINER_CAPTURE=1 uv run python -m bil.data.nba_paths_944 data/raw/nba-paths-944 --confirm-maintainer-run
 ```
 
-It sends at most 20 requests, three seconds apart: each host's robots.txt, then nine addresses over HTTP/2 and again over HTTP/1.1. An address that robots.txt closes is not asked for, a host that
-refuses or times out twice is left alone, and nothing is retried. It takes one to four minutes and prints a table. `report.json` has the headers, times and the start of error pages, without cookies.
+It sends at most 20 requests, at least three seconds apart: each host's robots.txt, then nine addresses over HTTP/2 and again over HTTP/1.1. Nothing is retried. An address that robots.txt closes is
+not asked for. A host is left alone after one 429 or two answers of 401 or 403, and a protocol after two timeouts. It takes one to four minutes and prints a table. `report.json` holds the status, protocol,
+times and five harmless headers, and no cookies, addresses or page text.
+
+It refuses to start when the default route is a VPN interface. It cannot see every VPN, so check that yours is off.
 
 | What the table shows | Meaning |
 | --- | --- |
-| The control works and the others do not | The host is reachable, and those addresses are closed to this client |
-| HTTP/2 works, HTTP/1.1 does not | A capture client over HTTP/2 is worth building |
-| Both are refused or time out | Keep the report for #944 and use the licensed copies |
+| The control works and an address is refused | The host is reachable but refuses this client there. One run does not prove a lasting block |
+| It works over HTTP/2 and not over HTTP/1.1 | A capture client over HTTP/2 is worth building |
+| Both are refused or time out | Keep the report for #944 and look at the licensed copies |
+| `empty` | The host answered without rows. Check the query before blaming the host |
 | `closed by robots.txt` | Not asked. Leave it |
+| `robots.txt not readable` | The host was not asked. `--without-robots` asks it anyway, which is your decision. RFC 9309 reads a refused file as no rules |
