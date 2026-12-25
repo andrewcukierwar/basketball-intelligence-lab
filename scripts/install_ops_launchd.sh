@@ -4,7 +4,7 @@
 #   ops-watchdog      checks every live job, the live season and free space, and shows an alert
 #   pit-archive       keeps each file the live runner downloaded before it is pruned
 #   capture-movement  saves the NBA's transaction list every hour (contacts stats.nba.com)
-#   tipoff            forecasts again with announced starting fives (contacts cdn.nba.com)
+#   tipoff            forecasts again with announced starting fives (contacts stats.nba.com)
 #   injury-quarters   saves the injury reports of :15, :30 and :45 (contacts ak-static.cms.nba.com)
 #
 # By default this only writes the plist to --render-dir and checks it. --install needs the
