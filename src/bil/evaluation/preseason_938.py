@@ -35,6 +35,7 @@ class Season:
 
     regular: dict[int, list[tuple[str, dict[int, float]]]] = field(default_factory=dict)
     day: dict[str, str] = field(default_factory=dict)
+    preseason_ids: dict[int, list[str]] = field(default_factory=dict)
     preseason: dict[int, list[dict[int, float]]] = field(default_factory=dict)
 
 
@@ -56,6 +57,7 @@ def load(box: Path) -> dict[int, Season]:
         shares = {p: m / total for p, m in played.items()}
         if game.startswith("001"):
             out[season].preseason.setdefault(team, []).append(shares)
+            out[season].preseason_ids.setdefault(team, []).append(game)
         else:
             out[season].regular.setdefault(team, []).append((game, shares))
     return dict(out)
@@ -68,6 +70,8 @@ def order(seasons: Mapping[int, Season], dates: Path) -> None:
         for games in s.regular.values():
             games.sort(key=lambda g: (day[g[0]], g[0]))
             s.day.update({g[0]: day[g[0]] for g in games})
+        for ids in s.preseason_ids.values():
+            s.day.update({g: day[g] for g in ids if day.get(g)})
 
 
 def career(season: Season | None) -> dict[int, tuple[int, list[float]]]:
@@ -161,6 +165,42 @@ def projected(t: Table, guess: FloatArray, out: Mapping[Key, set[int]]) -> dict[
         if np.isfinite(g) and k in out:
             weights[k][int(p)] = 0.0 if int(p) in out[k] else max(float(g), 0.0)
     return {k: allocate(w) or w for k, w in weights.items()}
+
+
+def before(season: Season, today: str) -> Season:
+    """The season as it was known on the morning of ``today``. An undated game is refused."""
+    ids = [g for games in season.preseason_ids.values() for g in games]
+    if missing := sorted({g for g in ids if g not in season.day}):
+        raise ValueError(f"preseason games without a date: {missing[:3]}")
+    kept = Season(day={g: d for g, d in season.day.items() if d < today})
+    for team, games in season.regular.items():
+        kept.regular[team] = [g for g in games if g[0] in kept.day]
+    for team, shares in season.preseason.items():
+        pairs = zip(season.preseason_ids[team], shares, strict=True)
+        held = [(g, s) for g, s in pairs if g in kept.day]
+        kept.preseason[team] = [s for _, s in held]
+        kept.preseason_ids[team] = [g for g, _ in held]
+    return kept
+
+
+def opening_night(seasons: Mapping[int, Season], season: int, today: str, out: Mapping[int, set[int]]) -> dict[int, dict[int, float]]:  # noqa: E501  # fmt: skip
+    """Minutes of each team in ``out`` for its first game, played ``today``.
+
+    ``out`` maps a team to the players its pregame report rules out. Only games before ``today``
+    are read. A team without a preseason game or with an earlier regular-season game is refused:
+    #835's minutes are as good or better there.
+    """
+    now = before(seasons[season], today)
+    for team in out:
+        if now.regular.get(team) or not now.preseason.get(team):
+            raise ValueError(f"{team} has played already, or has no preseason game")
+        now.regular[team] = [(f"0{team}", {})]
+        now.day[f"0{team}"] = today
+    past = {s: v for s, v in seasons.items() if s < season}
+    t = table({**past, season: now}, True)
+    ruled = {(team, str(team)): players for team, players in out.items()}
+    made = projected(t, learn(t, (season,), False), ruled)
+    return {int(team): minutes for (_, team), minutes in made.items()}
 
 
 def misplaced(projection: Mapping[int, float], real: Mapping[int, float]) -> float:

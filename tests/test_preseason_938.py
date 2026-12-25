@@ -13,7 +13,7 @@ from bil.evaluation import preseason_938 as pre
 
 
 def season(regular: dict[int, list[dict[int, float]]], preseason: dict[int, list[dict[int, float]]], first: int = 1) -> pre.Season:  # noqa: E501  # fmt: skip
-    games = {t: [(f"{t}-{n}", g) for n, g in enumerate(v)] for t, v in regular.items()}
+    games = {t: [(f"{t}{first:02d}{n:02d}", g) for n, g in enumerate(v)] for t, v in regular.items()}
     day = {g: f"2020-01-{first + n:02d}" for v in games.values() for n, (g, _) in enumerate(v)}
     return pre.Season(regular=games, preseason=preseason, day=day)
 
@@ -81,3 +81,29 @@ def test_box_scores_become_shares_of_240_minutes(tmp_path: Path) -> None:
     )
     pre.order(made, dates)
     assert [g for g, _ in made[2006].regular[10]] == ["0020600009", "0020600002"]
+
+
+def test_opening_night_reads_nothing_from_the_day_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    def learner(x: pre.FloatArray, y: pre.FloatArray, now: pre.FloatArray) -> pre.FloatArray:
+        return np.asarray(np.nan_to_num(now[:, pre.PLAIN + 1]) + 1)  # his preseason average
+
+    monkeypatch.setattr(pre.em, "trees", learner)
+    five = {p: 48.0 for p in range(1, 6)}
+    past = season({10: [five] * 6}, {10: [five]})
+
+    def now(today: dict[int, float]) -> pre.Season:
+        made = season({10: [today]}, {10: [five, today]}, first=20)
+        made.preseason_ids = {10: ["001a", "001b"]}
+        made.day |= {"001a": "2020-01-05", "001b": "2020-01-20"}
+        return made
+
+    first = pre.opening_night({2006: past, 2007: now(five)}, 2007, "2020-01-20", {10: {5}})
+    other = pre.opening_night({2006: past, 2007: now({9: 48.0})}, 2007, "2020-01-20", {10: {5}})
+    assert first == other and set(first) == {10} and 9 not in first[10]
+    assert first[10].get(5, 0.0) == 0.0
+    with pytest.raises(ValueError, match="has played already"):
+        pre.opening_night({2006: past, 2007: now(five)}, 2007, "2020-01-21", {10: set()})
+    undated = now(five)
+    del undated.day["001a"]
+    with pytest.raises(ValueError, match="without a date"):
+        pre.opening_night({2006: past, 2007: undated}, 2007, "2020-01-20", {10: set()})
