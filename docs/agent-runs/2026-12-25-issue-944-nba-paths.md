@@ -1,7 +1,7 @@
 # Agent run: a check of which NBA addresses answer
 
 - **Date:** 2026-12-25
-- **Status:** Awaiting review, then a run by the maintainer
+- **Status:** Reviewed and approved (Astra 6.3, medium, four rounds). Awaiting a run by the maintainer
 - **Related issues:** #944, #945, #946, #673, #674, tracker #947
 - **Branch:** `claude/issue-944-diagnostic`
 
@@ -24,7 +24,7 @@ Write the diagnostic that #944 asks for. **It has not been run, and no NBA host 
 
 | Check | Actual result |
 | --- | --- |
-| Focused tests, with a local server for curl | 46 passed |
+| Focused tests, with a local server for curl | 55 passed |
 | Requests to NBA hosts | Not run |
 
 ## Independent review
