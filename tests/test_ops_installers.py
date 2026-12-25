@@ -137,3 +137,15 @@ class TestIsolation:
         assert asked == ["print", "print", "bootout", "bootstrap"]
         left = {p.name for p in Path(machine["LAUNCH_AGENTS"]).iterdir()}
         assert left == {f"{PREFIX}a-job.plist"}
+
+
+def test_the_tipoff_job_must_read_the_live_runners_config(tmp_path: Path) -> None:
+    agents = tmp_path / "Library/LaunchAgents"
+    agents.mkdir(parents=True)
+    body = {"ProgramArguments": ["python", "--config", "/elsewhere/config.json"]}
+    (agents / f"{PREFIX}live-865.plist").write_bytes(plistlib.dumps(body))
+    support = tmp_path / "support"
+    args = ("tipoff", "--runner", str(tmp_path), "--support-dir", str(support), "--install")
+    done = install("install_ops_launchd.sh", *args, HOME=str(tmp_path))
+    assert done.returncode != 0 and not support.exists()
+    assert [p.name for p in agents.iterdir()] == [f"{PREFIX}live-865.plist"]

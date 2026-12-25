@@ -97,6 +97,13 @@ done
 if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
   echo "$label is already loaded" >&2; exit 73
 fi
+if [ "$job" = tipoff ]; then  # it must read the very config that the live runner uses
+  used="$(plutil -extract ProgramArguments json -o - "$HOME/Library/LaunchAgents/com.basketball-intelligence-lab.live-865.plist" | tr -d '\\\\')"
+  case "$used" in
+    *"\"$runner/config.json\""*) ;;
+    *) echo "the live runner does not use $runner/config.json" >&2; exit 66 ;;
+  esac
+fi
 rev="$(git -C "$repo" rev-parse --verify 'HEAD^{commit}')"
 mkdir -p "$support" "$HOME/Library/LaunchAgents"
 mkdir "$support/runtime"  # fails if another install got here first
@@ -117,7 +124,7 @@ if [ "$job" = capture-movement ]; then
   "$python" -m venv --without-pip "$support/venv"
   PYTHONPATH="$support/runtime/src" "$support/venv/bin/python" -B -m bil.data.local_capture "$store" movement --help >/dev/null
 elif [ "$job" = tipoff ]; then
-  PYTHONPATH="$runner/runtime/src" "$runner/runtime/.venv/bin/python" -B "$support/runtime/tipoff_job.py" --help >/dev/null
+  PYTHONPATH="$runner/runtime/src" "$runner/runtime/.venv/bin/python" -B "$support/runtime/tipoff_job.py" --config "$runner/config.json" --lineups "$support/lineups" --check
 else
   /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi

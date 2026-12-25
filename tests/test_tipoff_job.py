@@ -120,11 +120,66 @@ def test_it_stops_for_good_after_days_of_refusals(live: SimpleNamespace, answers
     assert len(host.asked) == answers
 
 
-def test_a_missing_file_or_a_broken_line_is_no_refusal(live: SimpleNamespace) -> None:
+def test_only_the_final_stop_raises_an_alert(
+    live: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    look(live, Host(403), NOW)
+    assert capsys.readouterr().err == ""
+    refused = [{"at": "2026-12-20T20:00:00+00:00"}]
+    held = {f"2026-12-{d}": {"answers": 0, "refusals": refused} for d in (20, 21)}
+    (live.lineups / "answers.json").write_text(json.dumps(held))
+    look(live, Host(403), NOW)
+    assert "has stopped" in capsys.readouterr().err
+
+
+def test_a_file_that_is_not_there_is_no_refusal(live: SimpleNamespace) -> None:
     host = Host(404)
     look(live, host, NOW)
     look(live, host, NOW + timedelta(minutes=5))
-    assert len(host.asked) == 2 and not (live.lineups / "answers.json").exists()
+    assert len(host.asked) == 2
+
+
+def test_a_refusal_counts_even_if_its_page_cannot_be_read(
+    live: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hang(*_: Any) -> bytes:
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(HTTPError, "read", hang, raising=False)
+    host = Host(403)
+    look(live, host, NOW)
+    look(live, host, NOW + timedelta(minutes=5))
+    assert len(host.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "text", ["", "[]", '{"2026-12-20": {"answers": "0", "refusals": []}}',
+             '{"2026-12-20": {"answers": 0, "refusals": [{"at": "2026-12-20T20:00:00"}]}}']
+)  # fmt: skip
+def test_a_damaged_count_asks_nobody(live: SimpleNamespace, text: str) -> None:
+    (live.lineups / "answers.json").write_text(text)
+    host = Host()
+    with pytest.raises(job.StateError, match="damaged"):
+        look(live, host, NOW)
+    assert host.asked == []
+
+
+def test_a_count_that_cannot_be_kept_asks_nobody(live: SimpleNamespace) -> None:
+    (live.lineups / "answers.new").mkdir()
+    host = Host()
+    with pytest.raises(job.StateError, match="cannot be written"):
+        look(live, host, NOW)
+    assert host.asked == []
+
+
+def test_a_signature_from_after_tip_is_not_kept(live: SimpleNamespace) -> None:
+    def slow(folder: Path, manifest: Path) -> Any:
+        witness(folder, manifest)
+        return TIP, "test", []
+
+    found = look(live, Host(), TIP - timedelta(seconds=1), slow)
+    assert "after tip" in found["signed"][f"{GAME}-a.json"]
+    assert [p.suffix for p in live.folder.iterdir()] == [".json"]
 
 
 def test_a_receipt_is_signed_later_but_never_after_tip(live: SimpleNamespace) -> None:
