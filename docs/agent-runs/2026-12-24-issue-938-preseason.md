@@ -1,7 +1,7 @@
 # Agent run: preseason box scores and opening-week minutes
 
 - **Date:** 2026-12-24
-- **Status:** Awaiting review
+- **Status:** Reviewed and approved
 - **Related issues:** #938, #835, #837, #913, tracker #947
 - **Branch:** `claude/issue-938-preseason`
 
