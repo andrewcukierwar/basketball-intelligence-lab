@@ -89,3 +89,21 @@ def test_unfinished_game_is_not_a_label(tmp_path, monkeypatch):
     assert replay.cohort([g, later], schedule, 2026) == [g]
     with pytest.raises(ValueError, match="unfinished"):
         replay.cohort([replace(g, margin=-1.0)], schedule, 2026)
+
+
+def test_december_23_correction_requires_schedule_confirmation(tmp_path, monkeypatch):
+    from dataclasses import replace
+
+    g = replace(game(22600432, 1), day=replay.END, season=2026, margin=-11.0)
+    monkeypatch.setattr(replay, "SIZES", {k: int(k == 2026) for k in range(2018, 2027)})
+    for points in [96, 97]:
+        schedule = tmp_path / f"{points}.parquet"
+        with duckdb.connect() as db:
+            db.execute(
+                f"COPY (SELECT '0022600432' game_id, '2026-12-23' game_date, 'h' home_team_id, 'a' away_team_id, {points} home_pts,104 away_pts) TO '{schedule}'"
+            )
+        if points == 96:
+            assert replay.cohort([g], schedule, 2026) == [replace(g, margin=-8.0)]
+        else:
+            with pytest.raises(ValueError, match="unfinished"):
+                replay.cohort([g], schedule, 2026)

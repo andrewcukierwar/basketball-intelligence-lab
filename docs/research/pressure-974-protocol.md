@@ -43,3 +43,8 @@ at ±4, ridge with penalty 3000 and no intercept on actual home margin less v1. 
 prediction to v1 and 0.12 times the change to its win logit per #868. The shot-clock
 estimator's delays were set on 2026–27 events, **not** outcomes for this test; even the
 measurement process isn't a historically witnessed feed. See [limitations](shot-clock-946.md).
+
+**Before grading, data correction.** The first later run stopped on the schedule check,
+before computing changes or scores. The runner used 82–93 for 0022600432. Only that label
+out of 9,960 differed from the M15 box. Require the schedule to confirm the actual 96–104
+margin (−8) and use it for everyone. It is on the last date; no prediction changes.
