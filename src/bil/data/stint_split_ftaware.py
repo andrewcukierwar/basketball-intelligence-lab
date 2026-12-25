@@ -49,7 +49,7 @@ import hashlib
 import json
 import shutil
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -767,9 +767,11 @@ def build_all(
     seasons: Sequence[str] | None = None,
     data_root: Path | None = None,
     skip_direct_check: bool = False,
+    box_logs: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """Build every (or the listed) v1 season into a new FT-aware output root.
 
+    ``box_logs`` names the player logs of seasons that have no pin in ``BOX_PINS``.
     Refuses to touch a non-empty existing ``output_root``. Returns the
     top-level manifest (also written to ``output_root/manifest.json``).
     """
@@ -797,7 +799,9 @@ def build_all(
     season_manifests: dict[str, dict[str, Any]] = {}
     for label in labels:
         box_path: Path | None = None
-        if not skip_direct_check and data_root is not None:
+        if not skip_direct_check and label in (box_logs or {}):
+            box_path = (box_logs or {})[label]
+        elif not skip_direct_check and data_root is not None:
             box_path = _box_player_logs_for_label(label, data_root)
         season_manifests[label] = build_season(
             source_root / label, output_root / label, box_player_logs=box_path

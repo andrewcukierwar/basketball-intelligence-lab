@@ -1,7 +1,7 @@
 # Agent run: features for the recovered seasons, and the live season's missing fields
 
 - **Date:** 2026-12-24
-- **Status:** Awaiting review
+- **Status:** Completed; reviewed and merged as PR #953
 - **Related issues:** #942, #933 (both stay open), #947
 - **Branch:** `claude/issue-942-features`
 

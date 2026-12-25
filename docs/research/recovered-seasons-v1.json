@@ -34,5 +34,63 @@
       "row_set": "issue-935-recovery-v1-rows",
       "row_manifest_sha256": "33547d46be01e2cae8518e0076bca4b0cfe2f75a7cd447a962079a395c389592"
     }
+  ],
+  "history": [
+    {
+      "year": 1996,
+      "label": "1996-97",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "12b8a1947e21fd7784a8f1997ccf1df9aa7c33869df109d0ebbe85a31ad262b4",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "49d89444cde8ce1a497b3f9acee926ff751f5c1ac42bd39925eb8ca7bda350b3"
+    },
+    {
+      "year": 1997,
+      "label": "1997-98",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "2d2f6552c0b7600c998724d103d6d593308687833e9b3bf723ceaa6df4c593bb",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "b735b60fcbc585b5a4419628bf2a6397ed888cdff1e4f5e79994a0edb516ccb6"
+    },
+    {
+      "year": 1998,
+      "label": "1998-99",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "5623d780618566513f8a0a21902c8780e5f01b663372f86ef9a8f530204f718d",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "18455eb72fee0cce06644658edf2779d61f5b0a0321e72fa21376363e8ddd1e7"
+    },
+    {
+      "year": 1999,
+      "label": "1999-00",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "ce76b0a1887a9f2f21e2bea8fd6c4ac86a56f58cfe7c7d77746ee5da705d02a6",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "2cecb9dc1f9a5c596758e9488f04c6c3eaf70256d0d21c9433d87baa0fb1cc12"
+    },
+    {
+      "year": 2000,
+      "label": "2000-01",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "0055b9ec21357e4a1b21dfa0f9889fead2f546420f547a621a3ddfe6673aa6ea",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "75e012b41aca4d8d3320401cc594b98a4efab11aeb452da9dc8bff2ffc41b0f1"
+    },
+    {
+      "year": 2001,
+      "label": "2001-02",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "84c217ceda837ae3bbcbe2d573fcab6c95362b0c5d6b36596bb5fb48f3911089",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "4b12230fa4ac8da73d1df6ae57ea5c2866e977e232bda047348c0454b13f28b8"
+    },
+    {
+      "year": 2002,
+      "label": "2002-03",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "d05b6c8ed58d85ea6711bbbfcfede288c92aa2310ede7620e0f0a56e932ab427",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "725b9d9e4f600a59c3f75e953a80d3914c2f5599e71116559ad669fb8ad323c4"
+    }
   ]
 }

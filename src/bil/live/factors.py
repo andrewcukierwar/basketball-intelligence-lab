@@ -54,7 +54,8 @@ def more_counts(store: Path, panel: Path, season: int) -> dict[str, Any]:
     """
     label = f"{season}-{(season + 1) % 100:02d}"
     inputs = json.loads((panel / "manifest.json").read_text())["seasons"][str(season)]["inputs"]
-    made = json.loads((store / "manifest.json").read_text())["seasons"].get(label)
+    receipt = json.loads((store / "manifest.json").read_text())
+    made = receipt["seasons"].get(label) if receipt["version"] == "possession-counts-v1" else None
     keys = ("pilot_build", "pilot_manifest_sha256")
     if made is None or any(made[k] != inputs[k] for k in keys):
         raise ValueError(f"{store} has no counts of {label} from the panel's build")

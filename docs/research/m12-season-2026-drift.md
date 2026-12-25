@@ -29,7 +29,7 @@ changing one part at a time:
 | Part | 2025-26 | 2026-27 | Points a game |
 | --- | --- | --- | --- |
 | Possessions per team | 101.6 | 99.1 | −5.6 |
-| Two-point shooting | 54.8% | 54.0% | −1.7 |
+| Two-point shooting | 54.8% | 54.0% | −1.6 |
 | Three-point shooting | 35.9% | 35.6% | −0.7 |
 | Free-throw shooting | 78.7% | 77.8% | −0.4 |
 | Free throws per possession | 0.243 | 0.242 | −0.1 |
@@ -39,7 +39,7 @@ changing one part at a time:
 - Pace fell inside the season too: 101.8 possessions in October, 98.6 in November, 98.3 in December.
 - Whistles are not the cause. Fouls (42.6 a game against 42.0) and free throws are level.
 - A model that learns pace from earlier seasons starts too high and follows the fall with a delay.
-  That fits a bias of about 2 points, a quarter of the fall.
+  That would fit a bias of about 2 points, a quarter of the fall, but was not tested.
 
 ## Home advantage
 
