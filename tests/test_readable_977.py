@@ -1,0 +1,105 @@
+"""Pregame projection and first-sample invariants for the readable shadow."""
+
+import json
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import duckdb
+import numpy as np
+import pytest
+
+from bil.evaluation import readable_shadow_977 as shadow
+from bil.evaluation.readable_977 import check, project
+from bil.models.m12_direct_margin_v2 import GameExampleV2 as Game
+
+
+def example():
+    return Game(
+        22600001,
+        "0022600001",
+        2026,
+        date(2026, 12, 23),
+        "1610612737",
+        "1610612738",
+        False,
+        -99.0,
+        0.0,
+        0.0,
+        100.0,
+    )
+
+
+def test_team_terms_player_centering_unrated_and_snapshot_date():
+    g = example()
+    # Reversed index; centered player 10 is +1 on O and +2 on D.
+    ratings = (
+        np.array([1, 0]),
+        np.array([3.0, 5.0]),
+        np.array([-1.0, 3.0]),
+        np.array([4.0, 2.0]),
+        np.array([0.0, 1.0]),
+    )
+    rotation = {(g.game_id, g.home_team): {10: 240}, (g.game_id, g.away_team): {11: 240}}
+    day = g.day.toordinal()
+    players = np.array([10, 20])
+    with pytest.raises(KeyError):
+        project([g], rotation, players, {day + 1: ratings})
+    result = project([g], rotation, players, {day: ratings})
+    # 1 net team term + five times the difference from the 15th percentile.
+    assert result[g.game_id] == pytest.approx(1 + 5 * (3 + 2.1))
+    rotation[g.game_id, g.home_team][10] = 235
+    with pytest.raises(ValueError, match="rotation"):
+        project([g], rotation, players, {day: ratings})
+
+
+def test_archive_parity_is_required(tmp_path):
+    f = tmp_path / "ref.json"
+    f.write_text('{"1":4}')
+    check({1: 4.0}, f)
+    with pytest.raises(ValueError, match="mismatch"):
+        check({1: 4.1}, f)
+
+
+def test_only_prior_official_finals_are_labels(tmp_path):
+    g = example()
+    later = replace(g, game_id=22600002, day=date(2026, 12, 25))
+    f = tmp_path / "schedule.parquet"
+    with duckdb.connect() as db:
+        db.execute(f"""COPY (SELECT '0022600001' game_id,'2026-12-23' game_date,
+        1610612737 home_team_id,1610612738 away_team_id,104 home_pts,96 away_pts,
+        'W' home_wl,'L' away_wl) TO '{f}'""")
+    assert [r.margin for r in shadow.panel([later, g], f, later.day)] == [8.0, 0.0]
+    with pytest.raises(ValueError, match="final"):
+        shadow.panel([replace(g, home_team="wrong")], f, later.day)
+    with pytest.raises(ValueError, match="final"):
+        shadow.panel([later], f, later.day + timedelta(days=1))
+
+
+def test_first_real_pre_tip_sample_only(tmp_path):
+    now = datetime.now(UTC)
+    row = {
+        "game_id": "0022600001",
+        "tip_utc": now.isoformat(),
+        "as_of": now.isoformat(),
+        "written_at": now.isoformat(),
+    }
+    assert shadow.record(tmp_path, row) == "late"
+    assert not list(tmp_path.iterdir())
+    future = (now + timedelta(hours=2)).isoformat()
+    row["tip_utc"] = future
+    with pytest.raises(ValueError, match="source time"):
+        shadow.record(tmp_path, row | {"written_at": future})
+    assert shadow.record(tmp_path, row | {"readable": 5}) == "recorded"
+    assert shadow.record(tmp_path, row | {"readable": 8}) == "existing"
+    (file,) = tmp_path.iterdir()
+    kept = json.loads(file.read_text())
+    assert kept["readable"] == 5 and now <= datetime.fromisoformat(
+        kept["recorded_at"]
+    ) < datetime.fromisoformat(future)
+
+
+def test_replayed_source_is_rejected_before_loading():
+    with pytest.raises(ValueError, match="real-clock"):
+        shadow.sample(SimpleNamespace(manifest={"clock_given": True}), Path("."), Path("."))
