@@ -24,9 +24,9 @@ For the gaps, other sources were checked:
 
 - **Same mirror, play-by-play:** the preseason files of 1996-97 to 2005-06 hold no events.
 - **SportsDataverse ESPN boxes and schedules:** no preseason game in any season.
-- **`AmeyaMprojects/nba-predictor` on GitHub:** has all 79 games of 2019-20 and 67 of 2026-27, from the same NBA endpoint. All 1,913 of its lines for the 2022
-  preseason equal the licensed copy in points and shots, and in minutes after rounding to whole ones. It has **no license**, and ADR-0089 asks for a separate decision on each such
-  repository. It is not used here and waits for the maintainer.
+- **`AmeyaMprojects/nba-predictor` on GitHub:** has 78 games of 2019-20 and 67 of 2026-27 with an NBA team, from the same NBA endpoint. All 1,913 of its lines for the 2022
+  preseason equal the licensed copy in points and shots, and in minutes after rounding to whole ones. It has **no license**. The maintainer approved private use on
+  2026-12-25 (ADR-0133), after the results below; see [2019-20](#2019-20-added-later).
 
 ## Misplaced minutes
 
@@ -57,6 +57,19 @@ Half the sum of absolute errors over everyone projected or playing, per team gam
 
 Every 99% interval is below zero too. `plain` is the same learner without the preseason, so the gain comes from the preseason and not from the learner. **Without a
 preseason file the method is much worse than v10** (124 minutes against 79 on opening night of 2019-20), so the code refuses to run without one.
+
+## 2019-20, added later
+
+On 2026-12-25 the method was scored on 2019-20 with that preseason (`preseason-gap-938-v1`). Nothing was chosen or changed: the season trains no minutes arm, and the minutes
+of all other seasons came out the same. The stat lines of later seasons are calibrated on earlier ones, 2019-20 included, and moved by less than 0.01 points of a percent.
+
+| 150 team games | v10 | `trees` | `plain` | `preseason` |
+| --- | ---: | ---: | ---: | ---: |
+| Opening night | 79.2 | 89.6 | 120.4 | **44.1** |
+| Games 1 to 5 | 40.5 | 42.1 | 49.5 | **34.2** |
+
+`preseason` minus v10 over games 1 to 5: −6.3 [−9.1, −3.6]. This is an eighth season with the same gain. As before, the gain is on opening night only. The program does
+not report stat lines for this season. The 2026-27 preseason was stored and not scored.
 
 ## Player stat lines
 

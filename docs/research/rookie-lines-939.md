@@ -46,7 +46,7 @@ Plays of 5,038 games, 2007-08 to 2025-26, from an MIT-licensed GitHub repository
 - 138 NBA players are linked by full name to 6,059 games before their debut season. Two links were dropped because the player would have been in both leagues within three days, one because he was in college at
   the time, and one because two players share the name. There are no ids to check the links against.
 
-**Other leagues.** The Australian league is on GitHub (`JaseZiv/nblr_data`, player box scores from 2015-16) but without a license, so ADR-0089 needs the maintainer's decision. No licensed copy of the Spanish or French league was found.
+**Other leagues.** The Australian league is on GitHub (`JaseZiv/nblr_data`, player box scores from 2015-16) but without a license. The maintainer approved private use on 2026-12-25 (ADR-0133). Only 30 players have games there before an NBA debut, too few to test. No licensed copy of the Spanish or French league was found.
 
 ## Do the lines forecast rookies better?
 
