@@ -487,9 +487,13 @@ def admit(snapshot_dir: Path) -> None:
                 action.fields["gameId"] = game  # the parser's own reader leaves it out
         return actions
 
-    def live_from_v3(actions: Any, forms: NamesByDay, roster: Any, blank_jumps: bool) -> Any:
+    def live_from_v3(
+        actions: Any, forms: NamesByDay, roster: Any, blank_jumps: bool, hints: Any = None
+    ) -> Any:
         known = forms.of(actions[0].fields["gameId"])
-        return _ORIGINALS["live_from_v3"](actions, known, roster, blank_jumps=blank_jumps)
+        return _ORIGINALS["live_from_v3"](
+            actions, known, roster, blank_jumps=blank_jumps, hints=hints
+        )
 
     def name_forms(actions: Iterable[Action]) -> NamesByDay:
         return NamesByDay((a for a in actions if a.fields["gameId"] in days), days, listed)

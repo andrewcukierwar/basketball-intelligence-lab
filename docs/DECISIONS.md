@@ -1992,3 +1992,15 @@ V2 remains the event source of record.
 - **Decision:** The players page ranks by points per game: the rating per 100 possessions × minutes per game × 2.09 / 100. The rating per 100 keeps its own column, and a control switches the ranking back to it.
 - **Why:** A rate puts a 21-minute specialist beside 35-minute stars. Alex Caruso was 6th in impact per 100, 27th per game. The maintainer asked for this view of #921.
 - **Limits:** Every other public metric that states a unit offers a rating per 100 possessions, and most show playing time as wins ([comparison](research/impact-units-948.md)). Compare JALEN with them in the "Per 100" column. The model, forecasts, export and API do not change.
+
+## ADR-0124 — Recover quarantined games from official evidence (M15)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original.
+- **Decision:**
+  - `pilot build --recovery` may repair the inputs of a game that failed, from official evidence, and builds it again with the unchanged builder and checks. What the evidence does not decide becomes an unresolved possession or stays quarantined.
+  - The event source `v3r5` fills gaps in V3's text for a season without V2 and liveData. It replaces `v3r4` for new 2026-27 builds once the maintainer approves the live change.
+  - The builds `issue-935-recovery-v1` of 1997-98 to 2001-02, 2003-04, 2011-12, 2013-14 and 2017-18, and the existing 2025-26 build `issue-166-silver-v1`, meet the hard limits of ADR-0022. 1996-97 and 2002-03 miss on playoff games only.
+- **Why:** 2017-18 rose from 85.5% to 99.4% of regular-season games, and 2026-27 from 86.3% to 97.8%, without changing a check. Lineups agree with the NBA's rotation feed within 5.1 seconds per player in every recovered season.
+- **Limits:** 2017-18 is close to the limit, at 0.096% unresolved. This makes seasons eligible and adds none to a training set. ADR-0068 and every frozen model keep their inputs.
+- **Links:** [results and method](research/possession-recovery-m15.md), [#933](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/933), [#935](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/935), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)

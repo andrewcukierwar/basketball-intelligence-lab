@@ -302,6 +302,7 @@ def test_build_routes_duckdb_spills_to_private_staging(
             "event_source": "v2",
             "control_ownership": False,
             "conditional": False,
+            "recovery": None,
         }
         return []
 
