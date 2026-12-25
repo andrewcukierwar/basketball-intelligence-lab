@@ -162,6 +162,17 @@ def test_the_live_season_is_judged_by_its_newest_night(tmp_path: Path) -> None:
     assert "86.0%" in found and "2.0% of player-games" in found
 
 
+def test_matchups_that_are_not_published_yet_are_no_fault(tmp_path: Path) -> None:
+    night(tmp_path, "2026-12-24", 99, missing=5)
+    path = next(tmp_path.glob("*/*/season/extension.json"))
+    record = json.loads(path.read_text())
+    record["summary"]["matchups"]["not_yet_published"] = {"missing": 5}
+    assert "no matchup rows" in watchdog.check_live(tmp_path, NOW)[1][0]
+    path.write_text(json.dumps(record))
+    facts, found = watchdog.check_live(tmp_path, NOW)
+    assert facts["matchups_missing"] == 0 and not found
+
+
 def test_only_a_night_without_games_may_lack_a_season(tmp_path: Path) -> None:
     night(tmp_path, "2026-12-23", 99)
     night(tmp_path, "2026-12-24", None)
