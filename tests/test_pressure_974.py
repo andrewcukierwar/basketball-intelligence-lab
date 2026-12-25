@@ -107,3 +107,37 @@ def test_december_23_correction_requires_schedule_confirmation(tmp_path, monkeyp
         else:
             with pytest.raises(ValueError, match="unfinished"):
                 replay.cohort([g], schedule, 2026)
+
+
+def test_readable_fits_only_on_earlier_weeks():
+    from dataclasses import replace
+
+    from bil.evaluation.readable_975 import readable
+
+    history = [replace(game(1, 1), season=2019, day=date(2019, 11, 1))]
+    current = [
+        replace(game(i + 2, 1), season=2026, day=date(2026, 11, d)) for i, d in enumerate([2, 3, 9])
+    ]
+    gaps = {i: 2.0 for i in range(1, 5)}
+    p = readable(history + current, gaps)
+    current[0] = replace(current[0], margin=-85.0)
+    q = readable(history + current, gaps)
+    assert p[2] == q[2] and p[3] == q[3] and p[4] != q[4]
+
+
+def test_displayed_margins_are_signed_and_unique(tmp_path):
+    from pathlib import Path
+    from runpy import run_path
+
+    read = run_path(str(Path(__file__).parents[1] / "scripts/pressure_974_benchmarks.py"))[
+        "displayed"
+    ]
+    path = tmp_path / "external.csv"
+    row = "2026-11-01,AAA,BBB,BBB,7\n"
+    path.write_text(
+        "date,home,away,favorite,predicted_margin\n" + row + "2026-11-02,BBB,AAA,BBB,1\n"
+    )
+    assert read(path) == {("2026-11-01", "AAA", "BBB"): -7.0, ("2026-11-02", "BBB", "AAA"): 1.0}
+    path.write_text(path.read_text() + row)
+    with pytest.raises(ValueError, match="duplicate"):
+        read(path)

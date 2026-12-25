@@ -39,6 +39,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     for arg in ("run", "schedule", "lines", "epm"):
         ap.add_argument(arg, type=Path)
+    ap.add_argument("--readable", type=Path, help="optional #975 report from the same night")
     a = ap.parse_args()
     file = a.run / "private.json"
     report = json.loads((a.run / "report.json").read_text())
@@ -47,6 +48,15 @@ def main() -> None:
         or digest(a.schedule) != report["input_sha256"]["schedule"]
     ):
         raise ValueError("replay or schedule changed")
+    readable = {}
+    if a.readable:
+        hashes = json.loads((a.readable / "summary.json").read_text())["sha256"]
+        margins_file = a.readable / "margins.json"
+        if digest(margins_file) != hashes["predictions"] or any(
+            hashes[k] != report["input_sha256"][k] for k in ("shared", "schedule")
+        ):
+            raise ValueError("readable replay does not match")
+        readable = json.loads(margins_file.read_text())
     games = [r for r in json.loads(file.read_text()) if r["season"] == 2026]
     with duckdb.connect() as db:
         teams = dict(
@@ -69,12 +79,16 @@ def main() -> None:
             margins = [g["v1"][0], g["pressure"][0], close[game][0]]
             if scope == "common":
                 margins.append(external[key])
+            if a.readable:
+                margins.append(readable[str(g["id"])])
             scored.append([g["margin"] - v for v in margins])
             weeks.append((date.fromisoformat(g["day"]).toordinal() - 1) // 7)
         if len(scored) < FEWEST:
             raise ValueError("too few matched games")
         errors = np.array(scored).T
         names = ["v1", "pressure", "close"] + (["epm"] if scope == "common" else [])
+        if a.readable:
+            names.append("readable")
         out[scope] = {
             "games": len(scored),
             "rmse": {k: float(np.sqrt(np.mean(e**2))) for k, e in zip(names, errors, strict=True)},
@@ -84,6 +98,12 @@ def main() -> None:
                 if k != "pressure"
             },
         }
+        if a.readable:
+            out[scope]["readable_minus"] = {
+                k: compare(errors[-1], e, np.array(weeks))
+                for k, e in zip(names, errors, strict=True)
+                if k in ("v1", "close", "epm")
+            }
     print(json.dumps(out, indent=2, allow_nan=False))
 
 
