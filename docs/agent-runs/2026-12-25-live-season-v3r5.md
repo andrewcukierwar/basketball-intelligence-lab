@@ -12,7 +12,8 @@ Move the live 2026-27 season from `v3r4` to `v3r5`, as the maintainer approved o
 
 - `bil.data.season_evidence` fetches this season's evidence each night, with a time limit and the night before as the fallback.
 - `season_extension` builds `v3r5` when it has evidence, else `v3r4`.
-- A night that is made again from an earlier download reads that night's evidence.
+- A night that is made again uses exactly the evidence its receipt records, or none if it had none, and downloads nothing. Pruning keeps the evidence.
+- The first review (Astra 6.3, medium) found that replays could fetch new evidence, that pruning would report the folder as unknown each day, and that evidence was accepted by file names alone. All are fixed with tests.
 
 ## Verification performed
 

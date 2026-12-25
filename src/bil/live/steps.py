@@ -191,11 +191,11 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     movement = newest_movement(c.movements, a.now, a.folder / "inputs/movements")
     check_movement(movement[1], a.now, a.accept_stale_movements)
     tables = a.folder / "evidence"
-    evidence = season_evidence.refresh(
-        tables,
-        a.previous.parent / "evidence" if a.previous else None,
-        a.capture.parent / "evidence" if a.capture else None,
-    )
+    if a.capture is None:
+        before = a.previous.parent / "evidence" if a.previous else None
+        evidence = season_evidence.tonight(tables, before)
+    else:  # a night made again: the evidence it had, and no download
+        evidence = season_evidence.replayed(tables, a.capture.parent)
     extension.build(
         c.main, folder, capture, movement, c.panel, through, commit, ROOT,
         tables if evidence["from"] else None,
