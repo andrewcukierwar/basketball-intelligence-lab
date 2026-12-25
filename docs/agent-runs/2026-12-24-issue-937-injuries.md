@@ -1,7 +1,7 @@
 # Agent run: injury reports back to 2018, reasons and severity
 
 - **Date:** 2026-12-24
-- **Status:** Awaiting review
+- **Status:** Reviewed and approved
 - **Related issues:** #937, #669, #835, tracker #947
 - **Branch:** `claude/issue-937-injuries`
 
