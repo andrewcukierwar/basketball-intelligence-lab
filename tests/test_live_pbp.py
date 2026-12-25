@@ -6,6 +6,7 @@ import gzip
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from http.client import IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -173,9 +174,18 @@ def test_a_game_is_asked_for_from_shortly_before_its_tip(tmp_path: Path, monkeyp
     assert rig.look(10) == 0  # ten minutes after the end
 
 
+def test_an_end_that_is_taken_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(tmp_path, monkeypatch)
+    rig.sent = summary(plays(), over=True)
+    assert rig.look(60) == 1 and rig.c.games[GAME].ended
+    rig.sent = summary(plays())
+    assert rig.look(5) == 1 and rig.c.games[GAME].ended is None
+    assert rig.look(30) == 1
+
+
 @pytest.mark.parametrize(
     "bad",
-    [b"", b"{", b"{}", b"[]", summary(plays(), event="78"), URLError("down"),
+    [b"", b"{", b"{}", b"[]", summary(plays(), event="78"), URLError("down"), IncompleteRead(b"{"),
      summary([play(1, "x", "Jumpball", "9", (0, 0))]), summary([play(1, "1:00", "Jumpball", "5", (0, 0))])],
 )  # fmt: skip
 def test_a_bad_answer_changes_no_file(bad: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip

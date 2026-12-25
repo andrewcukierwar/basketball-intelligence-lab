@@ -26,6 +26,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -73,7 +74,7 @@ FOULS = {
 RETURNS = ("Away from Play Foul", "Transition Take Foul", "Flagrant Foul Type 1",
            "Flagrant Foul Type 2", "Clear Path Foul")  # fmt: skip
 #: What a damaged answer can raise
-PROBLEMS = (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError, LocalCaptureError)  # noqa: E501  # fmt: skip
+PROBLEMS = (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError, LocalCaptureError)  # noqa: E501  # fmt: skip
 
 
 class FeedError(ValueError):
@@ -272,8 +273,8 @@ class Collector:
             saved += 1
             self.count["saved"] += 1
             self.trouble.pop(g.id, None)
-            if actions and actions[-1]["actionType"] == "game" and g.ended is None:
-                g.ended = self.clock()
+            over = bool(actions) and actions[-1]["actionType"] == "game"
+            g.ended = (g.ended or self.clock()) if over else None  # an end can be taken back
             self.changed()
         return saved
 
