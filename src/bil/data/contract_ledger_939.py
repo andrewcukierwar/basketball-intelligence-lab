@@ -30,7 +30,9 @@ from bil.data import pilot_sources as ps
 
 VERSION = "contract-ledger-939-v1"
 TEN_DAYS = timedelta(days=9)  # the first day counts
+CLAIM = timedelta(days=7)  # a claim this soon after a waiver takes over the waived contract
 #: On one day a player leaves before he arrives, and a new contract comes before its conversion.
+#: A team that adds and waives him on one day waives him last: none of those 41 played for it after.
 ORDER = {"Waive": 0, "Trade": 1, "AwardOnWaivers": 2, "Signing": 3, "ContractConverted": 4}
 MARKS = {"two_way": "%two%way%", "assignment": "%assign%"}
 
@@ -72,10 +74,17 @@ def spells(rows: Iterable[dict[str, Any]], today: date) -> tuple[list[Spell], Co
     """Every player's contract spells, in order, and how many rows did not fit."""
     odd: Counter[str] = Counter()
     found = []
-    for n, r in enumerate(rows):
-        if r["PLAYER_ID"]:  # picks and cash have none
-            day = date.fromisoformat(r["TRANSACTION_DATE"][:10])
-            found.append((int(r["PLAYER_ID"]), day, ORDER[r["Transaction_Type"]], -n, r))
+    named = [r for r in rows if r["PLAYER_ID"]]  # picks and cash have none
+    added = {
+        (r["PLAYER_ID"], r["TRANSACTION_DATE"], r["TEAM_ID"])
+        for r in named if r["Transaction_Type"] != "Waive"
+    }  # fmt: skip
+    for n, r in enumerate(named):
+        day = date.fromisoformat(r["TRANSACTION_DATE"][:10])
+        at = ORDER[r["Transaction_Type"]]
+        if at == 0 and (r["PLAYER_ID"], r["TRANSACTION_DATE"], r["TEAM_ID"]) in added:
+            at = len(ORDER)
+        found.append((int(r["PLAYER_ID"]), day, at, -n, r))
     out: list[Spell] = []
     now: Spell | None = None
     for player, day, _, _, r in sorted(found, key=lambda f: f[:4]):
@@ -98,7 +107,13 @@ def spells(rows: Iterable[dict[str, Any]], today: date) -> tuple[list[Spell], Co
             if kind is None:
                 continue
         else:  # a claim or a trade takes the contract over as it is
-            kind = now.kind if now and close(now, day, "").ended == "" else "standard"
+            held = now
+            if held is None and out and out[-1].player_id == player and out[-1].ended == "waived":
+                gone = out[-1].last
+                held = (
+                    out[-1] if what == "AwardOnWaivers" and gone and day - gone <= CLAIM else None
+                )
+            kind = held.kind if held and close(held, day, "").ended == "" else "standard"
         if now:
             out.append(close(now, day, {"Trade": "traded", "ContractConverted": "converted"}.get(what, "new contract")))  # noqa: E501  # fmt: skip
         now = Spell(player, team, kind, day)
@@ -133,7 +148,7 @@ def agreement(ledger: Sequence[Spell], seen: Sequence[dict[str, Any]]) -> dict[s
     for r in seen:
         if r["mark"] != "two_way":
             continue
-        open_now = [s for s in by.get(r["player_id"], []) if s.first <= r["game_date"] and (s.last is None or r["game_date"] <= s.last)]  # noqa: E501  # fmt: skip
+        open_now = [s for s in by.get(r["player_id"], []) if s.first < r["game_date"] and (s.last is None or r["game_date"] <= s.last)]  # noqa: E501  # fmt: skip
         teams = [s for s in open_now if s.team_id == r["team_id"]]
         said = (
             "two_way" if any(s.kind == "two_way" for s in teams)

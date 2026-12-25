@@ -60,17 +60,52 @@ def test_contracts_that_run_out_end_by_themselves() -> None:
 
 def test_waivers() -> None:
     signed = row("2025-07-10", "Signing", "A signed guard B to a Contract.")
-    same_day = row("2025-12-01", "Waive"), row("2025-12-01", "Signing", "a Two-Way Contract")
+    same_day = (
+        row("2025-12-01", "Waive"),
+        row("2025-12-01", "Signing", "a Two-Way Contract", team=2),
+    )
     assert [m[1:] for m in made(signed, *same_day)] == [
         ("standard", "2025-07-10", "2025-12-01", "waived"),
         ("two_way", "2025-12-01", None, "open"),
     ]
+    # A team that adds and waives him on one day waives him last.
+    traded = row("2025-12-01", "Trade", team=2), row("2025-12-01", "Waive", team=2)
+    assert (
+        made(signed, *traded)
+        == made(signed, *reversed(traded))
+        == [
+            (1, "standard", "2025-07-10", "2025-12-01", "traded"),
+            (2, "standard", "2025-12-01", "2025-12-01", "waived"),
+        ]
+    )
     # Another team can only waive him if he had left the first one.
     assert made(signed, row("2025-10-12", "Waive", team=2)) == [
         (1, "standard", "2025-07-10", "2025-10-12", "unknown")
     ]
     _, odd = ledger.spells([row("2025-10-12", "Waive")], TODAY)
     assert sum(odd.values()) == 1
+
+
+@pytest.mark.parametrize(("day", "kind"), [("2025-12-03", "two_way"), ("2025-12-20", "standard")])
+def test_a_claim_takes_over_the_waived_contract(day: str, kind: str) -> None:
+    signed = row("2025-07-10", "Signing", "A signed guard B to a Two-Way Contract.")
+    waived = row("2025-12-01", "Waive")
+    assert made(signed, waived, row(day, "AwardOnWaivers", team=2))[1] == (
+        2,
+        kind,
+        day,
+        None,
+        "open",
+    )
+
+
+def test_a_contract_counts_from_the_next_day() -> None:
+    found, _ = ledger.spells([row("2026-01-05", "Signing", "to a Two-Way Contract.")], TODAY)
+    seen = [
+        {"season_end": 2026, "game_date": date(2026, 1, d), "team_id": 1, "player_id": 7, "mark": "two_way"}
+        for d in (5, 6)
+    ]  # fmt: skip
+    assert ledger.agreement(found, seen) == {"2026": {"no contract": 1, "two_way": 1}}
 
 
 def test_the_newest_report_of_the_day_decides(tmp_path: Path) -> None:

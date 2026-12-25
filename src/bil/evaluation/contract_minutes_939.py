@@ -131,7 +131,7 @@ def score(args: argparse.Namespace) -> dict[str, Any]:
     cluster = np.array([g["team"] * 10_000 + g["season"] for g in use])
     slices = {
         "all": np.ones(len(use), bool),
-        "april": np.array([g["month"] == 4 for g in use]) & (year != 2020),
+        "april": np.array([g["month"] == 4 for g in use]),
         "injury_wave": np.array([g["wave"] >= MISSING for g in use]),
         **{c: np.array([c in g["cells"].values() for g in use]) for c in CELLS},
     }
