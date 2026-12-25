@@ -21,24 +21,35 @@ def install(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("job", ["ops-watchdog", "pit-archive", "capture-movement"])
+@pytest.mark.parametrize("job", ["ops-watchdog", "pit-archive", "capture-movement", "tipoff"])
 def test_jobs_render_without_installing(tmp_path: Path, job: str) -> None:
     render, support = tmp_path / "render", tmp_path / "support dir"
-    args = (job, "--live", "/live", "--store", "/store", "--support-dir", str(support))
+    args = (
+        job,
+        "--live",
+        "/live",
+        "--store",
+        "/store",
+        "--runner",
+        "/run",
+        "--support-dir",
+        str(support),
+    )
     done = install("install_ops_launchd.sh", *args, "--render-dir", str(render))
     assert done.returncode == 0, done.stderr
     assert "dry run" in done.stdout and not support.exists()
     text = (render / f"{PREFIX}{job}.plist").read_bytes()
     plist = plistlib.loads(text)
     assert plist["Label"] == PREFIX + job and b"@" not in text
-    assert "/store" in plist["ProgramArguments"] or job == "ops-watchdog"
+    assert "/store" in plist["ProgramArguments"] or job in ("ops-watchdog", "tipoff")
+    assert job != "tipoff" or "/run/config.json" in plist["ProgramArguments"]
     # Rendering again would overwrite it.
     again = install("install_ops_launchd.sh", *args, "--render-dir", str(render))
     assert again.returncode == 73
 
 
 @pytest.mark.parametrize(
-    "args", [("other",), ("ops-watchdog",), ("pit-archive", "--live", "/a"),
+    "args", [("other",), ("ops-watchdog",), ("tipoff",), ("pit-archive", "--live", "/a"),
              ("ops-watchdog", "--live", "relative"), ("ops-watchdog", "--live", "/a/../b"),
              ("ops-watchdog", "--live")]
 )  # fmt: skip

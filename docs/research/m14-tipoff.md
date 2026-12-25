@@ -1,6 +1,6 @@
 # Tip-off forecasts with announced starting fives (#915)
 
-**Evidence: Experimental**, on exposed seasons through 2024-25. Nothing here is installed. It needs the maintainer's approval.
+**Evidence: Experimental**, on exposed seasons through 2024-25. The maintainer approved the job on 2026-12-25 (ADR-0134).
 
 ## Why
 
@@ -21,15 +21,24 @@ The minutes rule is `bil.models.starting_fives`. The odds that a regular starter
 
 ## What was checked
 
-- Offline tests cover each command's parts with stand-in models and web answers. One checks that the forecast step accepts the collector's file. No test runs both commands end to end.
+- Offline tests cover each command's parts with stand-in models and web answers. One checks that the forecast step accepts the collector's file. `tests/test_tipoff_job.py` tests how the job asks, stops and signs.
 - The odds are learned from the first five on the floor. These matched the recorded starters on all 2,410 team-games in the 2024-25 possession panel (1,205 of the season's 1,230 games). That was a one-off local check.
 - A dry run on the real pass of 2026-12-23, with **made-up lineups** and a scratch output, took 14 seconds. It wrote 8 receipts and skipped 7 games as too early. It tested the plumbing, not accuracy, and its output is not archived in the repository.
+- On 2026-12-25 the whole job ran on that day's pass with a **pretend host, made-up lineups** and a scratch output: 13.5 seconds and 1.8 GB for one game.
 
 ## What is not known
 
 - No live answer has been captured. That the NBA file marks starters before tip, and how early, is **Inferred**. The first runs must confirm it. If it doesn't, any source that writes the same small file will do. **ESPN's game summary is no such source:** the pregame job (#170) asked it every ten minutes from December 15 to 23, for 72 games, and it listed no starter before any tip.
 - It works with every model the live runner can refresh, but not `v10`.
 
-## To turn it on (maintainer)
+## The job (#932)
 
-Run the two commands one after the other every five minutes from 60 minutes before the first tip. Compare the receipts' two forecasts after a few weeks before showing the later one on the site.
+`scripts/tipoff_job.py` runs both commands every five minutes, but asks nobody unless a game tips within the hour. Each new receipt's SHA-256 is signed by an outside service before tip (`.tsr` beside the receipt). A receipt without a signature from before tip must not be scored. It uses the live runner's own code and environment, so reinstalling the runner updates it too.
+
+**It does not pretend to be a browser.** The repository's shared client sends a Chrome name and an nba.com referrer. cdn.nba.com refused an honest client from this network in November (403, 4 of 4), so using that disguise here would bypass an access control. The job names itself as automated. After a refusal it waits 20 minutes, it stops for the day after three, and for good after three days with nothing but refusals. `lineups/answers.json` counts the answers and keeps the refusals.
+
+```sh
+scripts/install_ops_launchd.sh tipoff --runner "$HOME/Library/Application Support/Basketball Intelligence Lab/live-865"  # add --install
+```
+
+Compare the receipts' two forecasts after a few weeks before showing the later one on the site.

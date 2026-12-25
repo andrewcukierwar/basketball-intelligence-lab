@@ -1,16 +1,17 @@
 #!/bin/bash
-# Render, and optionally install, one of the #931 operations jobs:
+# Render, and optionally install, one of the operations jobs (#931, #932):
 #
 #   ops-watchdog      checks every live job, the live season and free space, and shows an alert
 #   pit-archive       keeps each file the live runner downloaded before it is pruned
 #   capture-movement  saves the NBA's transaction list every hour (contacts stats.nba.com)
+#   tipoff            forecasts again with announced starting fives (contacts cdn.nba.com)
 #
 # By default this only writes the plist to --render-dir and checks it. --install needs the
 # maintainer's written approval: it copies the committed code and loads the job. It refuses to
 # replace an existing install. docs/operations.md says how to remove one.
 #
 # Usage:
-#   scripts/install_ops_launchd.sh JOB [--live ABS] [--store ABS] [--python PY]
+#   scripts/install_ops_launchd.sh JOB [--live ABS] [--store ABS] [--runner ABS] [--python PY]
 #       [--support-dir ABS] [--render-dir DIR] [--install]
 set -Eeuo pipefail
 
@@ -22,7 +23,8 @@ case "$job" in
   pit-archive) files=(scripts/pit_archive.py) ;;
   capture-movement) files=(src/bil/__init__.py src/bil/data/__init__.py
                            src/bil/data/local_capture.py src/bil/data/market_eval.py) ;;
-  *) echo "the job is ops-watchdog, pit-archive or capture-movement" >&2; exit 64 ;;
+  tipoff) files=(scripts/tipoff_job.py) ;;
+  *) echo "the job is ops-watchdog, pit-archive, capture-movement or tipoff" >&2; exit 64 ;;
 esac
 shift
 label="com.basketball-intelligence-lab.$job"
@@ -30,19 +32,21 @@ support="$HOME/Library/Application Support/Basketball Intelligence Lab/$job"
 python="$(command -v python3 || true)"
 live=""
 store=""
+runner=""
 render=""
 install=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --install) install=1; shift; continue ;;
-    --live|--store|--python|--support-dir|--render-dir) ;;
+    --live|--store|--runner|--python|--support-dir|--render-dir) ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
   esac
   [ $# -ge 2 ] || { echo "$1 requires a value" >&2; exit 64; }
   case "$1" in
     --live) live="$2" ;;
     --store) store="$2" ;;
+    --runner) runner="$2" ;;
     --python) python="$2" ;;
     --support-dir) support="$2" ;;
     --render-dir) render="$2" ;;
@@ -51,13 +55,13 @@ while [ $# -gt 0 ]; do
 done
 
 template="$here/launchd/$label.plist.in"
-for need in live store; do
+for need in live store runner; do
   token="@$(printf '%s' "$need" | tr '[:lower:]' '[:upper:]')@"
   if grep -q "$token" "$template" && [ -z "${!need}" ]; then
     echo "$job needs --$need" >&2; exit 64
   fi
 done
-for v in "$support" "$live" "$store"; do
+for v in "$support" "$live" "$store" "$runner"; do
   case "$v" in ''|/*) ;; *) echo "path must be absolute: $v" >&2; exit 64 ;; esac
   case "$v" in *'|'*|*'&'*|*'<'*|*'>'*|*'\'*|*..*) echo "unsupported character in path: $v" >&2; exit 65 ;; esac
 done
@@ -71,6 +75,7 @@ if [ -e "$plist" ] || [ -L "$plist" ]; then
   echo "refusing to overwrite $plist" >&2; exit 73
 fi
 sed -e "s|@SUPPORT@|$support|g" -e "s|@LIVE@|$live|g" -e "s|@STORE@|$store|g" \
+    -e "s|@RUNNER@|$runner|g" \
     "$template" > "$plist"
 if grep -Eq '@[A-Z]+@' "$plist"; then
   echo "unfilled token in $plist" >&2; exit 65
@@ -111,6 +116,8 @@ if [ "$job" = capture-movement ]; then
   "$python" -c 'import sys; assert sys.version_info >= (3, 11), "python 3.11 or later is required"'
   "$python" -m venv --without-pip "$support/venv"
   PYTHONPATH="$support/runtime/src" "$support/venv/bin/python" -B -m bil.data.local_capture "$store" movement --help >/dev/null
+elif [ "$job" = tipoff ]; then
+  PYTHONPATH="$runner/runtime/src" "$runner/runtime/.venv/bin/python" -B "$support/runtime/tipoff_job.py" --help >/dev/null
 else
   /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi

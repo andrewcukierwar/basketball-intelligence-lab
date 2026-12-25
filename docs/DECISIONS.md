@@ -2102,3 +2102,12 @@ V2 remains the event source of record.
 - **Why:** 2019-20 confirms the opening-night minutes of ADR-0129: 44.1 misplaced minutes per team against v10's 79.2. The Australian points add up in every line that has them, but only 30 players have such games before an NBA debut, too few for a fair test.
 - **Limits:** Nothing else in either repository is approved. The first also holds predictions, betting odds and injury reports, which are not read.
 - **Links:** [preseason](research/preseason-minutes-938.md), [#938](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/938), [#939](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/939)
+
+## ADR-0134 — Install the tip-off job, without a browser's name (#932)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted. The maintainer approved installing the job. The rules on how it asks are the implementer's. **Evidence class:** Experimental.
+- **Decision:** `scripts/tipoff_job.py` runs every five minutes on the live runner's code. It asks cdn.nba.com for box scores of games that tip within the hour (ADR-0051), forecasts a game again once both fives are announced, and has each receipt's hash signed before tip. The T−30 forecast stays the official one.
+- **How it asks:** It names itself as automated and sends no referrer. After refusals it slows down and then stops. The shared client of the other jobs sends a browser's name. cdn.nba.com refused an honest client in November, so a disguise here would bypass an access control, which ADR-0051 rules out.
+- **Limits:** The host may refuse, and then there are no tip-off forecasts from this source. That the file names starters before tip is still **Inferred**.
+- **Links:** [tip-off forecasts](research/m14-tipoff.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932), [#915](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/915)
