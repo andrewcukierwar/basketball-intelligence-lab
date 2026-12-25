@@ -52,7 +52,7 @@ four days without a row, exactly one must have the same minutes and, for trackin
 | Rim defense | 9,014 | 26 (0.3%) | Shots defended equal in 98.9% |
 | Rebounding | 8,016 | 33 (0.4%) | Rebound chances equal in 98.3% |
 
-- **Delay.** Hustle appears the next morning. Tracking mostly appears a day later, but not always, so no fixed delay is assumed. Rows use earlier
+- **Delay.** Hustle appears the next morning in 99% of rows. Tracking mostly appears a day later, but not always, so no fixed delay is assumed. Rows use earlier
   snapshots only, and later ones never change them.
 - **Corrections.** The NBA revises old games. A change without a new game is dropped. One that arrives with a new game stays inside it, which is
   where the values below zero come from. Adding dropped changes to the latest game was tried and was worse: passes agreed in 97.4% instead of

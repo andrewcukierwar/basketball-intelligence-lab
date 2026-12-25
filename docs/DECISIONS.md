@@ -2033,5 +2033,5 @@ V2 remains the event source of record.
   - `dashboard_history` reads the mirror's daily commits as dated copies of the season dashboards and as single-game hustle and tracking for 2026-27.
   - The weekly #483 captures stay as the second copy until a full season of that history is stored. The shot report joins their list once the maintainer approves the live update.
 - **Why:** The defensive files are the matchups added up. On held-out 2025-26, assignment difficulty changed v10's RMSE by 0.000 [−0.002, +0.002]. Single-game passes and touches rebuilt from the dashboards equal the NBA's in 99% of rows.
-- **Limits:** The history starts on September 30, 2026. No model is fitted or chosen on 2026-27.
+- **Limits:** The history starts on September 30, 2026. No forecasting model is fitted or chosen on 2026-27; the audit's two small regressions only describe the shot report.
 - **Links:** [audit](research/mirror-tables-936.md), [protocol](research/assignment-difficulty-936-protocol.md), [#936](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/936), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)

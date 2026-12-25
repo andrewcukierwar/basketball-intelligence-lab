@@ -70,5 +70,15 @@ def test_evidence_must_cover_the_same_games() -> None:
     points = {1: {"GP": 2, "MIN": 60.0, "POINTS": 20}, 2: {"GP": 2, "MIN": 30.0, "POINTS": 8}}
     made = dh.with_evidence("drives", drives, points, {})
     assert made[1]["POINTS"] == 20 and "POINTS" not in made[2]
+    # Points that were missing the morning before say nothing about this game.
+    old = {"GP": 5, "MIN": 100.0, "OREB": 3, "DREB": 8}
+    now = {"GP": 6, "MIN": 120.0, "OREB": 4, "DREB": 10, "POINTS": 30, "AST": 6}
+    two = [
+        dh.Played(date(2026, 11, 1), "older", 20.0, (30, 6, 1, 2, 0, 0)),
+        dh.Played(date(2026, 11, 2), "newer", 20.0, (5, 1, 1, 2, 0, 0)),
+    ]
+    assert dh.one_game(old, now, two, False) == (None, "unclear_game")
+    told = {**old, "POINTS": 25, "AST": 5}
+    assert dh.one_game(told, now, two, False) == (two[1], "game")
     # Without a box score count, a tracking game is not placed.
     assert dh.one_game({"G": 0}, made[2], [game(1, 9, 8)], False) == (None, "no_box_count")

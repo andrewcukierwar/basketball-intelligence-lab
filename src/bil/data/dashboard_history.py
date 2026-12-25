@@ -183,7 +183,13 @@ def one_game(before: Mapping[str, Any], now: Mapping[str, Any], recent: Sequence
     more = games_of(now) - games_of(before)
     if more != 1:
         return None, "same_games" if more == 0 else "several_games" if more > 1 else "fewer_games"
-    known = [(i, f) for i, f in enumerate(BOX) if f in now and now[f] is not None]
+    # A count proves something only if both snapshots have it, or if this is his first game.
+    first = games_of(before) == 0
+    known = [
+        (i, f)
+        for i, f in enumerate(BOX)
+        if now.get(f) is not None and (first or before.get(f) is not None)
+    ]
     if not known and not minutes_only:
         return None, "no_box_count"
     fits = [
