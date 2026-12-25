@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import duckdb
@@ -64,12 +65,37 @@ def test_the_pages_read_the_counts_of_every_possession(tmp_path: Path) -> None:
     output = data / factors.MORE_COUNTS
     made = recovered.build_counts(data, panel, output, [2017])["seasons"]["2017-18"]
     assert (made["possessions"], made["shots"], made["free_throws"]) == (2, 2, 1)
-    found = factors.counts(data, tmp_path, 2017)
+    found = factors.counts(data, tmp_path, panel, 2017)
     z = {"game_code": np.array([7, 7, 8]), "possession_seq": np.array([1, 2, 1])}
     c = four.match(z, found)
     assert c.known.tolist() == [True, True, False]
     assert c.shots.tolist() == [2, 0, 0] and c.free_throws_made.tolist() == [1, 0, 0]
-    assert factors.counts(data, tmp_path, 2013) is None
+
+
+def test_counts_from_another_build_or_a_changed_file_are_refused(tmp_path: Path) -> None:
+    data, panel, build = world(tmp_path)
+    store = data / factors.MORE_COUNTS
+    # Another build: the same game and possession numbers, but the miss is gone.
+    other = tmp_path / "other"
+    shutil.copytree(build, other / "processed/2017-18/new")
+    event = other / "processed/2017-18/new/event.parquet"
+    duckdb.execute(f"COPY (SELECT * FROM '{build / 'event.parquet'}' WHERE seq > 1) TO '{event}'")
+    manifest = event.with_name("manifest.json")
+    listed = json.loads(manifest.read_text())["output_artifacts"]
+    listed[0]["sha256"] = sha256_file(event)
+    manifest.write_text(json.dumps({"output_artifacts": listed}))
+    inputs = {"pilot_build": "new", "pilot_manifest_sha256": sha256_file(manifest)}
+    theirs = tmp_path / "their-panel"
+    theirs.mkdir()
+    seasons = {"2017": {"label": "2017-18", "inputs": inputs}}
+    (theirs / "manifest.json").write_text(json.dumps({"seasons": seasons}))
+    recovered.build_counts(other, theirs, store, [2017])
+    with pytest.raises(ValueError, match="from the panel's build"):
+        factors.counts(data, tmp_path, panel, 2017)
+    assert factors.counts(data, tmp_path, theirs, 2017)["shots"].tolist() == [1, 0]
+    duckdb.execute(f"COPY (SELECT 1 AS x) TO '{store / '2017-18.parquet'}'")
+    with pytest.raises(ValueError, match="differs from its receipt"):
+        factors.counts(data, tmp_path, theirs, 2017)
 
 
 def test_counts_need_the_build_that_the_panel_names(tmp_path: Path) -> None:

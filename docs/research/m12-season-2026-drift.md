@@ -8,13 +8,13 @@ The #864 replay through 21 December had two biases: every candidate favoured the
 
 **The totals bias is a real change in play, mostly pace. The home bias is within noise.** The numbers
 below are regular-season box scores, each season's first 452 games, which is where 2026-27 stood
-after 22 December. Neutral-site games are left out of the home margin.
+after 23 December. Neutral-site games are left out of the home margin.
 
 | Season | Home margin | Home wins | Total points | Total, rest of season |
 | --- | --- | --- | --- | --- |
 | 2021-22 | 1.96 ± 0.70 | 54.6% | 215.8 | 224.4 |
-| 2022-23 | 3.26 ± 0.62 | 61.3% | 226.3 | 231.1 |
-| 2023-24 | 2.58 ± 0.69 | 56.6% | 230.8 | 227.0 |
+| 2022-23 | 3.29 ± 0.62 | 61.4% | 226.3 | 231.1 |
+| 2023-24 | 2.52 ± 0.69 | 56.8% | 230.8 | 227.0 |
 | 2024-25 | 1.82 ± 0.71 | 55.5% | 225.8 | 228.7 |
 | 2025-26 | 1.65 ± 0.72 | 55.2% | 233.3 | 230.0 |
 | **2026-27** | **0.99 ± 0.73** | **50.3%** | **225.2** | not played |

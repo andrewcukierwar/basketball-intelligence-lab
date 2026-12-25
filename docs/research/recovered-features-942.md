@@ -10,7 +10,7 @@ and shot counts that every other season since 2004-05 had. They come from the re
 | --- | --- |
 | `<season>/issue-935-recovery-v1-rows` | RAPM rows, with the canonical settings |
 | `features-v2-2` | One feature store of 23 seasons |
-| `possession-counts-v1` | Shots and free throws per possession for 2011-12, 2013-14 and 2017-18 |
+| `possession-counts-v1` | Shots and free throws per possession for the four seasons |
 
 `docs/research/recovered-seasons-v1.json` pins the builds and rows. To repeat it:
 
@@ -47,11 +47,15 @@ instead of 63.0%. 2017-18 itself still has this error, because no earlier season
 ## Four-factor counts
 
 The rating panel numbers its possessions by the builds that it was made from, so the counts use those
-builds. All 614,629 panel possessions of the three seasons have counts, and each possession's points
+builds. All 827,654 panel possessions of the four seasons have counts, and each possession's points
 are possible from its shots and free throws. In 2016-17 the same method gives the existing
 `xpm-possessions-v3` numbers for all but 134 of 215,884 possessions.
 
-The website's four-factor split had estimated these seasons from their points. With real counts, the
+The website refuses counts that were not made from the panel's own build: another build of 2017-18
+matches 204,283 of the 204,330 possessions, 7,211 of them with other counts.
+
+The website's four-factor split starts in 2005-06, and had estimated 2011-12, 2013-14 and 2017-18 from
+their points. With real counts, the
 split for the night of 23 December changes little: every factor and side correlates at 0.994 or more
 with the old one, and the largest change is about 0.5 points per 100.
 
