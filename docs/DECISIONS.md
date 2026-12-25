@@ -2004,3 +2004,12 @@ V2 remains the event source of record.
 - **Why:** 2017-18 rose from 85.5% to 99.4% of regular-season games, and 2026-27 from 86.3% to 97.8%, without changing a check. Lineups agree with the NBA's rotation feed within 5.1 seconds per player in every recovered season.
 - **Limits:** 2017-18 is close to the limit, at 0.096% unresolved. This makes seasons eligible and adds none to a training set. ADR-0068 and every frozen model keep their inputs.
 - **Links:** [results and method](research/possession-recovery-m15.md), [#933](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/933), [#935](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/935), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)
+
+## ADR-0125 — A second feature store with the recovered seasons (#942)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original.
+- **Decision:** `features-v2-2` holds 23 seasons: the four recovered ones, the ten whose shot model learns from them, built again, and links for the other nine. New work should use it. `features-v2-1-audited` stays as it is for the frozen models. The website's four factors read `possession-counts-v1` for the seasons that `xpm-possessions-v3` lacks, and only if it was made from the rating panel's own build.
+- **Why:** The shot model improves in seven of nine comparable seasons, most in 2018-19 (Brier 0.2308 to 0.2276).
+- **Limits:** No model was trained again. Using the new store in a model needs its own protocol.
+- **Links:** [results](research/recovered-features-942.md), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)

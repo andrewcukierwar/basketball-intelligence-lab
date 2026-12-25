@@ -47,6 +47,29 @@ def test_zone(x: int, y: int, three: bool, area: str, band: str) -> None:
     assert live.zone(x, y, three) == (area, band)
 
 
+@pytest.mark.parametrize(
+    ("x", "y", "three", "area"),
+    [
+        (0, 30, False, "Center(C)"),
+        (100, 50, False, "Right Side(R)"),
+        (-100, 50, False, "Left Side(L)"),
+        (0, 120, False, "Center(C)"),
+        (100, 170, False, "Right Side Center(RC)"),
+        (-100, 170, False, "Left Side Center(LC)"),
+        (180, -20, False, "Right Side(R)"),
+        (-180, -20, False, "Left Side(L)"),
+        (0, 260, True, "Center(C)"),
+        (150, 210, True, "Right Side Center(RC)"),
+        (-240, 90, True, "Left Side Center(LC)"),
+        (-225, 10, True, "Left Side(L)"),
+        (225, 10, True, "Right Side(R)"),
+        (0, 600, True, "Back Court(BC)"),
+    ],
+)
+def test_area(x: int, y: int, three: bool, area: str) -> None:
+    assert live.area(x, y, *live.zone(x, y, three)) == area
+
+
 def play(number: int, kind: str, person: int = 0, clock: str = "PT05M00.00S") -> dict[str, Any]:
     return {
         "game_id": "0022600001", "period": 1, "clock": clock, "action_type": kind,
@@ -119,7 +142,7 @@ def main(tmp_path: Path) -> Path:
     root = tmp_path / "main"
     for relative in (
         f"{ext.SPLITS}/2025-26/x", f"{ext.CONTEXT}/manifest.json", f"{ext.DRAFT}/manifest.json",
-        "raw/2025-26/issue/x", "processed/other/x", f"{ext.SDV}/espn/nba_schedule_2026.parquet",
+        f"{ext.FIELDS}/game_flags.parquet", "raw/2025-26/issue/x", "processed/other/x", f"{ext.SDV}/espn/nba_schedule_2026.parquet",
         ext.COPIES["espn_schedule"],
     ):  # fmt: skip
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -136,7 +159,8 @@ def test_overlay_shows_the_old_files_and_never_writes_through_them(
     assert (data / "processed/other").is_symlink()
     assert not (data / ext.SPLITS).is_symlink()
     assert not (data / ext.DRAFT / "manifest.json").is_symlink()
-    for relative in (f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"]):
+    for relative in (f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"],
+                     f"{ext.FIELDS}/game_flags.parquet"):  # fmt: skip
         assert (data / relative).is_symlink()
         ext._place(data, relative).write_text("new")
         assert (data / relative).read_text() == "new"
@@ -147,7 +171,45 @@ def test_overlay_shows_the_old_files_and_never_writes_through_them(
             ext._place(data, relative)
     assert set(ext._files(data)) == {
         f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"], f"{ext.DRAFT}/manifest.json",
+        f"{ext.FIELDS}/game_flags.parquet",
     }  # fmt: skip
+
+
+def test_fields_name_neutral_sites_cup_stages_and_fouls_drawn(tmp_path: Path) -> None:
+    data, capture = tmp_path / "data", tmp_path / "capture"
+    write(capture / "schedule.parquet",
+          "SELECT * FROM (VALUES ('0022600001', DATE '2026-11-07', 100), ('0062600001', DATE '2026-12-11', 99), "
+          "('0022600003', DATE '2026-12-20', 98), ('0022600004', DATE '2026-12-21', NULL), "
+          "('0022600005', DATE '2026-12-30', 97)) t(game_id, game_date, home_pts)")  # fmt: skip
+    espn = ("SELECT * FROM (VALUES (1, true, 'NBA Mexico City Game'), "
+            "(2, true, 'NBA Cup {}'), (3, false, '')) t(game_id, neutral_site, notes_headline)")  # fmt: skip
+    write(capture / "espn_schedule.parquet", espn.format("Championship"))
+    write(data / ext.COPIES["schedule_crosswalk"],
+          "SELECT *, 1 AS match_confidence FROM (VALUES ('0022600001', '1'), ('0062600001', '2')) "
+          "t(nba_game_id, espn_game_id)")  # fmt: skip
+    write(data / ext.SNAPSHOT / "player_game_logs.parquet",
+          "SELECT '0022600001' AS game_id, 7 AS player_id, 1 AS team_id, 4 AS pfd, 2 AS pf")  # fmt: skip
+    made = ext._fields(data, capture, date(2026, 12, 24))
+    # A game that ESPN's list lacks is counted, never called a home game.
+    assert (made["games"], made["games_without_flags"], made["neutral"], made["cup"]) == (
+        3,
+        1,
+        2,
+        1,
+    )
+    assert (made["fouls_drawn"], made["fouls_committed"], made["without_fouls_drawn"]) == (4, 2, 0)
+    rows = duckdb.sql(
+        f"SELECT * FROM '{data / ext.FIELDS / 'game_flags.parquet'}' ORDER BY game_date"
+    ).fetchall()
+    assert rows[0][2:] == (True, "NBA Mexico City Game", None)
+    assert rows[1][2:] == (True, "NBA Cup Championship", "final")
+    assert rows[2][2:] == (None, None, None)
+    # A stage nobody has named yet is reported, and the build goes on.
+    write(capture / "espn_schedule.parquet", espn.format("Something New"))
+    for name in ("game_flags", "fouls_drawn"):
+        (data / ext.FIELDS / f"{name}.parquet").unlink()
+    made = ext._fields(data, capture, date(2026, 12, 24))
+    assert made["cup_games_with_unknown_stage"] == ["0062600001"] and made["cup"] == 0
 
 
 def test_a_changed_file_or_record_is_refused(tmp_path: Path) -> None:

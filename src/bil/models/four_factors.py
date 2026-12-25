@@ -106,15 +106,15 @@ FROM read_parquet(?)
 """
 
 
-def table_counts(tables: Path, rows: Path) -> dict[str, Any]:
-    """Counts from one season's play-by-play tables."""
+def table_counts(tables: Path, rows: Path | None = None) -> dict[str, Any]:
+    """Counts from one season's play-by-play tables, for the possessions in ``rows`` or for all."""
     with duckdb.connect() as db:
         for view, path in (
             ("event", tables / "event.parquet"),
             ("actor", tables / "event_actor.parquet"),
             ("possession", tables / "possession.parquet"),
             ("allocation", tables / "score_allocation.parquet"),
-            ("model_row", rows / "model_row.parquet"),
+            ("model_row", rows / "model_row.parquet" if rows else tables / "possession.parquet"),
         ):
             name = str(path).replace("'", "''")
             db.execute(f"CREATE VIEW {view} AS SELECT * FROM read_parquet('{name}')")
@@ -126,6 +126,15 @@ def build_counts(path: Path) -> dict[str, Any]:
     """Counts from one season of the expected-points build (#352)."""
     with duckdb.connect() as db:
         found: dict[str, Any] = db.execute(BUILD_SQL, [str(path)]).fetchnumpy()
+    return found
+
+
+def stored_counts(path: Path) -> dict[str, Any]:
+    """Counts that ``table_counts`` made earlier (``bil.features.recovered``)."""
+    with duckdb.connect() as db:
+        found: dict[str, Any] = db.execute(
+            "SELECT * FROM read_parquet(?)", [str(path)]
+        ).fetchnumpy()
     return found
 
 

@@ -222,7 +222,9 @@ def check_live(runs: Path, now: datetime) -> tuple[dict[str, Any], list[str]]:
         coverage = _find(summary["possessions"], "regular")
         share = coverage["accepted"] / coverage["expected"]
         counts = {k: v for k, v in summary["matchups"].items() if isinstance(v, int)}
-        missing = counts["missing"] / sum(counts.values())
+        # The newest night's matchups are often published later, which is not a fault.
+        late = summary["matchups"].get("not_yet_published", {}).get("missing", 0)
+        missing = (counts["missing"] - late) / sum(counts.values())
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         return facts, [*problems, f"the season of {played[-1].name} has no summary: {error!r}"]
     facts.update(games_accepted=round(share, 4), matchups_missing=round(missing, 4))

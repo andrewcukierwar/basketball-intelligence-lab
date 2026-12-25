@@ -284,8 +284,29 @@ def _clock(text: str) -> tuple[int, int]:
     return int(minutes), int(float(seconds))
 
 
+# Where each distance band is cut, in degrees counterclockwise from the shooter's right.
+_AREAS = {
+    "8-16 ft.": ((60, "Right Side(R)"), (120, "Center(C)")),
+    "16-24 ft.": ((36, "Right Side(R)"), (72, "Right Side Center(RC)"), (108, "Center(C)"),
+                  (144, "Left Side Center(LC)")),
+    "24+ ft.": ((72, "Right Side Center(RC)"), (108, "Center(C)"), (181, "Left Side Center(LC)")),
+}  # fmt: skip
+
+
+def area(x: int, y: int, basic: str, band: str) -> str:
+    """The NBA's shot area. The rule gave the archive's own area for all 858,967 shots tested."""
+    if band == "Back Court Shot":
+        return "Back Court(BC)"
+    if basic in ("Left Corner 3", "Right Corner 3"):
+        return "Left Side(L)" if basic == "Left Corner 3" else "Right Side(R)"
+    if band == "Less Than 8 ft.":
+        return "Center(C)"
+    angle = math.degrees(math.atan2(y, x)) if y >= 0 else 0.0 if x > 0 else 180.0
+    return next((name for cut, name in _AREAS[band] if angle < cut), "Left Side(L)")
+
+
 def shot_row(play: Mapping[str, Any], day: str, home: str, away: str) -> list[Any]:
-    """One field-goal attempt in the archive's shot-detail columns. ``SHOT_ZONE_AREA`` is blank."""
+    """One field-goal attempt in the archive's shot-detail columns."""
     x, y, three = int(play["x_legacy"]), int(play["y_legacy"]), int(play["shot_value"]) == 3
     basic, band = zone(x, y, three)
     made = play["shot_result"] == "Made"
@@ -295,7 +316,8 @@ def shot_row(play: Mapping[str, Any], day: str, home: str, away: str) -> list[An
         "Shot Chart Detail", play["game_id"].lstrip("0"), play["action_number"],
         play["person_id"], play["player_name"], play["team_id"], play["team_tricode"],
         play["period"], *_clock(play["clock"]), "Made Shot" if made else "Missed Shot",
-        play["sub_type"], "3PT Field Goal" if three else "2PT Field Goal", basic, "", band,
+        play["sub_type"], "3PT Field Goal" if three else "2PT Field Goal", basic,
+        area(x, y, basic, band), band,
         math.isqrt(x * x + y * y) // 10, x, y, 1, int(made), day, home, away,
     ]  # fmt: skip
 

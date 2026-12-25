@@ -46,6 +46,7 @@ AGES = "processed/player-age-v2-2026-11-29"
 DRAFT = "raw/nba-draft-2026-12-07"
 SDV = "raw/m12-sdv"
 PRIOR_MATCHUPS = "raw/defensive-tracking-refresh-2026-11-29/game_matchups_2026.parquet"
+FIELDS = "processed/season-fields-v1"
 PANEL_CACHE = "panel-cache-v2"
 # Copied from the capture as they are; name -> path below the data folder.
 COPIES = {
@@ -73,7 +74,7 @@ def _q(path: Path) -> str:
 def overlay(main: Path, data: Path) -> None:
     """Mirror ``main`` as symlinks, with real folders wherever this season adds a file."""
     data.mkdir(parents=True)
-    ours = {SNAPSHOT, PILOT, SPLITS, FEATURES, MATCHUPS, CONTEXT, ROSTER, AGES}
+    ours = {SNAPSHOT, PILOT, SPLITS, FEATURES, MATCHUPS, CONTEXT, ROSTER, AGES, FIELDS}
     real = {Path(p).parent for p in (*COPIES.values(), SNAPSHOT, PILOT)}
     real |= {Path(p) for p in ours - {SNAPSHOT, PILOT}}
     real |= {parent for p in real for parent in p.parents}
@@ -175,7 +176,78 @@ def _matchups(data: Path, capture: Path, cutoff: date) -> dict[str, Any]:
             f"TO {_q(out)}"
         )
         rows = db.sql("SELECT status, count(*) FROM defender_game GROUP BY 1").fetchall()
-    return {str(k): int(v) for k, v in sorted(rows)}
+        # The source publishes a night's matchups later than its box scores.
+        late = db.sql("""
+            SELECT count(*) FROM defender_game WHERE status = 'missing'
+            AND game_date::DATE = (SELECT max(game_date::DATE) FROM defender_game)
+        """).fetchall()[0][0]
+    counts: dict[str, Any] = {str(k): int(v) for k, v in sorted(rows)}
+    return counts | {"not_yet_published": {"missing": int(late)}}
+
+
+def _fields(data: Path, capture: Path, through: date) -> dict[str, Any]:
+    """Facts that the frozen tables have no place for: ``game_flags`` and ``fouls_drawn`` (#933).
+
+    ESPN's schedule names the neutral sites and the NBA Cup's stages. The official box score has
+    each player's fouls drawn, but no source says which foul it was.
+    """
+    flags = _place(data, f"{FIELDS}/game_flags.parquet")
+    flags.parent.mkdir(parents=True, exist_ok=True)
+    drawn = _place(data, f"{FIELDS}/fouls_drawn.parquet")
+    logs = _q(data / SNAPSHOT / "player_game_logs.parquet")
+    with duckdb.connect() as db:
+        db.read_parquet(str(capture / "schedule.parquet")).create_view("schedule")
+        db.read_parquet(str(capture / "espn_schedule.parquet")).create_view("espn")
+        db.read_parquet(str(data / COPIES["schedule_crosswalk"])).create_view("x")
+        db.execute(
+            """
+            CREATE TABLE flags AS
+            WITH played AS (
+                SELECT DISTINCT game_id, game_date::DATE AS game_date FROM schedule
+                WHERE left(game_id, 3) IN ('002', '004', '005', '006') AND home_pts IS NOT NULL
+            ),
+            match AS (
+                SELECT x.nba_game_id AS game_id, bool_or(e.neutral_site) AS neutral_site,
+                       max(e.notes_headline) AS headline
+                FROM x JOIN espn e ON e.game_id::VARCHAR = x.espn_game_id::VARCHAR
+                WHERE x.match_confidence = 1
+                GROUP BY 1 HAVING count(DISTINCT e.game_id) = 1
+            )
+            SELECT game_id, game_date, neutral_site, nullif(headline, '') AS event,
+                   CASE WHEN headline LIKE 'NBA Cup%' THEN
+                       CASE WHEN headline LIKE '%Group%' THEN 'group'
+                            WHEN headline LIKE '%Quarterfinal%' THEN 'quarterfinal'
+                            WHEN headline LIKE '%Semifinal%' THEN 'semifinal'
+                            WHEN headline LIKE '%Championship%' THEN 'final' END
+                   END AS cup_stage
+            FROM played LEFT JOIN match USING (game_id) WHERE game_date <= ? ORDER BY game_id
+            """,
+            [through],
+        )
+        db.execute(
+            f"CREATE TABLE drawn AS SELECT game_id, player_id, team_id, pfd::INTEGER AS fouls_drawn,"
+            f" pf::INTEGER AS fouls_committed FROM {logs} ORDER BY game_id, team_id, player_id"
+        )
+        # A new headline must not stop the nightly build: no forecast reads these flags.
+        unnamed = db.sql(
+            "SELECT game_id FROM flags WHERE event LIKE 'NBA Cup%' AND cup_stage IS NULL ORDER BY 1"
+        ).fetchall()
+        db.execute(f"COPY flags TO {_q(flags)}")
+        db.execute(f"COPY drawn TO {_q(drawn)}")
+        games, unknown, neutral, cup = db.sql(
+            "SELECT count(*), count(*) - count(neutral_site), count_if(neutral_site), "
+            "count(cup_stage) FROM flags"
+        ).fetchall()[0]
+        rows, blank, total, committed = db.sql(
+            "SELECT count(*), count(*) - count(fouls_drawn), sum(fouls_drawn), "
+            "sum(fouls_committed) FROM drawn"
+        ).fetchall()[0]
+    return {
+        "games": games, "games_without_flags": unknown, "neutral": neutral, "cup": cup,
+        "cup_games_with_unknown_stage": [g for (g,) in unnamed],
+        "player_games": rows, "without_fouls_drawn": blank, "fouls_drawn": int(total or 0),
+        "fouls_committed": int(committed or 0),
+    }  # fmt: skip
 
 
 def fill_crosswalk(crosswalk: Path, capture: Path, through: date) -> list[str]:
@@ -505,6 +577,7 @@ def build(
     summary["games_matched_here"] = fill_crosswalk(
         data / COPIES["schedule_crosswalk"], capture, through
     )
+    summary["fields"] = _fields(data, capture, through)
     _draft(data, main, capture)
     summary["ages"], names = _ages(data, main, capture)
     with duckdb.connect() as db:
