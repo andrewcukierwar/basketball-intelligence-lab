@@ -73,7 +73,7 @@ def test_labels_are_cleaned_without_inventing_plays() -> None:
     [kept], said = clean_labels([clear])
     assert kept.fields["subType"] == "Free Throw Clear Path 2 of 2"
     assert kept.fields["description"] == "Davis Free Throw Clear Path 1 of 1"
-    assert said == ["3 is Free Throw Clear Path 2 of 2"]
+    assert said == ["3 is Free Throw Clear Path 2 of 2 (one throw, coded as a trip's last)"]
     empty, lane = act(4, "3:00", "Violation"), act(5, "3:00", "Violation", "Lane", "Davis Lane")
     replay = act(6, "3:00", "Instant Replay", "Overturn Ruling")
     assert clean_labels([empty, lane, replay]) == ([lane], ["4 is an empty violation"])

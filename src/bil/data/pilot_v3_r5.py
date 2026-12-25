@@ -51,7 +51,7 @@ from bil.data.pilot_v3_native import (
 )
 from bil.data.pilot_v3_r4 import R4_VERSION, ClockOffer, livedata_clocks, map_bench, provenance
 
-R5_VERSION = f"{R4_VERSION}+v3-r5-2"
+R5_VERSION = f"{R4_VERSION}+v3-r5-3"
 # (player, in, out) in elapsed game milliseconds, by team.
 Rotation = Mapping[int, Sequence[tuple[int, int, int]]]
 MAX_ROTATION_GAP_MS = 2_000
@@ -189,7 +189,8 @@ def clean_labels(actions: Sequence[Action]) -> tuple[list[Action], list[str]]:
         elif label is not None:
             text = text.replace("Free Throw", label)
         if label is not None:
-            repairs.append(f"{number} is {label}")
+            single = " (one throw, coded as a trip's last)" if "Clear Path" in label else ""
+            repairs.append(f"{number} is {label}{single}")
             fields = {**action.fields, "subType": label, "description": text}
             action = Action(action.line, fields)
         out.append(action)

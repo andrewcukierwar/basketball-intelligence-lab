@@ -291,8 +291,9 @@ def test_tellings_agree_unless_the_ball_plays_or_players_differ() -> None:
     assert both.agrees(telling(x=8000, y=9000), known)
     assert not both.agrees(telling(z=17_000), known)
     assert not both.agrees(telling(x=17_000), known)
-    assert both.agrees(telling(), known)  # no time passed, so no one played it
+    assert not both.agrees(telling(), known)
     one = telling(x=17_000)
+    assert one.agrees(telling(), known)  # no time passed in the other
     assert one.agrees(telling(x=12_000), known)  # the same players throughout
     assert not one.agrees(telling("b", x=17_000), known)
     # A play that only one reconstruction has decides nothing.
@@ -469,6 +470,17 @@ def test_an_unresolved_neighbour_hides_no_resolved_contradiction() -> None:
     # Where all it resolves agrees, its unresolved rest is no claim.
     same = told(1, (1, 2, "a", "accepted"), (2, 3, "a", "unresolved"))
     assert not pr._disputed(chosen, same, {})
+    # The same team and plays, but the score of event 1 for other lineups: a claim.
+    for candidate, stint in ((chosen, 1), (same, 2)):
+        candidate.rows["stint"] = [
+            {"period": 1, "stint_seq": n, "start_seq": 1, "home_lineup_id": five,
+             "away_lineup_id": "w", "start_elapsed_ms": 0, "end_elapsed_ms": 1}
+            for n, five in ((1, "h"), (2, "i"))
+        ]  # fmt: skip
+        candidate.rows["score_allocation"] = [
+            {"seq": 1, "possession_seq": 1, "credited_stint_seq": stint}
+        ]
+    assert pr._disputed(chosen, same, {})
     # A resolved possession that reaches past the chosen one is a claim.
     wide = told(1, (1, 2, "a", "unresolved"), (2, 4, "a", "accepted"))
     assert pr._disputed(chosen, wide, {})
@@ -484,6 +496,9 @@ def test_tellings_must_agree_on_lineups_and_credit() -> None:
     assert told(19_000, 1_000).agrees(told(18_000, 2_000), plays)
     assert not told(19_000, 1_000).agrees(told(1_000, 19_000), plays)
     assert not told(19_000, 1_000).agrees(told(19_000, 1_000, "y"), plays)
+    # A score that one of them gives to no possession is a difference too.
+    unscored = pr.Telling(1, "a", "accepted", plays, {("h", "w"): 20_000}, {})
+    assert not told(19_000, 1_000).agrees(unscored, plays)
 
 
 def test_line_score_repair_keeps_what_v3_said() -> None:

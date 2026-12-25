@@ -47,7 +47,7 @@ from bil.data.pilot_normalize import Row, Rows
 from bil.data.pilot_sources import sha256_file
 from bil.data.pilot_v3_native import SUFFIX, fold
 
-VERSION = "recovery-m15-3"
+VERSION = "recovery-m15-4"
 CHARLOTTE, NEW_ORLEANS = "1610612766", "1610612740"
 CHARLOTTE_YEARS = range(1996, 2002)
 ID_COLUMNS = tuple(f"PLAYER{n}{end}" for n in (1, 2, 3) for end in ("_ID", "_TEAM_ID"))
@@ -102,7 +102,7 @@ HELD_BALL_S, HELD_BY_BOTH_S, HELD_BALL_TURNOVERS = 6, 10, frozenset({"1", "2"})
 SHOT_CLOCK_S = 5
 # Rows that can stand between a miss and its rebound.
 BETWEEN = frozenset({"6", "7", "8", "9", "10", "11", "18"})
-# Reconstructions of a possession agree on its lineups within this many milliseconds.
+# Reconstructions of a possession may differ in who played it for this many milliseconds in all.
 LINEUP_MS = 2_000
 # Rows that say nothing about who has the ball, ignored when two reconstructions are compared.
 SILENT = frozenset({"substitution", "timeout", "replay", "other", "period_start", "period_end"})
@@ -1031,22 +1031,19 @@ class Telling:
     def agrees(self, other: Telling, known: Set[object]) -> bool:
         """Whether both say the same, judging only plays that both reconstructions have.
 
-        A team rebound of a dead ball may be missing from one. Lineups may differ for as long as
-        a clock is moved by a second or so, but every score must be credited to the same ones.
+        A team rebound of a dead ball may be missing from one. The time played by each lineup may
+        differ by ``LINEUP_MS`` over the whole possession, however many substitutions it has, but
+        every score must be credited to the same lineups.
         """
         if (self.period, self.offense, self.status) != (other.period, other.offense, other.status):
             return False
         if self.plays & known != other.plays & known:
             return False
-        if any(
-            self.credited[e] != other.credited[e] for e in self.credited.keys() & other.credited
-        ):
+        if not self.same_credit(other):
             return False
-        if not self.played or not other.played:
-            return True
         fives = self.played.keys() | other.played.keys()
-        if len(fives) == 1:
-            return True
+        if len(fives) <= 1:
+            return True  # the same players throughout, however long it took
         apart = sum(abs(self.played.get(f, 0) - other.played.get(f, 0)) for f in fives)
         return apart <= 2 * LINEUP_MS
 
@@ -1054,8 +1051,15 @@ class Telling:
         """Whether ``other`` gives a play of this possession to another one or another team."""
         mine, theirs = self.plays & known, other.plays & known
         return bool(mine & theirs) and (
-            (self.period, self.offense) != (other.period, other.offense) or not theirs <= mine
+            (self.period, self.offense) != (other.period, other.offense)
+            or not theirs <= mine
+            or not self.same_credit(other)
         )
+
+    def same_credit(self, other: Telling) -> bool:
+        """Whether plays in both score for the same lineups, or in both for no possession."""
+        shared = self.plays & other.plays
+        return all(self.credited.get(e) == other.credited.get(e) for e in shared)
 
 
 def _possessions(rows: Rows) -> dict[int, Telling]:
