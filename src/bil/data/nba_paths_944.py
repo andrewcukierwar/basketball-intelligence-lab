@@ -10,8 +10,8 @@ times and a few harmless headers. Answers, error texts and other headers are not
 hold cookies or this machine's address.
 
 **When it stops.** Each host's robots.txt is read first, and an address that it closes is not asked
-for. If the file is refused or cannot be read, the host is not asked at all, unless the maintainer
-adds ``--without-robots`` (RFC 9309 reads a refused file as no rules). After one 429, or two answers of
+for. If the file cannot be read, the host is not asked at all. If it is refused with 401 or 403, the
+maintainer can add ``--robots-refused-ok`` (RFC 9309 reads a refused file as no rules). After one 429, or two answers of
 401 or 403 over either protocol, the host is left alone. Two timeouts end one protocol only, because
 the difference between the protocols is what the check is for.
 """
@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import tempfile
 import time
@@ -30,7 +31,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlsplit
-from urllib.robotparser import RobotFileParser
 
 from bil.data.local_capture import default_headers_for
 from bil.data.maintainer_capture import guard
@@ -61,16 +61,16 @@ def _log(season: str, kind: str, league: str = "00") -> str:
     )  # fmt: skip
 
 
-#: name -> address and what a good answer holds: a list of tables, or one named part
+#: name -> address, the part that a good answer has, and what that part holds
 ADDRESSES = {
-    "control: player movement": (f"{STATS}/js/data/playermovement/NBA_Player_Movement.json", "NBA_Player_Movement"),  # noqa: E501
-    "live scoreboard": (f"{LIVE}/scoreboard/todaysScoreboard_00.json", "scoreboard"),
-    "live box score": (f"{LIVE}/boxscore/boxscore_{GAME}.json", "game"),
-    "live play-by-play": (f"{LIVE}/playbyplay/playbyplay_{GAME}.json", "game"),
-    "game log 1960-61 (#945)": (_log("1960-61", "Regular Season"), "resultSets"),
-    "game log preseason 2026-27 (#938)": (_log("2026-27", "Pre Season"), "resultSets"),
-    "G League game log 2016-17 (#674)": (_log("2016-17", "Regular Season", "20"), "resultSets"),
-    "hustle box score (#946)": (_stats("boxscorehustlev2", GameID=GAME), "boxScoreHustle"),
+    "control: player movement": (f"{STATS}/js/data/playermovement/NBA_Player_Movement.json", "NBA_Player_Movement", "rows"),  # noqa: E501
+    "live scoreboard": (f"{LIVE}/scoreboard/todaysScoreboard_00.json", "scoreboard", "gameDate"),
+    "live box score": (f"{LIVE}/boxscore/boxscore_{GAME}.json", "game", "gameId"),
+    "live play-by-play": (f"{LIVE}/playbyplay/playbyplay_{GAME}.json", "game", "gameId"),
+    "game log 1960-61 (#945)": (_log("1960-61", "Regular Season"), "resultSets", "rowSet"),
+    "game log preseason 2026-27 (#938)": (_log("2026-27", "Pre Season"), "resultSets", "rowSet"),
+    "G League game log 2016-17 (#674)": (_log("2016-17", "Regular Season", "20"), "resultSets", "rowSet"),
+    "hustle box score (#946)": (_stats("boxscorehustlev2", GameID=GAME), "boxScoreHustle", "gameId"),
     "shot clock splits 2025-26 (#673)": (
         _stats(
             "leaguedashplayerptshot", CloseDefDistRange="", College="", Conference="", Country="",
@@ -83,6 +83,7 @@ ADDRESSES = {
             StarterBench="", TeamID=0, TouchTimeRange="", VsConference="", VsDivision="", Weight="",
         ),
         "resultSets",
+        "rowSet",
     ),
 }  # fmt: skip
 
@@ -117,7 +118,7 @@ def ask(url: str, protocol: str) -> Result:
         }  # fmt: skip
 
 
-def judge(result: Result, expected: str) -> str:
+def judge(result: Result, part: str, sign: str) -> str:
     """What one answer means. A cut-off answer never counts as good, whatever its status."""
     if result["status"] in REFUSED:
         return "refused"
@@ -129,25 +130,65 @@ def judge(result: Result, expected: str) -> str:
         found = json.loads(result["body"])
     except ValueError:
         return "not JSON"
-    part = found.get(expected) if isinstance(found, dict) else None
-    if expected == "resultSets":
-        tables = part if isinstance(part, list) else []
-        return "works" if any(isinstance(t, dict) and t.get("rowSet") for t in tables) else "empty"
-    return "works" if part else "empty"
+    held = found.get(part) if isinstance(found, dict) else None
+    if isinstance(held, list):
+        good = any(isinstance(t, dict) and t.get(sign) for t in held)
+    else:
+        value = held.get(sign) if isinstance(held, dict) else None
+        good = value == GAME if sign == "gameId" else bool(value)
+    return "works" if good else "empty"
 
 
-def rules(result: Result, without: bool) -> RobotFileParser | None:
-    """The host's rules, or None if they cannot be known."""
-    parser = RobotFileParser()
-    text = result["body"].decode(errors="replace")
-    if result["status"] in (404, 410) and not result["curl_exit"]:
-        text = ""  # there is no such file, so there are no rules
-    elif result["status"] != 200 or result["curl_exit"] or "<html" in text.lower():
-        if not without or result["status"] == SLOW_DOWN:
-            return None
-        text = ""
-    parser.parse(text.splitlines())
-    return parser
+class Rules:
+    """A robots.txt for a client without a name of its own (RFC 9309, wildcards included)."""
+
+    def __init__(self, text: str) -> None:
+        self.lines: list[tuple[str, bool]] = []
+        agents: set[str] = set()
+        open_group = False
+        for line in text.removeprefix("\ufeff").splitlines():
+            name, mark, value = line.split("#")[0].partition(":")
+            name, value = name.strip().lower(), value.strip()
+            if not mark:
+                continue
+            if name == "user-agent":
+                agents = agents if open_group else set()
+                agents.add(value.lower())
+                open_group = True
+            elif name in ("allow", "disallow"):
+                open_group = False
+                if "*" in agents and value:
+                    self.lines.append((value, name == "allow"))
+
+    def allow(self, url: str) -> bool:
+        """The longest rule that fits decides, and between equals the one that allows."""
+        at = urlsplit(url)
+        path = f"{at.path}?{at.query}" if at.query else at.path
+        fits = [(len(rule), good) for rule, good in self.lines if self._fits(rule, path)]
+        return max(fits)[1] if fits else True
+
+    @staticmethod
+    def _fits(rule: str, path: str) -> bool:
+        body = ".*".join(re.escape(piece) for piece in rule.removesuffix("$").split("*"))
+        return re.match(body + ("$" if rule.endswith("$") else ""), path) is not None
+
+
+def rules(result: Result, refused_ok: bool) -> tuple[Rules | None, str]:
+    """The host's rules, or None if they cannot be known, and what was found."""
+    text = result["body"].decode("utf-8", errors="replace").removeprefix("\ufeff")
+    if result["curl_exit"]:
+        return None, "not readable"
+    if result["status"] in (404, 410):
+        return Rules(""), "no such file"
+    if result["status"] in (401, 403) and refused_ok:
+        return Rules(""), "refused, asked anyway"
+    page = "html" in result["headers"].get("content-type", "").lower() or text.lstrip()[:1] in (
+        "<",
+        "{",
+    )  # noqa: E501
+    if result["status"] != 200 or page:
+        return None, "not readable"
+    return Rules(text), "read"
 
 
 def route() -> str:
@@ -160,12 +201,12 @@ def route() -> str:
 def matrix(
     asker: Callable[[str, str], Result] = ask,
     sleep: Callable[[float], None] = time.sleep,
-    without_robots: bool = False,
+    robots_refused_ok: bool = False,
 ) -> list[Result]:
     rows: list[Result] = []
     refusals: Counter[str] = Counter()
     timeouts: Counter[tuple[str, str]] = Counter()
-    known: dict[str, RobotFileParser | None] = {}
+    known: dict[str, Rules | None] = {}
 
     def look(name: str, url: str, protocol: str) -> Result:
         if rows:
@@ -174,29 +215,28 @@ def matrix(
         rows.append({"name": name, "url": url, "asked": protocol, "at": utc_now(), **r})
         return rows[-1]
 
-    for host in dict.fromkeys(urlsplit(u).netloc for u, _ in ADDRESSES.values()):
+    for host in dict.fromkeys(urlsplit(u).netloc for u, _, _ in ADDRESSES.values()):
         r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2")
-        known[host] = rules(r, without_robots)
-        r["verdict"] = "read" if known[host] else "not readable"
+        known[host], r["verdict"] = rules(r, robots_refused_ok)
         refusals[host] += r["status"] in REFUSED
     for protocol in PROTOCOLS:
-        for name, (url, expected) in ADDRESSES.items():
+        for name, (url, part, sign) in ADDRESSES.items():
             host = urlsplit(url).netloc
             allowed = known[host]
             why = None
             if allowed is None:
                 why = "not asked: robots.txt not readable"
-            elif not allowed.can_fetch(default_headers_for(url)["User-Agent"], url):
+            elif not allowed.allow(url):
                 why = "closed by robots.txt"
             elif refusals[host] >= ENOUGH:
                 why = "not asked: host refuses"
             elif timeouts[host, protocol] >= ENOUGH:
-                why = "not asked: timeouts"
+                why = "not asked: no answers"
             if why:
                 rows.append({"name": name, "url": url, "asked": protocol, "verdict": why})
                 continue
             r = look(name, url, protocol)
-            r["verdict"] = judge(r, expected)
+            r["verdict"] = judge(r, part, sign)
             if r["verdict"] == "works" and SPOKEN.get(str(r["spoke"])) != protocol:
                 r["verdict"] = "works, but over another protocol"
             refusals[host] += ENOUGH if r["status"] == SLOW_DOWN else r["verdict"] == "refused"
@@ -222,7 +262,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("out", type=Path, help="a new folder for the report")
     parser.add_argument("--confirm-maintainer-run", action="store_true")
     parser.add_argument(
-        "--without-robots", action="store_true", help="also ask a host whose robots.txt is refused"
+        "--robots-refused-ok",
+        action="store_true",
+        help="also ask a host whose robots.txt is refused",
     )  # noqa: E501
     a = parser.parse_args(argv)
     guard(os.environ, a.confirm_maintainer_run, what="address check")
@@ -233,7 +275,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "HTTP2" not in curl:
         raise SystemExit("This machine's curl does not speak HTTP/2.")
     a.out.mkdir(parents=True)
-    rows = matrix(without_robots=a.without_robots)
+    rows = matrix(robots_refused_ok=a.robots_refused_ok)
     write_json(a.out / "report.json", {"system": platform.platform(), "interface": used, "curl": curl.splitlines()[:1], "rows": rows})  # noqa: E501  # fmt: skip
     print(show(rows))
 

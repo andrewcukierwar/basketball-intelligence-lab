@@ -517,7 +517,7 @@ BIL_MAINTAINER_CAPTURE=1 uv run python -m bil.data.nba_paths_944 data/raw/nba-pa
 ```
 
 It sends at most 20 requests, at least three seconds apart: each host's robots.txt, then nine addresses over HTTP/2 and again over HTTP/1.1. Nothing is retried. An address that robots.txt closes is
-not asked for. A host is left alone after one 429 or two answers of 401 or 403, and a protocol after two timeouts. It takes one to four minutes and prints a table. `report.json` holds the status, protocol,
+not asked for. A host is left alone after one 429 or two answers of 401 or 403, and a protocol after two timeouts or broken answers. It takes one to four minutes and prints a table. `report.json` holds the status, protocol,
 times and five harmless headers, and no cookies, addresses or page text.
 
 It refuses to start when the default route is a VPN interface. It cannot see every VPN, so check that yours is off.
@@ -529,4 +529,4 @@ It refuses to start when the default route is a VPN interface. It cannot see eve
 | Both are refused or time out | Keep the report for #944 and look at the licensed copies |
 | `empty` | The host answered without rows. Check the query before blaming the host |
 | `closed by robots.txt` | Not asked. Leave it |
-| `robots.txt not readable` | The host was not asked. `--without-robots` asks it anyway, which is your decision. RFC 9309 reads a refused file as no rules |
+| `robots.txt not readable` | The host was not asked. If the file was refused with 401 or 403, `--robots-refused-ok` asks the host anyway, which is your decision. RFC 9309 reads a refused file as no rules |

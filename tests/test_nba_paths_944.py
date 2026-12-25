@@ -82,30 +82,52 @@ def test_timeouts_end_one_protocol_only() -> None:
 
 
 @pytest.mark.parametrize(
-    "bad",
-    [answer(403, b"Access Denied"), answer(503), answer(0, b"", 28), answer(200, ROBOTS, 28),
-     answer(200, b"<!DOCTYPE html><HTML>check</HTML>")],
+    ("bad", "asked_anyway"),
+    [
+        (answer(403, b"Access Denied"), True), (answer(401), True), (answer(429), False), (answer(503), False),
+        (answer(0, b"", 28), False), (answer(200, ROBOTS, 28), False), (answer(403, b"", 28), False),
+        (answer(200, b"<title>Access Denied</title>"), False), (answer(302), False),
+        ({**answer(200, b"Access Denied"), "headers": {"content-type": "text/html"}}, False),
+    ],
 )  # fmt: skip
-def test_unknown_rules_mean_no_requests(bad: dict[str, Any]) -> None:
+def test_unknown_rules_mean_no_requests(bad: dict[str, Any], asked_anyway: bool) -> None:
     def reply(url: str, protocol: str) -> dict[str, Any]:
         return dict(bad) if url.endswith("robots.txt") else good(url, protocol)
 
     rows, asked, _ = run(reply)
     assert len(asked) == 2
     assert {r["verdict"] for r in rows} == {"not readable", "not asked: robots.txt not readable"}
-    _, asked, _ = run(reply, without_robots=True)
-    assert len(asked) == 20
+    rows, asked, _ = run(reply, robots_refused_ok=True)
+    assert len(asked) == (20 if asked_anyway else 2)
+    assert rows[0]["verdict"] == ("refused, asked anyway" if asked_anyway else "not readable")
 
 
 def test_missing_rules_and_closed_addresses() -> None:
     def reply(url: str, protocol: str) -> dict[str, Any]:
         if url.endswith("robots.txt"):
-            return answer(404) if "cdn" in url else answer(body=b"User-agent: *\nDisallow: /stats/")
+            return (
+                answer(404) if "cdn" in url else answer(body=b"User-agent: *\nDisallow: /stats/*")
+            )
         return good(url, protocol)
 
-    rows, asked, _ = run(reply, without_robots=True)
+    rows, asked, _ = run(reply)
     assert not any("/stats/" in u for u, _ in asked) and live(asked, "HTTP/2") == 3
     assert sum(r["verdict"] == "closed by robots.txt" for r in rows) == 10
+
+
+@pytest.mark.parametrize(
+    ("text", "open_"),
+    [
+        ("", True), ("User-agent: *\nDisallow:", True), ("User-agent: *\nDisallow: /", False),
+        ("\ufeffUser-agent: *\nDisallow: /", False), ("user-agent:*\ndisallow:/stats/*log # x", False),
+        ("User-agent: Bot\nDisallow: /", True), ("User-agent: Bot\nUser-agent: *\nDisallow: /", False),
+        ("User-agent: *\nDisallow: /stats\nAllow: /stats/league", True),
+        ("User-agent: *\nDisallow: /stats/a\nAllow: /", True), ("User-agent: *\nDisallow: /*Season=", False),
+        ("User-agent: *\nDisallow: /stats/leaguegamelog$", True), ("User-agent: *\nAllow: /x\n\nUser-agent: Bot\nDisallow: /", True),
+    ],
+)  # fmt: skip
+def test_robots_rules(text: str, open_: bool) -> None:
+    assert n.Rules(text).allow("https://h/stats/leaguegamelog?Season=1960-61") is open_
 
 
 def test_another_protocol_is_named() -> None:
@@ -115,22 +137,24 @@ def test_another_protocol_is_named() -> None:
 
 
 TABLE = b'{"resultSets": [{"rowSet": [[1]]}]}'
+SETS, PLAY = ("resultSets", "rowSet"), ("game", "gameId")
 
 
 @pytest.mark.parametrize(
     ("result", "expected", "verdict"),
     [
-        (answer(0, b"", 28), "game", "timeout"), (answer(200, TABLE, 28), "resultSets", "timeout"),
-        (answer(0, b"", 6), "game", "no whole answer"), (answer(200, TABLE, 18), "resultSets", "no whole answer"),
-        (answer(429), "game", "refused"), (answer(500), "game", "error"), (answer(302), "game", "error"),
-        (answer(200, b"<html>"), "game", "not JSON"), (answer(200, b"[1]"), "game", "empty"),
-        (answer(200, b'{"game": {}}'), "game", "empty"), (answer(200, b'{"game": {"a": 1}}'), "game", "works"),
-        (answer(200, TABLE), "resultSets", "works"), (answer(200, b'{"resultSets": [1]}'), "resultSets", "empty"),
-        (answer(200, b'{"resultSets": [{"rowSet": []}]}'), "resultSets", "empty"),
+        (answer(0, b"", 28), PLAY, "timeout"), (answer(200, TABLE, 28), SETS, "timeout"),
+        (answer(0, b"", 6), PLAY, "no whole answer"), (answer(200, TABLE, 18), SETS, "no whole answer"),
+        (answer(429), PLAY, "refused"), (answer(500), PLAY, "error"), (answer(302), PLAY, "error"),
+        (answer(200, b"<html>"), PLAY, "not JSON"), (answer(200, b"[1]"), PLAY, "empty"),
+        (answer(200, b'{"game": {"a": 1}}'), PLAY, "empty"), (answer(200, b'{"game": {"gameId": "1"}}'), PLAY, "empty"),
+        (answer(200, b'{"game": {"gameId": "0022500001"}}'), PLAY, "works"),
+        (answer(200, TABLE), SETS, "works"), (answer(200, b'{"resultSets": [1]}'), SETS, "empty"),
+        (answer(200, b'{"resultSets": [{"rowSet": []}]}'), SETS, "empty"),
     ],
 )  # fmt: skip
-def test_verdicts(result: dict[str, Any], expected: str, verdict: str) -> None:
-    assert n.judge(result, expected) == verdict
+def test_verdicts(result: dict[str, Any], expected: tuple[str, str], verdict: str) -> None:
+    assert n.judge(result, *expected) == verdict
 
 
 @pytest.fixture
