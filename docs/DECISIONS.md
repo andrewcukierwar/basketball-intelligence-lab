@@ -2036,6 +2036,18 @@ V2 remains the event source of record.
 - **Limits:** The history starts on September 30, 2026. No forecasting model is fitted or chosen on 2026-27; the audit's two small regressions only describe the shot report.
 - **Links:** [audit](research/mirror-tables-936.md), [protocol](research/assignment-difficulty-936-protocol.md), [#936](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/936), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)
 
+## ADR-0128 — One injury ledger, and absence reasons in minutes models (#937)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original (ledger), Experimental (minutes).
+- **Decision:**
+  - `injury-unified-v1` is the pregame injury history of 2018-19 to 2025-26. A team that had not submitted its report is a submission state, not a player without an id.
+  - New minutes models should use the reasons of a player's earlier absences. ADR-0094's severity tiers are not a model input, and availability stays inside the one minutes model.
+  - No v10 margin input changes.
+- **Why:** Reasons lowered the error of projected minutes at both cutoffs and in both periods. Severity and the split into two models failed the same rules, and no arm improved margins.
+- **Limits:** Retrospective evidence. #170 and every sealed or enrolled forecast keep their inputs.
+- **Links:** [results](research/absence-reasons-937.md), [#937](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/937)
+
 ## ADR-0129 — Preseason games set opening-night minutes (#938)
 
 - **Date:** 2026-12-24
