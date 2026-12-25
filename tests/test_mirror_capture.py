@@ -40,6 +40,7 @@ class FakeMirror:
         self.tags = {
             "nba_stats_game_matchups": ["game_matchups_2027.parquet"],
             "nba_stats_hustle": ["leaguehustlestatsplayer_regular-season_totals_2027.parquet"],
+            "nba_stats_game_report_shots": [],  # optional: a missing file is no gap
             "nba_stats_leaguedash": ["player_tracking_defense_2027.parquet"],
             "nba_stats_rosters": ["rosters_2027.parquet"],
         }
@@ -95,7 +96,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     root, mirror = tmp_path / "store", FakeMirror(tmp_path)
     summary = run(root, mirror, T1)
     assert summary["failures"] == []
-    assert summary["requests"] == 24 == len(mirror.urls)
+    assert summary["requests"] == 25 == len(mirror.urls)
     assert all(mc.host_allowed(u) and "nba.com" not in u for u in mirror.urls)
     capture = mc.load_mirror_capture(root, summary["capture"])
     assert capture.manifest_sha256 == summary["manifest_sha256"]
@@ -108,7 +109,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     assert capture.asset("shufinskiy:datasets-tree") is not None
     assert codes(summary) == {"first_capture"}
     log = (root / "request-log.tsv").read_text().splitlines()
-    assert len(log) == 25 and log[0].startswith("utc\thost")
+    assert len(log) == 26 and log[0].startswith("utc\thost")
 
 
 def test_rerun_is_idempotent_and_never_rewrites_earlier_captures(tmp_path: Path) -> None:
