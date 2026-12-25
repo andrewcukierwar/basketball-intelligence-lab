@@ -160,3 +160,13 @@ release. The published 2026–27 raw NBA stats bundle contained no GameRotation
 member. [2026–27 raw bundle](https://github.com/sportsdataverse/hoopR-nba-stats-raw/releases/download/nba-stats-raw-json/nba_stats_json_2027.tar.gz)
 [LeagueDash release](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_leaguedash)
 [SportsDataverse tag inventory](https://github.com/sportsdataverse/.github/blob/main/status/ecosystem.md)
+
+## Before the NBA, and draft picks (#939)
+
+Private research use, never committed. [Results](research/rookie-lines-939.md), [picks](research/pick-incentive-939.md).
+
+| Source | License | Pin | Use |
+| --- | --- | --- | --- |
+| [KonstantinosLaloudakis/euroleague-analytics](https://github.com/KonstantinosLaloudakis/euroleague-analytics), `data_cache/pbp_*` and `schedule_*` | MIT (the copy; the plays are the league's) | Commit `622f4472` | `bil.data.euroleague_939` |
+| [hoopR-nba-stats-raw](https://github.com/sportsdataverse/hoopR-nba-stats-raw), `playerindex/2027` and `draftcombinestats` | As above | Commit `0e62f44f` | `bil.data.college_links_939` |
+| Wikipedia, "2005 NBA draft" to "2026 NBA draft" | CC BY-SA 4.0 | Revision ids in the build's manifest | `bil.data.draft_picks_939` |

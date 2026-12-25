@@ -171,6 +171,9 @@ def combine(quarantine: Sequence[Row], names: Mapping[tuple[int, int], str], pla
         timely = [p for p in same if 0 <= debut(players[p]) - 1 - r["draft_year"] <= COMBINE_WAIT]
         fits = []
         for p in timely:
+            if p == r["player_id"]:
+                fits.append(p)  # his own id, which #674's list of players lacked
+                continue
             tall = inches(players[p]["HEIGHT"])
             if tall and barefoot and TALLER[0] <= tall - barefoot <= TALLER[1]:
                 fits.append(p)

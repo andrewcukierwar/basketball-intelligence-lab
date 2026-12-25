@@ -2069,3 +2069,16 @@ V2 remains the event source of record.
 - **Why:** The league's host answered 403. On 120 games ESPN's plays give the same final score in 118, the same team fouls everywhere and the same margin 99.5% of the time.
 - **Limits:** Delay and corrections during real games are not measured. The export starts once the maintainer updates the live runner's version.
 - **Links:** [check](research/m13-inplay.md), [guide](site.md), [#940](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/940), [#803](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/803)
+
+## ADR-0131 — Older college lines, EuroLeague lines and a pick ledger are kept as data, with no model change (#939)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original links, Experimental tests.
+- **Decision:**
+  - `college-links-939-v1` links players to college lines by full name and college, which must both be equal. It adds to `pre-nba-674` and does not replace it. It also holds the 24 Combine rows that belong to an NBA player.
+  - `euroleague-939-v1` counts EuroLeague plays from an MIT-licensed copy. A game counts only if its points agree with the league's running score.
+  - `draft-picks-939-v1` says which first-round picks had left their team, from Wikipedia (CC BY-SA 4.0).
+  - v10 and the rookie priors do not change.
+- **Why:** Owning the pick adds nothing to being out of the race. New college lines do not improve rookie forecasts, and EuroLeague lines do so only within their uncertainty.
+- **Limits:** Pick protections and the 2027 draft are not covered. EuroLeague links rest on names. Other foreign leagues have no licensed copy.
+- **Links:** [picks](research/pick-incentive-939.md), [rookies](research/rookie-lines-939.md), [#939](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/939)
