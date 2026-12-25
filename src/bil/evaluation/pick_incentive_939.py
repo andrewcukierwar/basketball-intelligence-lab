@@ -138,6 +138,12 @@ def gone(picks: Path) -> set[tuple[int, int]]:
         )
 
 
+def protected(spring: Path) -> set[tuple[int, int]]:
+    """(season end, team) whose own pick was traded with a protection on March 1."""
+    with duckdb.connect() as db:
+        return set(db.execute("SELECT draft, team_id FROM read_parquet(?) WHERE protected", [str(spring)]).fetchall())  # noqa: E501  # fmt: skip
+
+
 def features(played: Sequence[Game], state: Mapping[tuple[int, int], str], left: set[tuple[int, int]]) -> FloatArray:  # noqa: E501  # fmt: skip
     """Home minus away: out and owning the pick, out without it, seed settled."""
     rows = []
@@ -214,6 +220,10 @@ def score(a: argparse.Namespace) -> dict[str, Any]:
     both, both_se = solve(x[old].sum(1, keepdims=True), error[old])
     beta, se = solve(x[old], error[old])
     settled, settled_se = solve(rest[old], error[old])
+    safe = protected(a.protections)
+    still = left - safe  # a protected pick rewards losing, whoever has it in the end
+    x4 = features(played, state, still)
+    guarded, guarded_se = solve(x4[old][:, :2], error[old])
     refit = np.full(real.size, np.nan)
     for y in (*CHOOSE, *LATER):
         now, past = good & (season == y), good & np.isin(season, range(min(OLD), y))
@@ -223,20 +233,26 @@ def score(a: argparse.Namespace) -> dict[str, Any]:
         "ledger": x @ beta,
         "refit": refit,
         "settled": rest @ settled,
+        "protections": x4[:, :2] @ guarded,
     }
     made: dict[str, Any] = {
         "elo": settings, "old_games": int(old.sum()), "team_games": team_games(played, state, left, old),
         "both": [float(both[0]), float(both_se[0])], "own": [float(beta[0]), float(se[0])],
         "gone": [float(beta[1]), float(se[1])],
         "settled": [float(settled[0]), float(settled_se[0])],
+        "protections": [guarded.tolist(), guarded_se.tolist()],
     }  # fmt: skip
     for name, years in (("choose", CHOOSE), ("later", LATER)):
         at = good & np.isin(season, years)
         own, own_se = solve(x3[at], error[at])
+        guard, guard_se = solve(x4[at], error[at])
         made[name] = {
             "games": int(at.sum()), "team_games": team_games(played, state, left, at),
             "v10_rmse": float(np.sqrt(np.mean(error[at] ** 2))),
             "v10_error_own_gone_settled": [own.tolist(), own_se.tolist()],
+            "v10_error_with_protections": [guard.tolist(), guard_se.tolist()],
+            "team_games_with_protections": team_games(played, state, still, at),
+            "protections_against_ledger": compare((error - arms["protections"])[at], (error - arms["ledger"])[at], pair[at]),
             "arms": {k: compare((error - v)[at], error[at], pair[at]) for k, v in arms.items()},
             "arms_by_week": {k: compare((error - v)[at], error[at], week[at])["ci95"] for k, v in arms.items()},  # noqa: E501
         }  # fmt: skip
@@ -245,7 +261,7 @@ def score(a: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    for flag in ("box", "schedule", "picks", "known", "shared"):
+    for flag in ("box", "schedule", "picks", "protections", "known", "shared"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
     print(json.dumps(score(parser.parse_args()), indent=1))
 
