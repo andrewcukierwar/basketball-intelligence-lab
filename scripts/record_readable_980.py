@@ -1,7 +1,7 @@
 """Local, single-instance launchd entry point for the approved 2026–27 paired shadow.
 
 Use the reviewed private runtime, never a checkout that changes between invocations.
-The first compatible refresh wins, even if injury reports are still incomplete.
+The first compatible nightly or refresh wins, even if injury reports are still incomplete.
 """
 
 from __future__ import annotations
@@ -60,7 +60,10 @@ def capture(
 def main() -> None:
     now = datetime.now(UTC)
     day = now.astimezone(ZoneInfo("America/New_York")).date()
-    result = tick(*(Path(x) for x in sys.argv[1:]), day)
+    # Expose the fixed cutoff to the local job monitor, but never allow an extension.
+    if sys.argv[5:] != ["--end", LAST.isoformat()]:
+        raise ValueError("unexpected season cutoff")
+    result = tick(*(Path(x) for x in sys.argv[1:5]), day)
     if result != "already processed":
         print(now.isoformat(), result, flush=True)
     if result == "expired" and os.environ.get("XPC_SERVICE_NAME") == LABEL:
