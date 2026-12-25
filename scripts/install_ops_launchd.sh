@@ -5,6 +5,7 @@
 #   pit-archive       keeps each file the live runner downloaded before it is pruned
 #   capture-movement  saves the NBA's transaction list every hour (contacts stats.nba.com)
 #   tipoff            forecasts again with announced starting fives (contacts cdn.nba.com)
+#   injury-quarters   saves the injury reports of :15, :30 and :45 (contacts ak-static.cms.nba.com)
 #
 # By default this only writes the plist to --render-dir and checks it. --install needs the
 # maintainer's written approval: it copies the committed code and loads the job. It refuses to
@@ -24,7 +25,8 @@ case "$job" in
   capture-movement) files=(src/bil/__init__.py src/bil/data/__init__.py
                            src/bil/data/local_capture.py src/bil/data/market_eval.py) ;;
   tipoff) files=(scripts/tipoff_job.py) ;;
-  *) echo "the job is ops-watchdog, pit-archive, capture-movement or tipoff" >&2; exit 64 ;;
+  injury-quarters) files=(scripts/injury_quarters.py) ;;
+  *) echo "the job is ops-watchdog, pit-archive, capture-movement, tipoff or injury-quarters" >&2; exit 64 ;;
 esac
 shift
 label="com.basketball-intelligence-lab.$job"
