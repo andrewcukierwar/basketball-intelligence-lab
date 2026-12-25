@@ -581,8 +581,13 @@ def replay(folder: Path, output: Path, fresh: bool = False) -> dict[str, Any]:
     run = json.loads((folder / "run.json").read_text())
     if run["nightly"] and prune.pruned(Path(run["nightly"])):
         raise RunError(f"the night behind {folder.name} was pruned; only its night can be replayed")
-    if sha256_file(folder / "config.json") != sealed_manifest(folder)["config_sha256"]:
+    sealed = sealed_manifest(folder)
+    if sha256_file(folder / "config.json") != sealed["config_sha256"]:
         raise RunError(f"the settings of {folder.name} changed after it was made")
+    if run["kind"] == "nightly":  # this receipt says which evidence the season was built with
+        receipt = folder / "steps/season.json"
+        if not receipt.is_file() or sha256_file(receipt) != sealed["steps"]["season"]:
+            raise RunError(f"the season receipt of {folder.name} changed after it was made")
     output.mkdir(parents=True)
     config = output / "config.json"
     config.write_text(json.dumps({

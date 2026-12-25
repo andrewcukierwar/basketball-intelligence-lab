@@ -27,6 +27,7 @@ import duckdb
 
 from bil.data import game_context, pilot, pilot_check, player_identity, rapm_rows, sdv_live
 from bil.data import pilot_sources as ps
+from bil.data.pilot_recovery import corrected_snapshot
 from bil.data.stint_split import build_season as build_splits
 from bil.features import defensive_tracking_v2, pbp
 from bil.models.lebron import luck
@@ -108,15 +109,20 @@ def _place(data: Path, relative: str) -> Path:
 # --- pieces -----------------------------------------------------------------
 
 
-def _possessions(data: Path, commit: str) -> dict[str, Any]:
-    """Pilot build, RAPM rows and accounting checks, in the 2025-26 silver configuration."""
+def _possessions(data: Path, commit: str, evidence: Path | None) -> dict[str, Any]:
+    """Pilot build, RAPM rows and accounting checks, in the 2025-26 silver configuration.
+
+    With the mirror's ``evidence`` it is the ``v3r5`` recovery build (ADR-0124), else ``v3r4``.
+    ``BUILD`` keeps its first name, because it is a path in every earlier night.
+    """
     snapshot, out = data / SNAPSHOT, data / PILOT
     sdv_live.admit(snapshot)
     manifest = pilot.build_pilot(
         snapshot,
         out,
         commit,
-        event_source="v3r4",
+        event_source="v3r5" if evidence else "v3r4",
+        recovery=evidence,
         control_ownership=True,
         same_clock_rule=True,
         free_throw_miss_rule=True,
@@ -125,11 +131,13 @@ def _possessions(data: Path, commit: str) -> dict[str, Any]:
     rapm_rows.build_rows(
         out, data / ROWS, commit, ps.sha256_file(out / "manifest.json"), conditional=True
     )
-    checks = pilot_check.check_build(out, snapshot, conditional=True)
+    with corrected_snapshot(out, snapshot, evidence) as checked:
+        checks = pilot_check.check_build(out, checked, conditional=True)
     failed = {name: count for name, count in checks.items() if count}
     if failed:
         raise ExtensionError(f"accounting checks failed: {failed}")
     return {
+        "event_source": "v3r5" if evidence else "v3r4",
         "coverage": manifest["coverage"],
         "quarantine_reasons": manifest["quarantine_reasons"],
         "checks": checks,
@@ -564,6 +572,7 @@ def build(
     through: date,
     commit: str,
     root: Path,
+    evidence: Path | None = None,
 ) -> dict[str, Any]:
     """Build ``out/data`` and ``out/panel-cache-v2`` for games up to and including ``through``."""
     receipts = sdv_live.load_capture(capture)
@@ -590,7 +599,7 @@ def build(
     with ProcessPoolExecutor(2) as pool:
         context = pool.submit(_context, data, main, capture, through, root)
         matchups = pool.submit(_matchups, data, capture, cutoff)
-        summary["possessions"] = pool.submit(_possessions, data, commit).result()
+        summary["possessions"] = pool.submit(_possessions, data, commit, evidence).result()
         splits = pool.submit(_splits, data)
         features = pool.submit(_features, data, cutoff)
         summary["context"], summary["matchups"] = context.result(), matchups.result()

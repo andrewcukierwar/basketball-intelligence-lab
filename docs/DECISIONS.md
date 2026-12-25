@@ -2082,3 +2082,12 @@ V2 remains the event source of record.
 - **Why:** No sign was found that owning the pick matters beyond being out of the race. New college lines do not improve rookie forecasts, and EuroLeague lines do so only within their uncertainty.
 - **Limits:** Pick protections and the 2027 draft are not covered. EuroLeague links rest on names. Other foreign leagues have no licensed copy.
 - **Links:** [picks](research/pick-incentive-939.md), [rookies](research/rookie-lines-939.md), [#939](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/939)
+
+## ADR-0132 — The live season uses the recovery build (#933)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted, with the maintainer's approval of the live change. **Evidence class:** Original.
+- **Decision:** Each night the live runner fetches four endpoints of this season from the SportsDataverse mirror (`bil.data.season_evidence`, GitHub only) and builds 2026-27 with `v3r5` and `--recovery` (ADR-0124). If the fetch fails or takes over five minutes, the evidence of the night before serves again. Without either, the build is `v3r4`, as before. A set of tables counts only if every file matches its manifest and all come from one commit. `steps/season.json` says which set was used, with its hashes, and a replay uses exactly that. Pruning keeps it.
+- **Why:** On the download of December 25, 442 of 452 regular-season games are accepted, against 390. No game that was accepted before is lost, and all accounting checks pass.
+- **Limits:** The models are the same and get more games of this season. Whether forecasts improve was not measured, and 2026-27 results choose nothing. Some possessions at the end of a period are numbered anew, so the first night needs `--accept-lost-rows`. The build keeps the folder name `issue-861-v3r4`, which earlier nights use as a path.
+- **Links:** [#933](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/933), [method](research/possession-recovery-m15.md)

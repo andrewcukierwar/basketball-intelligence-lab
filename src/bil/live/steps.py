@@ -21,7 +21,7 @@ from typing import Any
 import duckdb
 import numpy as np
 
-from bil.data import live_reports, live_slate, sdv_live, season_audit
+from bil.data import live_reports, live_slate, sdv_live, season_audit, season_evidence
 from bil.data import season_extension as extension
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation import bil_xrapm_pure_run as weekly
@@ -190,7 +190,16 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
     ).stdout.strip()
     movement = newest_movement(c.movements, a.now, a.folder / "inputs/movements")
     check_movement(movement[1], a.now, a.accept_stale_movements)
-    extension.build(c.main, folder, capture, movement, c.panel, through, commit, ROOT)
+    tables = a.folder / "evidence"
+    if a.capture is None:
+        before = a.previous.parent / "evidence" if a.previous else None
+        evidence = season_evidence.tonight(tables, before)
+    else:  # a night made again: the evidence it had, and no download
+        evidence = season_evidence.replayed(tables, a.capture.parent)
+    extension.build(
+        c.main, folder, capture, movement, c.panel, through, commit, ROOT,
+        tables if evidence["from"] else None,
+    )  # fmt: skip
     audit = season_audit.run(folder, [])
     problems = [
         f for f in audit["failures"] if f != "no earlier extension with ratings was compared"
@@ -208,6 +217,7 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
         "movement": {"path": str(movement[0]), "observed": movement[1].isoformat(),
                      "stale_accepted": a.accept_stale_movements},
         "possession_coverage": audit["possession_coverage"], "revisions": changed,
+        "evidence": evidence,
         "reports": reports, "capture_sha256": sha256_file(capture / "capture.json"),
     }  # fmt: skip
 

@@ -6,7 +6,7 @@ else stays for good, above all
 
 * ``exports/``: the sealed forecasts, their manifests and signatures. Nothing here touches it.
 * ``done.json``, which ties a run to its export, and all receipts, settings and logs;
-* the download, transactions page and injury reports the run used, so a night can be replayed.
+* the download, evidence, transactions page and injury reports the run used, so a night can be replayed.
 
 In doubt a run stays: a folder that the runner did not make, and the whole day of a run whose export
 is missing or changed, because only the run and its night could make it again. The day on show stays
@@ -42,7 +42,7 @@ LARGE = frozenset({
 })  # fmt: skip
 #: What stays, apart from receipts. Any other name is reported and stays too.
 SMALL = frozenset({
-    "capture", "inputs", "logs", "steps", "run.json", "config.json", "done.json", "done.new",
+    "capture", "evidence", "inputs", "logs", "steps", "run.json", "config.json", "done.json", "done.new",
     "failed.json", "waiting.json", "pruned.json",
 })  # fmt: skip
 NAME = re.compile(r"(nightly|refresh)-(\d{8}T\d{6}Z)")
