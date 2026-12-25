@@ -126,6 +126,8 @@ def test_counted_no_turnover_with_a_foul_becomes_a_foul_turnover() -> None:
     counted = row(2, "5", "5:00", 1, HOME, text="Davis No Turnover (P2.T8)")
     before = row(4, "5", "8:00", 3, HOME, action="1", text="Smith Bad Pass Turnover (P1.T7)")
     assert actions(pr.labels(inputs(before, foul, counted)))[1:] == ["1", pr.FOUL_TURNOVER]
+    team = row(4, "5", "8:00", HOME, action="11", text="CELTICS Turnover: Shot Clock (T#7)")
+    assert actions(pr.labels(inputs(team, foul, counted)))[1:] == ["1", pr.FOUL_TURNOVER]
     # A number that does not follow the one before it is not a count.
     assert pr.labels(inputs(foul, counted)).notes == ()
     # Without the foul, or when another turnover already has that number, nothing is inferred.
@@ -182,7 +184,7 @@ def test_and_one_is_never_taken_for_the_technical_beside_it() -> None:
     assert pr.labels(inputs(technical, other, third)).notes == ()
 
 
-def test_only_a_second_delay_of_game_costs_a_free_throw() -> None:
+def test_delay_of_game_costs_a_free_throw_when_nothing_else_can() -> None:
     # 0021700471: a delay of game between a basket's foul and its free throw.
     basket = row(1, "1", "7:14", 1, HOME)
     foul = row(2, "6", "7:14", 21, AWAY, action="2", second=1)
@@ -190,8 +192,11 @@ def test_only_a_second_delay_of_game_costs_a_free_throw() -> None:
     throw = row(4, "3", "7:14", 1, HOME, action="10", text="Porzingis Free Throw 1 of 1 (3 PTS)")
     early = row(5, "7", "9:00", AWAY, text="PISTONS Violation:Delay of game Violation")
     assert pr.labels(inputs(early, basket, foul, delay, throw)).notes == ()
-    assert pr.labels(inputs(delay, throw)).notes == ()
-    assert actions(pr.labels(inputs(early, delay, throw)))[-1] == pr.TECHNICAL_THROW
+    # A first delay is only a warning, so beside a foul it explains nothing.
+    other = row(2, "6", "7:14", 22, AWAY, action="1", second=2)
+    assert pr.labels(inputs(other, delay, throw)).notes == ()
+    assert actions(pr.labels(inputs(delay, throw)))[-1] == pr.TECHNICAL_THROW
+    assert actions(pr.labels(inputs(early, other, delay, throw)))[-1] == pr.TECHNICAL_THROW
     # The charged team does not shoot its own technical.
     own = row(6, "3", "7:14", 21, AWAY, action="10", text="Drummond Free Throw 1 of 1 (3 PTS)")
     assert pr.labels(inputs(early, delay, own)).notes == ()
@@ -205,6 +210,92 @@ def test_away_from_play_foul_is_a_penalty_only_when_the_throws_are_its_own() -> 
     assert pr.labels(inputs(away, second_foul, last)).notes == ()
     theirs = row(3, "3", "5:00", 21, AWAY, action="12")
     assert pr.labels(inputs(away, theirs)).notes == ()
+
+
+def test_flagrant_and_clear_path_throws_get_their_own_codes() -> None:
+    foul = row(1, "6", "5:00", 21, AWAY, action="14")
+    text = "Davis Free Throw {} of 2 (3 PTS)"
+    pair = [
+        row(n + 1, "3", "5:00", 1, HOME, action=str(10 + n), text=text.format(n)) for n in (1, 2)
+    ]
+    fixed = pr.labels(inputs(foul, *pair))
+    assert actions(fixed) == ["14", "18", "19"]
+    # The parser reads the kind from the text.
+    assert "Free Throw Flagrant 1 of 2" in fixed.events[1].fields["HOMEDESCRIPTION"]
+    clear = row(1, "6", "5:00", 21, AWAY, action="9")
+    assert actions(pr.labels(inputs(clear, *pair))) == ["9", "25", "26"]
+    # A second foul at that clock may have given them.
+    other = row(4, "6", "5:00", 22, AWAY, action="2", second=1)
+    assert pr.labels(inputs(foul, other, *pair)).notes == ()
+
+
+def test_held_ball_turnover_belongs_at_its_jump_ball() -> None:
+    jump = row(1, "10", "5:00", 1, HOME, second=21)
+    jump.fields.update(PLAYER3_ID="2", PLAYER3_TEAM_ID=str(HOME))
+    lost = row(2, "5", "4:57", 21, AWAY, action="2", second=1)
+    assert clocks(pr.labels(inputs(jump, lost)).events) == ["5:00", "5:00"]
+    timeout = row(3, "9", "5:00")
+    assert numbers(pr.labels(inputs(jump, timeout, lost)).events) == [1, 2, 3]
+    # Not when the winner of the jump loses the ball, another player does, or it is a later play.
+    assert pr.labels(inputs(jump, row(2, "5", "4:57", 1, HOME, action="2", second=21))).notes == ()
+    assert pr.labels(inputs(jump, row(2, "5", "4:57", 22, AWAY, action="2", second=3))).notes == ()
+    assert pr.labels(inputs(jump, row(2, "5", "4:53", 21, AWAY, action="2", second=3))).notes == ()
+    # Naming both jumpers, it may come later; and the jump may name only the team that got it.
+    both = row(2, "5", "4:51", 21, AWAY, action="2", second=1)
+    assert clocks(pr.labels(inputs(jump, both)).events) == ["5:00", "5:00"]
+    team = row(1, "10", "5:00", 1, HOME)
+    team.fields.update(PLAYER3_ID=str(HOME))
+    assert clocks(pr.labels(inputs(team, lost)).events) == ["5:00", "5:00"]
+    shot = row(3, "2", "4:58", 1, HOME)
+    assert pr.labels(inputs(jump, shot, lost)).notes == ()
+
+
+def test_teammate_fouled_for_the_loose_ball_shoots_at_the_basket_clock() -> None:
+    basket, foul = row(1, "1", "5:01", 1, HOME), row(2, "6", "5:00", 21, AWAY, action="3")
+    throw = row(3, "3", "5:00", 2, HOME, action="10")
+    assert clocks(pr.labels(inputs(basket, foul, throw)).events) == ["5:00"] * 3
+    # Not after a personal foul, which gives no throw for a basket, or the other team's basket.
+    assert pr.labels(inputs(basket, row(2, "6", "5:00", 21, AWAY, action="1"), throw)).notes == ()
+    assert pr.labels(inputs(row(1, "1", "5:01", 22, AWAY), foul, throw)).notes == ()
+
+
+def test_lane_violation_on_the_last_free_throw_gives_the_ball_away() -> None:
+    lane = row(1, "7", "5:00", 2, HOME, action="3")
+    miss = row(2, "3", "5:00", 1, HOME, action="12", text="MISS Davis Free Throw 2 of 2")
+    rebound = row(3, "4", "5:00", AWAY, action="1")
+    assert actions(pr.labels(inputs(lane, miss, rebound))) == ["3", "12", "0"]
+    assert pr.labels(inputs(miss, rebound)).notes == ()
+    first = row(2, "3", "5:00", 1, HOME, action="11", text="MISS Davis Free Throw 1 of 2")
+    assert pr.labels(inputs(lane, first, rebound)).notes == ()
+    assert pr.labels(inputs(lane, miss, row(3, "4", "5:00", HOME, action="1"))).notes == ()
+
+
+def test_take_foul_with_one_throw_is_a_transition_take() -> None:
+    take = row(1, "6", "5:00", 21, AWAY, action="28")
+    throw = row(2, "3", "5:00", 1, HOME, action="10")
+    assert actions(pr.labels(inputs(take, throw))) == ["31", "10"]
+    pair = [row(n, "3", "5:00", 1, HOME, action=str(9 + n)) for n in (2, 3)]
+    assert pr.labels(inputs(take, *pair)).notes == ()
+    basket = row(3, "1", "5:01", 1, HOME)
+    assert "31" not in actions(pr.labels(inputs(basket, take, throw)))
+
+
+def test_tellings_agree_unless_the_ball_plays_or_players_differ() -> None:
+    def telling(offense: str = "a", plays: str = "12", **played: int) -> pr.Telling:
+        return pr.Telling(
+            1, offense, "accepted", frozenset(plays), {(k, "w"): v for k, v in played.items()}
+        )
+
+    both, known = telling(x=9000, y=8000), set("12")
+    # The clock of a substitution decides only which of the two lineups played longer.
+    assert both.agrees(telling(x=8000, y=9000), known)
+    assert not both.agrees(telling(z=17_000), known)
+    assert not both.agrees(telling(y=17_000), known)
+    assert both.agrees(telling(), known)  # no time passed, so no one played it
+    assert not both.agrees(telling("b", x=17_000), known)
+    # A play that only one reconstruction has decides nothing.
+    assert both.agrees(telling(plays="123", x=17_000), known)
+    assert not both.agrees(telling(plays="1", x=17_000), known)
 
 
 def test_shot_clock_violation_shows_who_kept_the_ball() -> None:
@@ -255,11 +346,12 @@ def built(accepted: bool, statuses: tuple[str, ...] = (), offense: str = "a") ->
             for n, s in enumerate(statuses, 1)
         ],
         "event": [
-            {"seq": n, "kind": "shot", "source_event_id": str(n)}
-            for n in range(1, len(statuses) + 1)
+            {"seq": n, "kind": "shot", "source_event_id": str(n), "elapsed_ms": 1000 * n}
+            for n in range(1, len(statuses) + 2)
         ],
         "stint": [
-            {"period": 1, "start_seq": 1, "home_lineup_id": "h", "away_lineup_id": "w"}
+            {"period": 1, "start_seq": 1, "home_lineup_id": "h", "away_lineup_id": "w",
+             "start_elapsed_ms": 0, "end_elapsed_ms": 720_000}
         ],
         "lineup": [
             {"lineup_id": "h", "team_id": str(HOME), "player_ids": ["1", "2", "3", "4", "5"]},

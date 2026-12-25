@@ -259,16 +259,18 @@ def live_from_v3(
             )
         elif (kind, sub) in DOUBLE_PAIRS:
             match = DOUBLE_NAMES.search(REFEREE.sub("", text))
-            known_pair = hints.pair(ordered, index)
-            if known_pair is not None:
-                add(action, "v3slot", "", personIdsFilter=f"{known_pair}", **base)
-                continue
-            if match is None:
-                raise GameIssue("v3_native_unresolved", "Unreadable V3 double foul", number)
-            pair = [FOUL_COUNT.sub("", n).strip() for n in match[1].split(",")]
-            ids = [names.resolve(n, names.teams, number) for n in pair]
-            if len(ids) != 2 or ids[0] == ids[1]:
-                raise GameIssue("v3_native_unresolved", "V3 double foul names no pair", number)
+            try:
+                if match is None:
+                    raise GameIssue("v3_native_unresolved", "Unreadable V3 double foul", number)
+                pair = [FOUL_COUNT.sub("", n).strip() for n in match[1].split(",")]
+                ids = [names.resolve(n, names.teams, number) for n in pair]
+                if len(ids) != 2 or ids[0] == ids[1]:
+                    raise GameIssue("v3_native_unresolved", "V3 double foul names no pair", number)
+            except GameIssue:
+                known_pair = hints.pair(ordered, index)
+                if known_pair is None:
+                    raise
+                ids = known_pair
             add(action, "v3slot", "", personIdsFilter=f"[{', '.join(map(str, ids))}]", **base)
     return live
 
