@@ -103,3 +103,20 @@ def test_first_real_pre_tip_sample_only(tmp_path):
 def test_replayed_source_is_rejected_before_loading():
     with pytest.raises(ValueError, match="real-clock"):
         shadow.sample(SimpleNamespace(manifest={"clock_given": True}), Path("."), Path("."))
+
+
+def test_context_retained_once_and_fades_to_v2():
+    from bil.evaluation.taper_978 import paired, taper
+
+    # v2 already includes 2 points of context. Early mix = (6 + 2 + 4) / 2.
+    assert [taper(n, 6, 4, 2) for n in (1, 30, 45, 60, 82)] == [6, 6, 5, 4, 4]
+    with pytest.raises(ValueError):
+        taper(83, 6, 4, 2)
+    g = example()
+    i = str(g.game_id)
+    joint = {"joint_context": {i: [5]}, "joint": {i: [3]}}
+    old = {i: {"day": str(g.day), "home": g.home_team, "away": g.away_team, "v1": [5], "v2": [4]}}
+    assert paired(g, 45, 6, joint, old) == 5
+    old[i]["v1"] = [4.9]
+    with pytest.raises(ValueError, match="mismatched"):
+        paired(g, 45, 6, joint, old)
