@@ -21,7 +21,9 @@ def install(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("job", ["ops-watchdog", "pit-archive", "capture-movement", "tipoff"])
+@pytest.mark.parametrize(
+    "job", ["ops-watchdog", "pit-archive", "capture-movement", "tipoff", "injury-quarters"]
+)
 def test_jobs_render_without_installing(tmp_path: Path, job: str) -> None:
     render, support = tmp_path / "render", tmp_path / "support dir"
     args = (

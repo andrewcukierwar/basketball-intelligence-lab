@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Save the injury reports of :15, :30 and :45 (#932). scripts/install_ops_launchd.sh fills the tokens and installs it.
+     It asks ak-static.cms.nba.com. Installing it needs the maintainer's written approval. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.injury-quarters</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>-I</string>
+		<string>-B</string>
+		<string>@SUPPORT@/runtime/injury_quarters.py</string>
+		<string>@STORE@</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Minute</key><integer>20</integer></dict>
+		<dict><key>Minute</key><integer>35</integer></dict>
+		<dict><key>Minute</key><integer>50</integer></dict>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>@SUPPORT@/injury-quarters.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@SUPPORT@/injury-quarters.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@SUPPORT@</string>
+</dict>
+</plist>

@@ -2132,3 +2132,13 @@ V2 remains the event source of record.
 - **Why:** No permitted copy has the splits. In games of 2026-27 that did not set its delays, 78% of the shots with a running clock fall in the true range and the average error is 0.1 seconds.
 - **Limits:** The start delays come from one season, and single shots of earlier seasons cannot be checked. Touch time stays missing.
 - **Links:** [record](research/shot-clock-946.md), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)
+
+## ADR-0137 — Quarter-hour injury reports get their own job and store (#932)
+
+- **Date:** 2026-12-25
+- **Status:** Proposed. The code is ready; installing it waits for the maintainer. **Evidence class:** Documented.
+- **Decision:** `scripts/injury_quarters.py` would save the reports of :15, :30 and :45. The hourly job (#55) keeps running as it is.
+- **Why a second job:** `availability-170-daily` reads every folder of the hourly store, so adding reports there would change its forecasts in mid-season. A model may use the new store only after its own test.
+- **How it asks:** the same host as the hourly job, normally three more requests an hour, under a name that says it is automated. After a missed start it also asks for the reports of the last two hours. Any answer but the report or a 404 ends the run; after three of those it stops for the day.
+- **Timing:** all 380 hourly reports saved from 2026-11-28 to 12-25 had the expected publication time and were fetched 5:02 to 5:52 minutes after the hour. This job starts with the same five-minute delay. How soon the quarter-hour reports appear is not known yet.
+- **Links:** [operations](operations.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932), [#55](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/55)
