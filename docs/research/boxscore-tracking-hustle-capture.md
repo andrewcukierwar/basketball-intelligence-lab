@@ -2,7 +2,7 @@
 
 **Date** 2026-12-16 · **Issue** [#672][issue] (optional M12 data upgrade; related #48, #216, #483, #486, #548, #666) · **Evidence class** Original engineering, **Documented** source metadata · **Authority** ADR-0051 (maintainer-run local capture of official NBA Stats tracking and hustle tables). NBA game data are attributed to NBA.com.
 
-**Update 2026-12-21.** Per-game player **tracking** for 2013–14 to 2025–26 is now built from a CC-BY-4.0 GitHub mirror the original audit missed (§6, ADR-0090). Per-game **hustle** still has no mirror, so the maintainer capture below remains its only route, and it is blocked while `/stats/` times out from the maintainer network.
+**Update 2026-12-21.** Per-game player **tracking** for 2013–14 to 2025–26 is now built from a CC-BY-4.0 GitHub mirror the original audit missed (§6, ADR-0090). Per-game **hustle** followed on 2026-12-25, when the same mirror added it (§7, ADR-0135).
 
 All tracking and hustle data in the project used to be season totals (`LeagueDash*`, `LeagueHustleStatsPlayer`). They can only feed lag-1 prior-season features. This record does three things. It audits whether any permitted mirror archives these tables at player-game grain. It specifies a capture that the maintainer runs. It defines the clock under which the captured rows may be used. No capture has been run, no NBA host was contacted, and no tracking or hustle value was analysed.
 
@@ -111,6 +111,29 @@ uv run python -m bil.data.boxscore_tracking_mirror_672 import "$M/mirror-sdv-7f3
 uv run python -m bil.data.boxscore_tracking_mirror_672 build "$M/store" "$D/processed/boxscore-tracking-672/mirror-v1" --appearances "$D/processed/appearance-670/v2/appearances.parquet"
 ```
 
-**Still open:** per-game hustle (no mirror; the §4 maintainer route is blocked while `/stats/` times out), 2026–27 tracking (the mirror has 424 regular-season games so far, which a later pin can add), and the criterion 3 ablation, which waits until after the trial freeze.
+**Still open on 2026-12-21:** per-game hustle (now in §7), 2026–27 tracking (the mirror has 424 regular-season games so far, which a later pin can add), and the criterion 3 ablation, which waits until after the trial freeze.
+
+## 7. Hustle from the same mirror (2026-12-25)
+
+**Evidence class:** Original engineering; source facts **Documented** from the pinned files; the reading of missing rows is **Inferred**.
+
+On December 25, 2026 the mirror added `hustlestatsboxscore`, one file per game, and now adds each night's games. `bil.data.stats_mirror` reads it at commit `b45c20fc` into `hustle.parquet` (`data/raw/stats-mirror-946-v1`).
+`bil.data.hustle_games_946` joins it to the box scores and to the tracking table: `data/processed/boxscore-tracking-672/mirror-v3`, 443,087 rows and 17,251 games, private. `mirror-v2` stays for the models that pin it.
+
+- **Coverage:** every regular-season, playoff and play-in game of 2016-17 to 2025-26, 452 games of 2026-27, all 86 playoff games of 2016, and nine regular-season games of 2015-16. The NBA began in the 2016 playoffs.
+- **Checks:** of 272,718 rows, 14 differ by over a second from the box score's minutes and two from its points. No row lacks a box score. Summed over a season, the categories are within 0.11% of the NBA's own season totals.
+- **A player without an event has no row.** That is 4.6% of players who played, 58% of those under three minutes and 0.05% of those over 30. Only 0.1% of them blocked a shot (33% of listed players) and 2% had a steal (49%).
+  The table gives them zeros and marks them in `hus_no_row`. The feed's team lines are no proof either way: they only add up the listed players, points included.
+- **Not recorded is null.** Box outs, and loose balls by offense and defense, begin in 2017-18, but the feed says 0 before. Nine games of 2018-19 lack contests, screens and box outs, three lack deflections and ten loose balls.
+  A category that is 0 for both teams together is null for that game. Among players who played, at most 1.5% of a season's values are null for this reason, and under 1% in every regular season.
+- **Counting changed over the years.** Contested shots fall from 127 a game in 2016-17 to 76 this season, loose balls from 17 to 7, and box outs from 58 to 12. Compare players within a season only.
+- **Clock:** a retrospective tier, as served in December 2026. `hus_received_utc` is null, so the strict rule of `rows_as_of` rejects these rows.
+
+```sh
+python -m bil.data.stats_mirror fetch CLONE hustlestatsboxscore --commit b45c20fc4df396cd168fcfb8cdaffebf6ebfd231
+python -m bil.data.stats_mirror build CLONE hustle data/raw/stats-mirror-946-v1
+python -m bil.data.hustle_games_946 data/raw/stats-mirror-946-v1 data/raw/stats-mirror-936-v2 data/raw/stats-mirror-936-v3 \
+  data/processed/boxscore-tracking-672/mirror-v2/player_game.parquet data/processed/boxscore-tracking-672/mirror-v3
+```
 
 [issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672
