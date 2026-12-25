@@ -361,6 +361,36 @@ def season_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
         }
 
 
+def hustle_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``hustlestatsboxscore``: the hustle box score of one game, as served.
+
+    Some players who played have no row, and what was not recorded yet is 0. The team lines only
+    add up the listed players, so they are left out. ``bil.data.hustle_games_946`` sorts this out.
+    """
+    season, name = path.split("/")
+    for table, row in _result_sets(payload):
+        if table != "PlayerStats":
+            continue
+        if row["GAME_ID"] != name.removesuffix(".json"):
+            raise MirrorError(f"{path} holds game {row['GAME_ID']}")
+        yield {
+            "game_id": row["GAME_ID"],
+            "season_end": int(season),
+            "team_id": int(row["TEAM_ID"]),
+            "player_id": int(row["PLAYER_ID"]),
+            "played_ms": _minutes_ms(row["MINUTES"]),
+            **{key.lower(): None if row[key] is None else int(row[key]) for key in HUSTLE},
+        }
+
+
+HUSTLE = (
+    "PTS", "CONTESTED_SHOTS", "CONTESTED_SHOTS_2PT", "CONTESTED_SHOTS_3PT", "DEFLECTIONS", "CHARGES_DRAWN",
+    "SCREEN_ASSISTS", "SCREEN_AST_PTS", "OFF_LOOSE_BALLS_RECOVERED", "DEF_LOOSE_BALLS_RECOVERED",
+    "LOOSE_BALLS_RECOVERED", "OFF_BOXOUTS", "DEF_BOXOUTS", "BOX_OUT_PLAYER_TEAM_REBS", "BOX_OUT_PLAYER_REBS",
+    "BOX_OUTS",
+)  # fmt: skip
+
+
 # Table -> the endpoint folder it is read from, and its parser.
 TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = {
     "rotation": ("gamerotation", rotation_rows),
@@ -373,6 +403,7 @@ TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = 
     "schedule": ("scheduleleaguev2", schedule_rows),
     "tracking": ("boxscoreplayertrackv3", tracking_rows),
     "defense": ("boxscoredefensivev2", defense_rows),
+    "hustle": ("hustlestatsboxscore", hustle_rows),
     "hustle_season": ("leaguehustlestatsplayer", season_rows),
     "ptshot_season": ("leaguedashplayerptshot", season_rows),
 }

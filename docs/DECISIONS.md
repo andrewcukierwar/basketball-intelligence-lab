@@ -2111,3 +2111,15 @@ V2 remains the event source of record.
 - **How it asks:** It names itself as automated and sends no referrer. After refusals it slows down and then stops. The shared client of the other jobs sends a browser's name. cdn.nba.com refused an honest client in November, so a disguise here would bypass an access control, which ADR-0051 rules out.
 - **Limits:** The host may refuse, and then there are no tip-off forecasts from this source. That the file names starters before tip is still **Inferred**.
 - **Links:** [tip-off forecasts](research/m14-tipoff.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932), [#915](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/915)
+
+## ADR-0135 — Per-game hustle comes from the GitHub mirror (#946)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Documented; zeros for missing rows are Inferred.
+- **Decision:**
+  - `boxscore-tracking-672/mirror-v3` adds the hustle box scores of `hoopR-nba-stats-raw` (CC-BY-4.0, commit `b45c20fc`) to the per-game tracking table. `mirror-v2` stays as it is for the models that pin it.
+  - A player who played but has no hustle row gets zeros and the mark `hus_no_row`. This is a flagged assumption, not a fact of the source: hardly any of them had a steal or a block. Set them to null where that matters.
+  - A category that is 0 for both teams of a game is null, except loose balls and box outs after 2018-19, which can truly be 0.
+- **Why:** It replaces the maintainer capture as the source for these games, and needs no request to an NBA host.
+- **Limits:** Retrospective tier. What the NBA counts as a contest, a loose ball or a box out changed over the years.
+- **Links:** [record](research/boxscore-tracking-hustle-capture.md#7-hustle-from-the-same-mirror-2026-12-25), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946), ADR-0090
