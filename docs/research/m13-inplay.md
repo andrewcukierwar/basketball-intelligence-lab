@@ -79,7 +79,15 @@ A file sent again without a new play proves only that the collector runs. So a f
 
 From a saved file to a forecast, a whole game takes 6 milliseconds (median of 60 readings of one finished game), plus up to 5 seconds until the next look and up to 10 until the page asks (60 if no game is on). The feed's own delay is unknown.
 
-**No live feed is connected.** Agents may not collect from NBA hosts, and running a collector is the maintainer's decision (ADR-0051). So there are no live delays to report yet and no forecasts saved during a game. Both are needed before any public release.
+**The feed (#940).** `bil.data.live_pbp` asks ESPN for each game's plays and rewrites them in the league's format. The league's own file answered 403 to this machine, while ESPN has answered
+the installed jobs all season. The check used 120 finished regular-season games of 2025-26, from a GitHub copy of ESPN's answers, against the league's archived files:
+
+- 118 games end with the same final score. In two, ESPN's plays lack the last basket, so the page keeps the last good forecast and says so.
+- At 10,919 moments, 30 seconds of play apart, the margin agrees in 99.5%, who has the ball in 99.9% and the team fouls in all of them. The win chance differs in fewer than 1%, by at most 8.5 points.
+- Sent again as they grew, once a minute for 60 games, the watcher takes all but 6 of 8,399 files. In those 6 a new score does not yet follow from the one before it, so the page keeps its last forecast until the plays agree. The reviewer's replay every 15 seconds held 75 of about 66,500 looks for this reason, for about 2 minutes at the longest.
+
+ESPN gives a changed line no new time, so after a correction the page keeps its last forecast until the next play. **Not measured yet:** the delay during a real game, how often ESPN corrects a line,
+and forecasts saved during games. The collector has to run on game nights first. All three are needed before any public release.
 
 ## Limits
 
