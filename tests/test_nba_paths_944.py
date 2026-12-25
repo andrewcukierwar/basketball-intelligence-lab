@@ -1,0 +1,220 @@
+"""The address check, without a network (#944)."""
+
+from __future__ import annotations
+
+import gzip
+import http.server
+import json
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bil.data import nba_paths_944 as n
+from bil.data.boxscore_tracking import HUSTLE
+
+ROBOTS = b"User-agent: *\nDisallow: /private/"
+#: Good answers as the hosts give them, by a part of the address
+GOOD = {
+    "playermovement": {"NBA_Player_Movement": {"columns": ["a"], "rows": [{"a": 1}]}},
+    "todaysScoreboard": {"meta": {}, "scoreboard": {"gameDate": "2026-12-25", "games": []}},
+    "/liveData/": {"meta": {}, "game": {"gameId": n.GAME}},
+    "boxscorehustlev2": {"meta": {}, HUSTLE.root: {"gameId": n.GAME}},
+    "/stats/": {"resource": "x", "resultSets": [{"name": "x", "headers": ["A"], "rowSet": [[1]]}]},
+}
+
+
+def answer(status: int = 200, body: bytes = b"{}", code: int = 0, spoke: str = "2") -> dict[str, Any]:  # noqa: E501  # fmt: skip
+    return {"status": status, "spoke": spoke, "curl_exit": code, "times": {"time_total": 0.5}, "headers": {}, "body": body}  # noqa: E501  # fmt: skip
+
+
+def good(url: str, protocol: str) -> dict[str, Any]:
+    spoke = {"HTTP/2": "2", "HTTP/1.1": "1.1"}[protocol]
+    if url.endswith("robots.txt"):
+        return answer(body=ROBOTS, spoke=spoke)
+    return answer(body=json.dumps(next(v for k, v in GOOD.items() if k in url)).encode(), spoke=spoke)  # noqa: E501  # fmt: skip
+
+
+def run(reply: Any, **more: Any) -> tuple[list[dict[str, Any]], list[tuple[str, str]], list[float]]:
+    asked: list[tuple[str, str]] = []
+    waits: list[float] = []
+
+    def ask(url: str, protocol: str) -> dict[str, Any]:
+        asked.append((url, protocol))
+        found: dict[str, Any] = reply(url, protocol)
+        return found
+
+    return n.matrix(ask, waits.append, **more), asked, waits
+
+
+def live(asked: list[tuple[str, str]], protocol: str) -> int:
+    return sum("/liveData/" in u and p == protocol for u, p in asked)
+
+
+def test_each_address_is_asked_once_per_protocol_and_spaced() -> None:
+    rows, asked, waits = run(good)
+    assert len(asked) == len(set(asked)) == 2 + 2 * len(n.ADDRESSES) == 20
+    assert waits == [n.SPACE] * (len(asked) - 1) and n.SPACE >= 3
+    assert [r["verdict"] for r in rows[2:]] == ["works"] * 2 * len(n.ADDRESSES)
+    assert not any("body" in r for r in rows) and "works" in n.show(rows)
+
+
+@pytest.mark.parametrize(("status", "times"), [(403, 2), (401, 2), (429, 1)])
+def test_a_host_that_refuses_is_left_alone_over_both_protocols(status: int, times: int) -> None:
+    def reply(url: str, protocol: str) -> dict[str, Any]:
+        return answer(status, b"Access Denied") if "/liveData/" in url else good(url, protocol)
+
+    rows, asked, _ = run(reply)
+    assert (live(asked, "HTTP/2"), live(asked, "HTTP/1.1")) == (times, 0)
+    assert sum(r["verdict"] == "not asked: host refuses" for r in rows) == 6 - times
+    assert sum(r["verdict"] == "works" for r in rows) == 12  # the other host goes on
+
+
+def test_timeouts_end_one_protocol_only() -> None:
+    def reply(url: str, protocol: str) -> dict[str, Any]:
+        late = "/liveData/" in url and protocol == "HTTP/2"
+        return answer(0, b"", 28) if late else good(url, protocol)
+
+    rows, asked, _ = run(reply)
+    assert (live(asked, "HTTP/2"), live(asked, "HTTP/1.1")) == (2, 3)
+
+
+@pytest.mark.parametrize(
+    ("bad", "asked_anyway"),
+    [
+        (answer(403, b"Access Denied"), True), (answer(401), True), (answer(429), False), (answer(503), False),
+        (answer(0, b"", 28), False), (answer(200, ROBOTS, 28), False), (answer(403, b"", 28), False),
+        (answer(200, b"<title>Access Denied</title>"), False), (answer(302), False),
+        ({**answer(200, b"Access Denied"), "headers": {"content-type": "text/html"}}, False),
+    ],
+)  # fmt: skip
+def test_unknown_rules_mean_no_requests(bad: dict[str, Any], asked_anyway: bool) -> None:
+    def reply(url: str, protocol: str) -> dict[str, Any]:
+        return dict(bad) if url.endswith("robots.txt") else good(url, protocol)
+
+    rows, asked, _ = run(reply)
+    assert len(asked) == 2
+    assert {r["verdict"] for r in rows} == {"not readable", "not asked: robots.txt not readable"}
+    rows, asked, _ = run(reply, robots_refused_ok=True)
+    assert len(asked) == (20 if asked_anyway else 2)
+    assert rows[0]["verdict"] == ("refused, asked anyway" if asked_anyway else "not readable")
+
+
+def test_missing_rules_and_closed_addresses() -> None:
+    def reply(url: str, protocol: str) -> dict[str, Any]:
+        if url.endswith("robots.txt"):
+            return (
+                answer(404) if "cdn" in url else answer(body=b"User-agent: *\nDisallow: /stats/*")
+            )
+        return good(url, protocol)
+
+    rows, asked, _ = run(reply)
+    assert not any("/stats/" in u for u, _ in asked) and live(asked, "HTTP/2") == 3
+    assert sum(r["verdict"] == "closed by robots.txt" for r in rows) == 10
+
+
+@pytest.mark.parametrize(
+    ("text", "open_"),
+    [
+        ("", True), ("User-agent: *\nDisallow:", True), ("User-agent: *\nDisallow: /", False),
+        ("\ufeffUser-agent: *\nDisallow: /", False), ("user-agent:*\ndisallow:/stats/*log # x", False),
+        ("User-agent: Bot\nDisallow: /", True), ("User-agent: Bot\nUser-agent: *\nDisallow: /", False),
+        ("User-agent: *\nDisallow: /stats\nAllow: /stats/league", True),
+        ("User-agent: *\nDisallow: /stats/a\nAllow: /", True), ("User-agent: *\nDisallow: /*Season=", False),
+        ("User-agent: *\nDisallow: /stats/leaguegamelog$", True), ("User-agent: *\nAllow: /x\n\nUser-agent: Bot\nDisallow: /", True),
+    ],
+)  # fmt: skip
+def test_robots_rules(text: str, open_: bool) -> None:
+    assert n.Rules(text).allow("https://h/stats/leaguegamelog?Season=1960-61") is open_
+
+
+@pytest.mark.parametrize(
+    ("text", "open_"),
+    [
+        ("User-agent: *\nDisallow: /%73tats/*", False), ("User-agent: *\nDisallow: /a%2fb", True),
+        ("User-agent: Mozilla\nDisallow: /stats/", False), ("User-agent: Chrome/131\nDisallow: /", False),
+        ("User-agent: *\nDisallow: /stats/\n\nUser-agent: Mozilla\nAllow: /", False),
+        ("User-agent: ClaudeBot\nDisallow: /", True), ("User-agent:\nDisallow: /", True),
+    ],
+)  # fmt: skip
+def test_robots_rules_for_this_client(text: str, open_: bool) -> None:
+    agent = "Mozilla/5.0 (Macintosh) Chrome/131.0.0.0 Safari/537.36"
+    assert n.Rules(text, agent).allow("https://h/stats/leaguegamelog?Season=1960-61") is open_
+
+
+def test_encoded_marks_are_compared_as_written() -> None:
+    assert not n.Rules("User-agent: *\nDisallow: /a%2fb").allow("https://h/a%2Fb")
+    assert not n.Rules("User-agent: *\nDisallow: /~x").allow("https://h/%7Ex/y")
+
+
+def test_another_protocol_is_named() -> None:
+    rows, _, _ = run(lambda url, protocol: {**good(url, protocol), "spoke": "1.1"})
+    assert {r["verdict"] for r in rows[2:11]} == {"works, but over another protocol"}
+    assert {r["verdict"] for r in rows[11:]} == {"works"}
+
+
+TABLE = b'{"resultSets": [{"rowSet": [[1]]}]}'
+SETS, PLAY = ("resultSets", "rowSet"), ("game", "gameId")
+
+
+@pytest.mark.parametrize(
+    ("result", "expected", "verdict"),
+    [
+        (answer(0, b"", 28), PLAY, "timeout"), (answer(200, TABLE, 28), SETS, "timeout"),
+        (answer(0, b"", 6), PLAY, "no whole answer"), (answer(200, TABLE, 18), SETS, "no whole answer"),
+        (answer(429), PLAY, "refused"), (answer(500), PLAY, "error"), (answer(302), PLAY, "error"),
+        (answer(200, b"<html>"), PLAY, "not JSON"), (answer(200, b"[1]"), PLAY, "empty"),
+        (answer(200, b'{"game": {"a": 1}}'), PLAY, "empty"), (answer(200, b'{"game": [{"gameId": "1"}]}'), PLAY, "empty"), (answer(200, b'{"game": {"gameId": "1"}}'), PLAY, "empty"),
+        (answer(200, b'{"game": {"gameId": "0022500001"}}'), PLAY, "works"),
+        (answer(200, TABLE), SETS, "works"), (answer(200, b'{"resultSets": [1]}'), SETS, "empty"),
+        (answer(200, b'{"resultSets": [{"rowSet": []}]}'), SETS, "empty"),
+    ],
+)  # fmt: skip
+def test_verdicts(result: dict[str, Any], expected: tuple[str, str], verdict: str) -> None:
+    assert n.judge(result, *expected) == verdict
+
+
+@pytest.fixture
+def server() -> Iterator[str]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            self.send_response(302 if self.path == "/moved" else 200)
+            self.send_header("Set-Cookie", "secret=1")
+            self.send_header("X-Client-IP", "203.0.113.9")
+            self.send_header("Location", "/x")
+            self.send_header("Server", "test")
+            self.send_header("Content-Encoding", "gzip")
+            self.end_headers()
+            self.wfile.write(gzip.compress(b'{"a": 1}'))
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    made = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=made.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{made.server_port}"
+    made.shutdown()
+    made.server_close()
+
+
+def test_curl_unpacks_the_answer_and_keeps_only_harmless_headers(server: str) -> None:
+    r = n.ask(f"{server}/x", "HTTP/1.1")
+    assert (r["status"], r["body"], r["curl_exit"]) == (200, b'{"a": 1}', 0)
+    assert r["headers"] == {"server": "test", "content-encoding": "gzip"}
+    kept = str({k: v for k, v in r.items() if k != "body"})
+    assert "secret" not in kept and "203.0.113.9" not in kept and "127.0.0.1" not in kept
+    assert n.ask(f"{server}/moved", "HTTP/1.1")["status"] == 302
+
+
+def test_agents_and_vpns_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(n, "matrix", lambda **_: pytest.fail("asked"))
+    monkeypatch.delenv("BIL_MAINTAINER_CAPTURE", raising=False)
+    with pytest.raises(SystemExit, match="maintainer-run"):
+        n.main([str(tmp_path / "o"), "--confirm-maintainer-run"])
+    monkeypatch.setenv("BIL_MAINTAINER_CAPTURE", "1")
+    monkeypatch.setattr(n, "route", lambda: "utun4")
+    with pytest.raises(SystemExit, match="VPN"):
+        n.main([str(tmp_path / "o"), "--confirm-maintainer-run"])
+    assert not (tmp_path / "o").exists()
