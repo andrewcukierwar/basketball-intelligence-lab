@@ -28,7 +28,7 @@ import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from bil.data import pilot_sources as ps
 
-VERSION = "contract-ledger-939-v1"
+VERSION = "contract-ledger-939-v2"
 TEN_DAYS = timedelta(days=9)  # the first day counts
 CLAIM = timedelta(days=7)  # a claim this soon after a waiver takes over the waived contract
 #: On one day a player leaves before he arrives, and a new contract comes before its conversion.
