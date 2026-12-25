@@ -14,7 +14,7 @@
 uv run python -m bil.features.recovered splits --output NEW [--live SPLIT --live-build BUILD]
 ```
 
-The command stops if any check in the first four rows fails.
+The command stops if a registered season is missing, or if any check in the first five rows fails.
 
 | Check | Result |
 | --- | --- |
@@ -26,9 +26,9 @@ The command stops if any check in the first four rows fails.
 | Minutes against the box score, 776,491 player-games | None differs by more than 3.6 seconds |
 | Plus-minus against the box score | 34 differences, all in 1996-97 |
 
-The 34 differences are two players in each of the 17 games of 1996-97 whose official plus-minus is
-impossible. The [recovery](possession-recovery-m15.md) used the NBA's V3 box there, and this check
-still reads the old one.
+The 34 differences are in 17 games of 1996-97, one to four players a game. The original box log's
+plus-minus is impossible in those games. The [recovery](possession-recovery-m15.md) used the NBA's V3
+box there, and this check still reads the old log. Against the V3 box, none of the 34 is left.
 
 ## Limits
 

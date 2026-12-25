@@ -163,11 +163,17 @@ def _box_logs(source: SeasonSource, data: Path) -> Path:
 
 
 def check_splits(store: Path, builds: Mapping[str, Path]) -> dict[str, Any]:
-    """Every season has one schema and finite numbers, and all possessions and points of its build."""
+    """Every season has one schema and finite numbers, and all possessions and points of its build.
+
+    The store must hold exactly the seasons in ``builds``.
+    """
+    labels = sorted(p.name for p in store.iterdir() if p.is_dir())
+    if set(labels) != builds.keys():
+        raise ValueError(f"these seasons differ: {sorted(set(labels) ^ builds.keys())}")
     first: dict[str, Any] = {}
     seasons = {}
     with duckdb.connect() as db:
-        for label in sorted(p.name for p in store.iterdir() if p.is_dir()):
+        for label in labels:
             for name in stint_split.TABLES:
                 path = str(store / label / f"{name}.parquet")
                 columns = [
@@ -184,8 +190,6 @@ def check_splits(store: Path, builds: Mapping[str, Path]) -> dict[str, Any]:
                     ).fetchall()[0][0]
                     if bad:
                         raise ValueError(f"{label}: {name} has {bad} rows without a finite number")
-            if label not in builds:
-                continue
             got = db.execute(
                 "SELECT (SELECT count(DISTINCT (game_id, stream_revision, possession_seq)) "
                 "FROM read_parquet(?)), (SELECT sum(points_delta) FROM read_parquet(?))",
@@ -213,11 +217,16 @@ def build_splits(
     registration: Path = REGISTRATION,
 ) -> dict[str, Any]:
     """One split store of every season, and the free-throw-aware weights made from it."""
+    if (live is None) != (live_build is None):
+        raise ValueError("a live split needs the build that it was made from")
     own = [*recovered_sources(registration, "history"), *recovered_sources(registration)]
-    held = sorted(p for p in (data / "processed" / SPLITS).iterdir() if p.is_dir())
-    folders = {p.name: p for p in held} | ({live.name: live} if live else {})
-    if len(folders) != len(held) + bool(live) or folders.keys() & {s.label for s in own}:
+    sources = [*season_sources(), *own]
+    builds = {s.label: data / "processed" / s.label / s.pilot_build for s in sources}
+    if len(builds) != len(sources) or (live and live.name in builds):
         raise ValueError("a season has two splits")
+    folders = {s.label: data / "processed" / SPLITS / s.label for s in season_sources()}
+    if live and live_build:
+        folders[live.name], builds[live.name] = live, live_build
     output.mkdir(parents=True)
     v1 = output / "v1"
     v1.mkdir()
@@ -228,11 +237,6 @@ def build_splits(
             done.result()
     logs = {s.label: _box_logs(s, data) for s in own}
     top = stint_split_ftaware.build_all(v1, output / "ftaware", data_root=data, box_logs=logs)
-    builds = {
-        s.label: data / "processed" / s.label / s.pilot_build for s in [*season_sources(), *own]
-    }
-    if live and live_build:
-        builds[live.name] = live_build
     checked = check_splits(output / "ftaware", builds)
     (output / "reconciled.json").write_text(json.dumps(checked, indent=2) + "\n")
     return top

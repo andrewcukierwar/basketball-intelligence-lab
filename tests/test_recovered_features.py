@@ -130,8 +130,12 @@ def test_a_split_store_must_match_its_builds(tmp_path: Path) -> None:
     duckdb.execute(f"COPY (SELECT 2 AS points_delta) TO '{build / 'score_allocation.parquet'}'")
     split(tmp_path / "good/2016-17")
     split(tmp_path / "good/2026-27")
-    found = recovered.check_splits(tmp_path / "good", {"2016-17": build})
-    assert found == {"2016-17": {"possessions": 1, "points": 2}}
+    both = {"2016-17": build, "2026-27": build}
+    found = recovered.check_splits(tmp_path / "good", both)
+    assert found == dict.fromkeys(both, {"possessions": 1, "points": 2})
+    for wrong in ({"2016-17": build}, {**both, "2018-19": build}):  # one too many, one missing
+        with pytest.raises(ValueError, match="seasons differ"):
+            recovered.check_splits(tmp_path / "good", wrong)
     split(tmp_path / "points/2016-17", points=3)
     with pytest.raises(ValueError, match="differ from"):
         recovered.check_splits(tmp_path / "points", {"2016-17": build})
@@ -142,4 +146,14 @@ def test_a_split_store_must_match_its_builds(tmp_path: Path) -> None:
     split(tmp_path / "schema/2016-17")
     split(tmp_path / "schema/2017-18", "0.5::DOUBLE AS more, 1")
     with pytest.raises(ValueError, match="another schema"):
-        recovered.check_splits(tmp_path / "schema", {})
+        recovered.check_splits(tmp_path / "schema", {"2016-17": build, "2017-18": build})
+
+
+def test_a_split_store_needs_every_registered_season(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="needs the build"):
+        recovered.build_splits(tmp_path, tmp_path / "a", live=tmp_path / "2026-27")
+    held = [s.label for s in season_sources() if s.year != 2018]
+    for label in held:
+        (tmp_path / "processed" / recovered.SPLITS / label).mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="2018-19"):
+        recovered.build_splits(tmp_path, tmp_path / "b")
