@@ -131,7 +131,7 @@ def gone(picks: Path) -> set[tuple[int, int]]:
         return set(
             db.execute(
                 "SELECT draft, own_team_id FROM read_parquet(?) WHERE traded AND "
-                "holder_team_id <> own_team_id AND "
+                "holder_team_id <> own_team_id AND NOT on_draft_day AND "
                 "coalesce(first_trade::DATE < make_date(draft, 3, 1), true)",
                 [str(picks)],
             ).fetchall()

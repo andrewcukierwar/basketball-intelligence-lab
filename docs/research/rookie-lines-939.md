@@ -42,7 +42,7 @@ Reggie Williams, who played from 1987. The rows are a separate table. #487's fro
 Plays of 5,038 games, 2007-08 to 2025-26, from an MIT-licensed GitHub repository at a fixed commit. No league site was asked.
 
 - In every game the counted points equal the running score, and each shooter's points equal the league's running total. Rebounds, assists and the rest have no such check.
-- Minutes add up to five players for both teams in 4,922 games (97.7%). They are empty in the others, mostly of 2007-08.
+- Minutes add up to five players for both teams, within two minutes, in 4,922 games (97.7%). They are empty in the others, mostly of 2007-08.
 - 138 NBA players are linked by full name to 6,059 games before their debut season. Two links were dropped because the player would have been in both leagues within three days, one because he was in college at
   the time, and one because two players share the name. There are no ids to check the links against.
 

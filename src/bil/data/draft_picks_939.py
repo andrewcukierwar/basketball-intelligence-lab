@@ -65,6 +65,13 @@ WHEN = re.compile(
     r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4})"
     r"|(?P<draft>[Hh]ours before the (?:start of the )?draft|[Oo]n (?:the )?(?:draft[- ](?:day|night)|(?:day|night) of the draft))"
 )
+#: Read by hand from the pages' notes, where one note tells the trades of several picks. All 106 notes
+#: with more than one date were read. ``draft`` is the day of the draft
+READ = {
+    (2005, 6): "draft", (2007, 21): "2006-12-19", (2009, 28): "2007-07-31",
+    (2011, 27): "2010-12-15", (2011, 28): "2010-07-09", (2012, 10): "2005-08-12",
+    (2013, 19): "2012-03-15",
+}  # fmt: skip
 
 
 class PickError(ValueError):
@@ -129,13 +136,13 @@ def told(page: str) -> dict[str, str]:
     return out
 
 
-def left_on(said: str, own: str, draft: int) -> str | None:
+def left_on(said: str, own: str) -> str | None:
     """The day of the first trade that names the pick's own team, or of the first one."""
     trades = []
     for sentence in re.split(r"(?<=[a-z)]\.)\s+(?=[A-Z])", said):
         found = list(WHEN.finditer(sentence))
         for i, m in enumerate(found):
-            day = f"{draft}-06-30"  # the draft itself: only the month matters
+            day = "draft"  # as text, this comes after every date
             if m["date"]:
                 try:
                     day = datetime.strptime(m["date"], "%B %d, %Y").date().isoformat()
@@ -171,13 +178,16 @@ def picks(draft: int, page: str) -> Iterator[dict[str, Any]]:
         source = re.search(rf"\(\s*from (?:the )?({NAMES})", cell)
         assert holder
         keys = [m[1].strip() for n in notes if (m := LABEL.match(n) or NAME.search(n))]
+        number = int(numbers[1])
         said = " ".join(
             dict.fromkeys(plain(t) for t in [*notes, *(known.get(k, "") for k in keys)])
         )
+        left = (READ.get((draft, number)) or left_on(said, source[1])) if source else None
         yield {
-            "draft": draft, "pick": int(numbers[1]), "own_team_id": TEAMS[(source or holder)[1]],
+            "draft": draft, "pick": number, "own_team_id": TEAMS[(source or holder)[1]],
             "holder_team_id": TEAMS[holder[1]], "traded": source is not None,
-            "first_trade": left_on(said, source[1], draft) if source else None,
+            "first_trade": left if left != "draft" else None, "on_draft_day": left == "draft",
+            "read_by_hand": (draft, number) in READ,
             "notes": said if source else "",
         }  # fmt: skip
 
@@ -199,7 +209,7 @@ def build(raw: Path, out: Path) -> dict[str, Any]:
     made = {
         "version": VERSION, "license": "CC BY-SA 4.0", "revisions": revisions, "rows": len(rows),
         "traded": sum(r["traded"] for r in rows), "sha256": sha256_file(out / "picks.parquet"),
-        "traded_without_date": sum(r["traded"] and not r["first_trade"] for r in rows),
+        "traded_without_date": sum(r["traded"] and not r["first_trade"] and not r["on_draft_day"] for r in rows),
     }  # fmt: skip
     write_json(out / "manifest.json", made)
     return made

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
 import pytest
 
 from bil.data import college_links_939 as cl
@@ -46,7 +49,7 @@ def test_picks_read_the_team_that_made_the_pick_and_the_one_it_came_from() -> No
     [
         # Portland's pick left on the day of the draft. The other trade was about Dallas's pick
         ("Hours before the start of the draft, Utah acquired the 3rd pick from Portland. Previously, "
-         "Utah acquired a pick on June 24, 2004, from Dallas.", "2005-06-30"),
+         "Utah acquired a pick on June 24, 2004, from Dallas.", "draft"),
         ("On June 24, 2004, Denver acquired the pick from Orlando. Previously, Orlando acquired a "
          "pick on August 1, 2001, from Portland.", "2001-08-01"),
         ("He became a citizen on May 5, 2001. March 1, 2004: Portland to Utah", "2004-03-01"),
@@ -54,7 +57,28 @@ def test_picks_read_the_team_that_made_the_pick_and_the_one_it_came_from() -> No
     ],
 )  # fmt: skip
 def test_the_trade_that_names_the_team_gives_the_date(said: str, day: str | None) -> None:
-    assert dp.left_on(said, "Portland", 2005) == day
+    assert dp.left_on(said, "Portland") == day
+
+
+def test_dates_read_by_hand_replace_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(dp.READ, (2021, 2), "draft")
+    made = list(dp.picks(2021, PAGE))[1]
+    assert (made["first_trade"], made["on_draft_day"], made["read_by_hand"]) == (None, True, True)
+    assert dp.READ[2005, 6] == "draft"  # Utah's own pick left on the day of the draft
+
+
+def test_a_pick_that_left_after_march_1_was_still_owned(tmp_path: Path) -> None:
+    rows = [
+        ("2021-02-28", False, 2),
+        ("2021-03-01", False, 2),
+        (None, True, 2),
+        (None, False, 2),
+        ("2020-01-01", False, None),
+    ]  # noqa: E501
+    table = [{"draft": 2021, "own_team_id": i, "holder_team_id": h or i, "traded": True, "first_trade": d,
+              "on_draft_day": on} for i, (d, on, h) in enumerate(rows, 10)]  # fmt: skip
+    pq.write_table(pa.Table.from_pylist(table), tmp_path / "p.parquet")
+    assert pi.gone(tmp_path / "p.parquet") == {(2021, 10), (2021, 13)}
 
 
 @pytest.mark.parametrize(
