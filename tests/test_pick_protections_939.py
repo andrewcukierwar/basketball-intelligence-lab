@@ -190,3 +190,12 @@ def test_a_spring_does_not_look_at_its_own_draft() -> None:
         for k in ((), (2022,), (2022, 2023))
     ]
     assert until == [{2022: "protected"}] * 3
+
+
+def test_the_picks_dallas_owed_new_york_are_read_by_hand() -> None:
+    dallas, york = pp.CODES["DAL"], pp.CODES["NYK"]
+    ledger = [{"draft": y, "own_team_id": dallas, "holder_team_id": york if y in (2021, 2024) else dallas}
+              for y in range(2019, 2027)]  # fmt: skip
+    found = {s["draft"]: s["goes_from"] for s in pp.spring(list(pp.by_hand()), ledger)
+             if s["team_id"] == dallas and s["traded"]}  # fmt: skip
+    assert found == {2021: 1, 2023: 11, 2024: 11}

@@ -28,7 +28,7 @@ from bil.data import draft_picks_939 as drafts
 from bil.data.espn_box_crosswalk import NBA_TEAM_IDS
 from bil.data.pilot_sources import sha256_file, utc_now, write_json
 
-VERSION = "pick-protections-939-v2"
+VERSION = "pick-protections-939-v3"
 LAST_DRAFT = 2027
 OLD_CODES = {
     "NJN": "BKN", "SEA": "OKC", "NOH": "NOP", "NOK": "NOP", "PHO": "PHX", "GS": "GSW", "NY": "NYK",
@@ -67,6 +67,14 @@ LAST = 30
 FREE = (1, LAST)
 #: The picks that go to the other team in one draft, or None for a protection of unknown range
 Range = tuple[int, int] | None
+
+#: Lines without a year whose note gives the drafts, read by hand: day, giver and owner, receiver, terms.
+#: Dallas owed New York a pick two years after Atlanta's (sent in 2019), and a second two years later.
+BY_HAND: tuple[tuple[date, str, str, dict[int, Range]], ...] = (
+    (date(2013, 1, 22), "MEM", "CLE", {2015: (6, 14), 2017: (6, 30), 2018: (6, 30)}),
+    (date(2019, 1, 31), "DAL", "NYK", {2021: FREE}),
+    (date(2019, 1, 31), "DAL", "NYK", dict.fromkeys((2023, 2024, 2025), (11, 30))),
+)
 
 
 class ProtectionError(ValueError):
@@ -205,22 +213,36 @@ def pick(line: str, day: date, to: int, others: Sequence[int]) -> Iterator[dict[
     if m := re.search(r"\bdeferred to (20\d\d)", body):
         first = int(m[1])
     removed = bool(re.search(r"\bremoval of protection", body, re.IGNORECASE))
-    due = (
-        {}
-        if pool
-        else {first: FREE}
-        if removed
-        else terms(first, team, re.sub(r"\bdeferred.*", "", body), note)
-    )
-    span = due.get(first)
+    swap = bool(SWAP.search(body))
+    if pool or swap:
+        due: dict[int, Range] = {}
+    elif removed:
+        due = {first: FREE}
+    else:
+        due = terms(first, team, re.sub(r"\bdeferred.*", "", body), note)
     yield {
-        "day": day, "draft": first, "to_team_id": to, "from_team_id": giver[0] if giver else None,
-        "own_team_id": team, "own_named": len(own) == 1, "pool": pool, "swap": bool(SWAP.search(body)),
+        "day": day, "to_team_id": to, "from_team_id": giver[0] if giver else None,
+        "own_team_id": team, "own_named": len(own) == 1, "pool": pool, "swap": swap,
         "changes_draft": was if removed or first != was else None,
-        "protected": bool(due) and span != FREE,
-        "protected_through": span[0] - 1 if span and span[1] == LAST and span != FREE else None,
-        "terms": json.dumps(due), "text": body.strip(), "note": note,
+        **owed(first, due), "text": body.strip(), "note": note,
     }  # fmt: skip
+
+
+def owed(draft: int, due: Mapping[int, Range]) -> dict[str, Any]:
+    span = due.get(draft)
+    return {
+        "draft": draft, "terms": json.dumps(due), "protected": bool(due) and span != FREE,
+        "protected_through": span[0] - 1 if span and span[1] == LAST and span != FREE else None,
+    }  # fmt: skip
+
+
+def by_hand() -> Iterator[dict[str, Any]]:
+    for day, own, to, due in BY_HAND:
+        yield {
+            "day": day, "to_team_id": CODES[to], "from_team_id": CODES[own], "own_team_id": CODES[own],
+            "own_named": True, "pool": False, "swap": False, "changes_draft": None,
+            **owed(min(due), due), "text": "read by hand", "note": "",
+        }  # fmt: skip
 
 
 def spring(rows: Sequence[Mapping[str, Any]], ledger: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:  # noqa: E501  # fmt: skip
@@ -275,6 +297,7 @@ def build(raw: Path, ledger: Path, out: Path) -> dict[str, Any]:
         if m := re.match(r"List of (\d{4})", page["title"]):
             revisions[m[1]] = page["revisions"][0]["revid"]
             rows += trades(int(m[1]), page["revisions"][0]["slots"]["main"]["content"])
+    rows = sorted([*rows, *by_hand()], key=lambda r: r["day"])
     states = spring(rows, pq.read_table(ledger).to_pylist())
     out.mkdir(parents=True)
     pq.write_table(pa.Table.from_pylist(rows), out / "trades.parquet")
@@ -282,8 +305,8 @@ def build(raw: Path, ledger: Path, out: Path) -> dict[str, Any]:
     old = [s for s in states if s["kept_in_the_end"] is not None]
     made = {
         "version": VERSION, "license": "CC BY-SA 4.0", "built_at": utc_now(), "revisions": revisions,
-        "picks": len(rows), "protected": sum(r["protected"] for r in rows),
-        "with_range": sum(r["protected_through"] is not None for r in rows),
+        "picks": len(rows), "swaps": sum(r["swap"] for r in rows), "protected": sum(r["protected"] for r in rows),
+        "with_range": sum(r["protected"] and json.loads(r["terms"])[str(r["draft"])] is not None for r in rows),
         "of_a_pool": sum(r["pool"] for r in rows),
         "without_own_team": sum(r["own_team_id"] is None and not r["pool"] for r in rows),
         "by_state": {f"{k[0]}, {k[1]}": n for k, n in Counter(
