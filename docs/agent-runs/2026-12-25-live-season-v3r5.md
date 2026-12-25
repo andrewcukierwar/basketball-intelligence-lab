@@ -1,7 +1,7 @@
 # The live season takes the recovery build
 
 - **Date:** 2026-12-25
-- **Status:** In review
+- **Status:** Approved and merged (#962)
 - **Related issues:** #933, #931, tracker #947; ADR-0132
 
 ## Objective

@@ -68,7 +68,7 @@ of all other seasons came out the same. The stat lines of later seasons are cali
 | Opening night | 79.2 | 89.6 | 120.4 | **44.1** |
 | Games 1 to 5 | 40.5 | 42.1 | 49.5 | **34.2** |
 
-`preseason` minus v10 over games 1 to 5: −6.3 [−9.1, −3.6]. This is an eighth season with the same gain. As before, the gain is on opening night only. The program does
+`preseason` minus v10 over games 1 to 5: −6.3 [−9.1, −3.6]. This is an eighth season with the same gain. As before, the gain does not last beyond opening night. The program does
 not report stat lines for this season. The 2026-27 preseason was stored and not scored.
 
 ## Player stat lines

@@ -1,25 +1,26 @@
 """Preseason box scores of 2019-20 and 2026-27, which the licensed mirror lacks (#938, ADR-0133).
 
-``python -m bil.data.preseason_gap_938 RAW BOX OUT`` reads three monthly files of the GitHub
+``python -m bil.data.preseason_gap_938 RAW BOX OUT`` reads the preseason rows of two monthly files of the GitHub
 repository ``AmeyaMprojects/nba-predictor``. It has no license; the maintainer approved private use
 on 2026-12-25, so neither the files nor ``OUT`` may leave this machine. ``OUT/box.parquet`` has the
-columns of the mirror's box table ``BOX``. Minutes are whole. Teams from outside the NBA are left out.
+columns of the mirror's box table ``BOX``. Minutes are whole. Teams from outside the NBA are left out:
+``TEAM_IDS`` names the thirty, so no regular-season row is used.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from bil.data import pilot_sources as ps
+from bil.data.espn_box_crosswalk import NBA_TEAM_IDS
 
 SOURCE = "https://github.com/AmeyaMprojects/nba-predictor"
 FILES = {"2019-10": 2020, "2026-10": 2027}  # month -> the season's last year
@@ -30,6 +31,7 @@ FIELDS = {
     "defensive_rebounds": "dreb", "assists": "ast", "steals": "stl", "blocks": "blk",
     "turnovers": "tov", "fouls": "pf", "points": "pts", "plus_minus": "plus_minus",
 }  # fmt: skip
+TEAM_IDS = {name: int(team) for name, team in NBA_TEAM_IDS.items()}
 Row = dict[str, Any]
 
 
@@ -38,41 +40,37 @@ def read(path: Path) -> list[Row]:
     return [dict(zip(head["columns"], row, strict=True)) for row in rows]
 
 
-def teams(rows: Sequence[Row], known: Mapping[tuple[str, int], int]) -> dict[str, int]:
-    """Team ids by abbreviation, from the month's regular games that the mirror has too."""
-    seen: dict[str, Counter[int]] = defaultdict(Counter)
-    for row in rows:
-        if team := known.get((row["game_id"], row["player_id"])):
-            seen[row["team"]][team] += 1
-    if any(len(found) != 1 for found in seen.values()) or len(seen) != 30:
-        raise ValueError(f"the teams do not match one to one: {len(seen)}")
-    return {name: next(iter(found)) for name, found in seen.items()}
-
-
-def lines(rows: Sequence[Row], ids: Mapping[str, int], season_end: int) -> list[Row]:
-    return [
+def lines(rows: Sequence[Row], season_end: int) -> list[Row]:
+    made = [
         {
-            "game_id": r["game_id"], "season_end": season_end, "team_id": ids[r["team"]],
+            "game_id": r["game_id"], "season_end": season_end, "team_id": TEAM_IDS[r["team"]],
             "played_ms": round((r["minutes"] or 0) * 60_000),
             **{ours: r[theirs] for ours, theirs in FIELDS.items()},
         }
         for r in rows
-        if r["season_type"] == "preseason" and r["team"] in ids
+        if r["team"] in TEAM_IDS
     ]  # fmt: skip
+    if {r["team_id"] for r in made} != set(TEAM_IDS.values()):
+        raise ValueError(f"{season_end}: not all thirty teams are there")
+    if len({(r["game_id"], r["player_id"]) for r in made}) != len(made):
+        raise ValueError(f"{season_end}: a player has two lines in a game")
+    if any(r["game_id"][:5] != f"001{(season_end - 1) % 100:02d}" for r in made):
+        raise ValueError(f"{season_end}: not a preseason game of this season")
+    return made
 
 
 def build(raw: Path, box: Path, out: Path) -> Row:
-    with duckdb.connect() as db:
-        known = {(g, p): t for g, p, t in db.execute(
-            "SELECT game_id, player_id, team_id FROM read_parquet(?) WHERE game_id LIKE '002%'",
-            [str(box)],
-        ).fetchall()}  # fmt: skip
+    sums = (x.split() for x in (raw / "SHA256SUMS").read_text().splitlines())
+    listed = {name: digest for digest, name in sums}
+    for month in FILES:
+        if ps.sha256_file(raw / f"{month}.jsonl") != listed[f"{month}.jsonl"]:
+            raise ValueError(f"{month}.jsonl is not the approved file")
     made: list[Row] = []
     dates: dict[str, str] = {}
     for month, season_end in FILES.items():
-        rows = read(raw / f"{month}.jsonl")
-        made += lines(rows, teams(rows, known), season_end)
-        dates |= {r["game_id"]: r["game_date"] for r in rows if r["season_type"] == "preseason"}
+        rows = [r for r in read(raw / f"{month}.jsonl") if r["season_type"] == "preseason"]
+        made += lines(rows, season_end)
+        dates |= {r["game_id"]: r["game_date"] for r in rows}
     out.mkdir(parents=True)
     schema = pq.read_schema(box)
     empty = dict.fromkeys(schema.names)
