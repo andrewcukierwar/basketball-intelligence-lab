@@ -65,12 +65,15 @@ WHEN = re.compile(
     r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4})"
     r"|(?P<draft>[Hh]ours before the (?:start of the )?draft|[Oo]n (?:the )?(?:draft[- ](?:day|night)|(?:day|night) of the draft))"
 )
-#: Read by hand from the pages' notes, where one note tells the trades of several picks. All 106 notes
-#: with more than one date were read. ``draft`` is the day of the draft
+#: Dates set by hand, each from the pick's own note on its draft page unless said. ``draft`` is the day
+#: of the draft. Where one note tells the trades of several picks, the rule can take the wrong one. All
+#: 106 notes with more than one date were read
 READ = {
-    (2005, 6): "draft", (2007, 21): "2006-12-19", (2009, 28): "2007-07-31",
+    (2005, 6): "draft", (2007, 21): "2006-12-19", (2009, 28): "2007-07-31",  # 2009: the page's "Note2"
     (2011, 27): "2010-12-15", (2011, 28): "2010-07-09", (2012, 10): "2005-08-12",
-    (2013, 19): "2012-03-15",
+    (2013, 19): "2012-03-15", (2017, 26): "2017-01-06", (2023, 20): "2023-02-09",
+    # The page has the wrong day. These are from the league's transaction log, by the players in the trade
+    (2019, 27): "2018-07-13", (2022, 22): "2019-07-06", (2024, 26): "2019-07-10",
 }  # fmt: skip
 
 

@@ -67,6 +67,22 @@ def test_dates_read_by_hand_replace_the_rule(monkeypatch: pytest.MonkeyPatch) ->
     assert dp.READ[2005, 6] == "draft"  # Utah's own pick left on the day of the draft
 
 
+def test_a_later_trade_of_the_right_pick_is_set_by_hand() -> None:
+    """The first trade that names the team was of its 2018 pick, or of the other team's pick."""
+    cleveland = (
+        "February 18, 2016: Cleveland to Portland *Portland acquired a future first-round pick "
+        "January 6, 2017: Cleveland to Portland *Cleveland reacquired its own 2018 first-round pick"
+    )
+    assert dp.left_on(cleveland, "Cleveland") == "2016-02-18"
+    assert (dp.READ[2017, 26], dp.READ[2023, 20]) == ("2017-01-06", "2023-02-09")
+
+
+def test_dates_the_pages_have_wrong_come_from_the_league_log() -> None:
+    assert dp.READ[2019, 27] == "2018-07-13"  # Faried to Brooklyn
+    assert dp.READ[2022, 22] == "2019-07-06"  # Conley to Utah
+    assert dp.READ[2024, 26] == "2019-07-10"  # George to the Clippers
+
+
 def test_a_pick_that_left_after_march_1_was_still_owned(tmp_path: Path) -> None:
     rows = [
         ("2021-02-28", False, 2),
