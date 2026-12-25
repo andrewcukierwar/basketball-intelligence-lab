@@ -105,7 +105,7 @@ class TestIsolation:
     def test_it_changes_the_python_and_can_change_it_back(self, machine: dict[str, str]) -> None:
         code, python, asked = isolate(machine, "--install")
         assert code == 0 and python.endswith("a-job/venv/bin/python")
-        assert asked == ["print", "bootout", "bootstrap"]
+        assert asked == ["print", "print", "bootout", "bootstrap"]
         assert isolate(machine, "--rollback")[:2] == (0, OLD)
 
     def test_a_running_job_is_left_alone(self, machine: dict[str, str]) -> None:
@@ -116,13 +116,13 @@ class TestIsolation:
     def test_a_refused_plist_leaves_the_job_loaded_as_before(self, machine: dict[str, str]) -> None:
         code, python, asked = isolate({**machine, "REFUSE": "1"}, "--install")
         assert code != 0 and python == OLD
-        assert asked == ["print", "bootout"] + ["bootstrap"] * 11
+        assert asked == ["print", "print", "bootout"] + ["bootstrap"] * 11
         # It can be tried again.
         assert isolate(machine, "--install")[0] == 0
 
     def test_a_failed_change_of_the_plist_is_undone_too(self, machine: dict[str, str]) -> None:
         code, python, asked = isolate({**machine, "SPOIL": "1"}, "--install")
         assert code != 0 and python == OLD
-        assert asked == ["print", "bootout", "bootstrap"]
+        assert asked == ["print", "print", "bootout", "bootstrap"]
         left = {p.name for p in Path(machine["LAUNCH_AGENTS"]).iterdir()}
         assert left == {f"{PREFIX}a-job.plist"}

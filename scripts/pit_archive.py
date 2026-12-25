@@ -69,6 +69,18 @@ def _object(store: Path, want: str) -> Path:
     return store / "objects" / want[:2] / f"{want}.parquet"
 
 
+def sound(store: Path) -> set[str]:
+    """The digests of the stored files that are whole, readable and in their own place."""
+    found = set()
+    for path in (store / "objects").glob("*/*.parquet"):
+        try:
+            if path == _object(store, path.stem) and digest(path) == path.stem:
+                found.add(path.stem)
+        except OSError:  # one bad file must not stop the archive; it is restored or reported
+            continue
+    return found
+
+
 def archive_one(capture: Path, store: Path, good: set[str]) -> int:
     """Archive one capture folder. Returns the bytes added. ``good`` are the sound stored digests."""
     raw = (capture / "capture.json").read_bytes()
@@ -97,7 +109,7 @@ def archive_one(capture: Path, store: Path, good: set[str]) -> int:
 
 def archive(runs: Path, store: Path) -> dict[str, Any]:
     """Archive every finished capture that the store lacks, and check the whole store."""
-    good = {p.stem for p in (store / "objects").glob("*/*.parquet") if digest(p) == p.stem}
+    good = sound(store)
     new, added, failed = [], 0, []
     for receipt in sorted(runs.glob("*/*/capture/capture.json")):
         run = receipt.parent.parent

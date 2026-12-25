@@ -93,6 +93,42 @@ def test_a_missed_start_stays_a_problem_until_the_job_runs(tmp_path: Path) -> No
     assert "no readable count" in watchdog.check_job(LABEL, weekly, {LABEL: 0}, {}, NOW, None)[1][0]
 
 
+def test_an_unreadable_count_does_not_forget_a_missed_start(tmp_path: Path) -> None:
+    weekly = job(tmp_path)
+    del weekly["StartInterval"]
+    weekly["StartCalendarInterval"] = {"Weekday": 1, "Hour": 15, "Minute": 35}
+    before: dict[str, Any] = {}
+    seen = []
+    for day, hour, runs in ((21, 9, 4), (21, 17, 4), (21, 22, None), (22, 9, 4), (22, 10, 5)):
+        now = datetime(2026, 12, day, hour, 40)
+        before, found = watchdog.check_job(LABEL, weekly, {LABEL: 0}, before, now, runs)
+        seen.append("; ".join(found))
+    assert not seen[0] and not seen[4]
+    assert "no readable count" in seen[2]
+    assert all("has not started since Dec 21 09:40" in found for found in seen[1:4])
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="plutil is part of macOS")
+def test_a_failed_check_or_a_damaged_record_is_reported_and_survived(tmp_path: Path) -> None:
+    state, agents = tmp_path / "state", tmp_path / "agents"
+    state.mkdir()
+    agents.mkdir()
+    plist = agents / f"{LABEL}.plist"
+    listing = f"PID\tStatus\tLabel\n-\t0\t{LABEL}\n"
+    old = {"runs": 4, "runs_since": "2026-12-21T09:40:00", "stderr_bytes": 0}
+    record = json.dumps({"jobs": {LABEL: old}})
+    (state / "status.json").write_text(record)
+    plist.write_text("not a plist")
+    assert watchdog.run(state, agents, listing, NOW)[0]["jobs"][LABEL] == old
+    plist.write_bytes(plistlib.dumps(job(tmp_path)))
+    for bad in ("{", "[]", '{"jobs": {"a": 3}}', '{"jobs": {"a": {"runs_since": 1}}}',
+                '{"subjects": 7}'):  # fmt: skip
+        (state / "status.json").write_text(bad)
+        result, alert = watchdog.run(state, agents, listing, NOW, runs={LABEL: 4})
+        assert alert is not None and "record was damaged" in alert
+        assert result["jobs"][LABEL]["runs"] == 4
+
+
 def test_a_job_past_its_end_date_should_be_unloaded(tmp_path: Path) -> None:
     ended = job(tmp_path, "--until", "2026-12-13")
     assert problems(ended, runs=9) == "is still loaded, but ended on 2026-12-13"

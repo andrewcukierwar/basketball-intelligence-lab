@@ -36,18 +36,25 @@ load() {  # launchd needs a moment after bootout
   return 1
 }
 
+# launchd must say that the job is idle; a failed inspection counts as no.
+idle() {
+  local printed state
+  printed="$(launchctl print "$target" 2>/dev/null)" || printed=""
+  state="$(sed -n 's/^[[:space:]]*state = //p' <<<"$printed" | head -1)"
+  [ "$state" = "not running" ] && return 0
+  echo "$label must be loaded and idle; it is: ${state:-unknown}. Try again later." >&2
+  return 1
+}
+
 # Put plist $1 in place. Every step is checked, because a function called in a condition does not
 # stop at an error. Returns 1 if the job is loaded as before, 2 if it is not loaded or not certain.
 swap() {
-  local state
-  state="$(launchctl print "$target" 2>/dev/null | sed -n 's/^[[:space:]]*state = //p' | head -1)"
-  if [ "$state" != "not running" ]; then
-    echo "$label must be loaded and idle; it is: ${state:-unknown}. Try again later." >&2; return 1
-  fi
+  idle || return 1
   # Both files are ready beside the plist before the job stops, so each change is one rename.
   cp "$1" "$plist.new" && cmp -s "$1" "$plist.new" &&
     cp "$plist" "$plist.old" && cmp -s "$plist" "$plist.old" ||
     { echo "could not prepare the plist; nothing changed" >&2; rm -f "$plist.new" "$plist.old"; return 1; }
+  idle || { rm -f "$plist.new" "$plist.old"; return 1; }  # it may have started meanwhile
   if ! launchctl bootout "$target"; then
     echo "launchd did not unload $label; its plist is unchanged" >&2
     rm -f "$plist.new" "$plist.old"; return 2

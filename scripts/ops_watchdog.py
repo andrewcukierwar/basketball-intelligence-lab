@@ -107,7 +107,8 @@ def check_job(
 
     ``before`` is what the last check recorded. ``runs`` is launchd's own count of the job's starts.
     A log says less: some jobs print nothing when there is nothing to do. ``runs_since`` is when a
-    check first saw this count, so a start missed after it stays a problem until the job runs.
+    check first saw this count, so a start missed after it stays a problem until the job runs. A
+    count that cannot be read leaves both as they were.
     """
     arguments = [str(a) for a in plist.get("ProgramArguments", [])]
     problems = []
@@ -125,10 +126,11 @@ def check_job(
         "last_output": out.isoformat(timespec="seconds") if out else None,
         "last_due": due.isoformat(timespec="seconds") if due else None,
         "stderr_bytes": err_size,
-        "runs": runs,
+        "runs": before.get("runs") if runs is None else runs,
+        "runs_readable": runs is not None,
         "runs_since": now.isoformat(timespec="seconds"),
     }
-    if runs is not None and runs == before.get("runs") and "runs_since" in before:
+    if facts["runs"] == before.get("runs") and "runs_since" in before:
         facts["runs_since"] = before["runs_since"]
     if over:
         return facts, problems
@@ -143,7 +145,7 @@ def check_job(
     due, since = last_due(plist, now - GRACE), datetime.fromisoformat(facts["runs_since"])
     if due and runs is None:
         problems.append("has no readable count of its starts")
-    elif due and due > since:
+    if due and facts["runs"] is not None and due > since:
         problems.append(f"has not started since {since:%b %d %H:%M}; it was due {due:%b %d %H:%M}")
     return facts, problems
 
@@ -249,6 +251,23 @@ def _guarded(what: str, check: Any, *args: Any) -> tuple[dict[str, Any], list[st
     return facts, problems
 
 
+def last_check(status: Path) -> tuple[dict[str, Any], list[str]]:
+    """What the last check recorded. A damaged record is reported and starts afresh."""
+    if not status.exists():
+        return {}, []
+    try:
+        before = json.loads(status.read_text(encoding="utf-8"))
+        for job in before.get("jobs", {}).values():
+            int(job.get("stderr_bytes", 0))
+            if "runs_since" in job:
+                datetime.fromisoformat(job["runs_since"])
+        if not all(isinstance(s, str) for s in before.get("subjects", [])):
+            raise ValueError("malformed subjects")
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        return {}, [f"the watchdog's record was damaged and starts afresh: {error!r}"]
+    return before, []
+
+
 def run(
     state: Path,
     agents: Path,
@@ -260,20 +279,22 @@ def run(
 ) -> tuple[dict[str, Any], str | None]:
     """Check everything, record it, and return the result and the alert to show, if any."""
     status = state / "status.json"
-    before = json.loads(status.read_text(encoding="utf-8")) if status.exists() else {}
-    loaded, jobs, problems = loaded_jobs(listing), {}, []
+    before, problems = last_check(status)
+    loaded, jobs = loaded_jobs(listing), {}
     for path in sorted(agents.glob(PREFIX + "*.plist")):
         label = path.stem
+        old = before.get("jobs", {}).get(label, {})
         try:
             plist = read_plist(path)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             problems.append(f"{label[len(PREFIX) :]} has an unreadable plist: {error!r}")
+            jobs[label] = old
             continue
         if label == OWN:
             continue
-        old = before.get("jobs", {}).get(label, {})
         count = (runs or {}).get(label)
-        jobs[label], found = _guarded(label, check_job, label, plist, loaded, old, now, count)
+        facts, found = _guarded(label, check_job, label, plist, loaded, old, now, count)
+        jobs[label] = facts or old  # a check that failed must not forget a missed start
         problems += [f"{label[len(PREFIX) :]} {problem}" for problem in found]
     result: dict[str, Any] = {"checked_at": now.isoformat(timespec="seconds"), "jobs": jobs}
     if live is not None:

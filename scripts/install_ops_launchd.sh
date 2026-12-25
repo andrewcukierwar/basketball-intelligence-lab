@@ -114,7 +114,8 @@ if [ "$job" = capture-movement ]; then
 else
   /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi
-cat "$plist" > "$installed"  # refuses if another install wrote it meanwhile
+cat "$plist" > "$support/runtime/job.plist"
+ln "$support/runtime/job.plist" "$installed"  # whole or not at all; refuses if it exists
 wrote=1
 launchctl bootstrap "gui/$(id -u)" "$installed"
 trap - ERR

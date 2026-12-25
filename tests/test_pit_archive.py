@@ -91,3 +91,19 @@ def test_a_new_capture_never_relies_on_a_damaged_file(tmp_path: Path) -> None:
     (runs / "2026-12-24/nightly-1/capture/capture.json").unlink()
     capture(runs, "nightly-2", pbp=b"PAR1")
     assert pit.archive(runs, store)["failed"] == [] and kept.read_bytes() == b"PAR1"
+
+
+def test_one_unreadable_or_misplaced_file_stops_no_other(tmp_path: Path) -> None:
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    capture(runs, "nightly-1", pbp=b"PAR1 one", bio=b"PAR1 bio")
+    pit.archive(runs, store)
+    one, bio = (
+        pit._object(store, hashlib.sha256(b).hexdigest()) for b in (b"PAR1 one", b"PAR1 bio")
+    )
+    one.chmod(0)
+    (store / "objects/zz").mkdir()
+    bio.rename(store / "objects/zz" / bio.name)
+    capture(runs, "nightly-2", pbp=b"PAR1 two")
+    done = pit.archive(runs, store)
+    assert done["archived"] == ["nightly-1", "nightly-2"] and not done["failed"]
+    assert one.read_bytes() == b"PAR1 one" and bio.read_bytes() == b"PAR1 bio"
