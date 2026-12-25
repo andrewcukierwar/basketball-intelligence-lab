@@ -130,6 +130,25 @@ def test_robots_rules(text: str, open_: bool) -> None:
     assert n.Rules(text).allow("https://h/stats/leaguegamelog?Season=1960-61") is open_
 
 
+@pytest.mark.parametrize(
+    ("text", "open_"),
+    [
+        ("User-agent: *\nDisallow: /%73tats/*", False), ("User-agent: *\nDisallow: /a%2fb", True),
+        ("User-agent: Mozilla\nDisallow: /stats/", False), ("User-agent: Chrome/131\nDisallow: /", False),
+        ("User-agent: *\nDisallow: /stats/\n\nUser-agent: Mozilla\nAllow: /", False),
+        ("User-agent: ClaudeBot\nDisallow: /", True), ("User-agent:\nDisallow: /", True),
+    ],
+)  # fmt: skip
+def test_robots_rules_for_this_client(text: str, open_: bool) -> None:
+    agent = "Mozilla/5.0 (Macintosh) Chrome/131.0.0.0 Safari/537.36"
+    assert n.Rules(text, agent).allow("https://h/stats/leaguegamelog?Season=1960-61") is open_
+
+
+def test_encoded_marks_are_compared_as_written() -> None:
+    assert not n.Rules("User-agent: *\nDisallow: /a%2fb").allow("https://h/a%2Fb")
+    assert not n.Rules("User-agent: *\nDisallow: /~x").allow("https://h/%7Ex/y")
+
+
 def test_another_protocol_is_named() -> None:
     rows, _, _ = run(lambda url, protocol: {**good(url, protocol), "spoke": "1.1"})
     assert {r["verdict"] for r in rows[2:11]} == {"works, but over another protocol"}
@@ -147,7 +166,7 @@ SETS, PLAY = ("resultSets", "rowSet"), ("game", "gameId")
         (answer(0, b"", 6), PLAY, "no whole answer"), (answer(200, TABLE, 18), SETS, "no whole answer"),
         (answer(429), PLAY, "refused"), (answer(500), PLAY, "error"), (answer(302), PLAY, "error"),
         (answer(200, b"<html>"), PLAY, "not JSON"), (answer(200, b"[1]"), PLAY, "empty"),
-        (answer(200, b'{"game": {"a": 1}}'), PLAY, "empty"), (answer(200, b'{"game": {"gameId": "1"}}'), PLAY, "empty"),
+        (answer(200, b'{"game": {"a": 1}}'), PLAY, "empty"), (answer(200, b'{"game": [{"gameId": "1"}]}'), PLAY, "empty"), (answer(200, b'{"game": {"gameId": "1"}}'), PLAY, "empty"),
         (answer(200, b'{"game": {"gameId": "0022500001"}}'), PLAY, "works"),
         (answer(200, TABLE), SETS, "works"), (answer(200, b'{"resultSets": [1]}'), SETS, "empty"),
         (answer(200, b'{"resultSets": [{"rowSet": []}]}'), SETS, "empty"),

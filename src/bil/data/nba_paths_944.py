@@ -131,7 +131,7 @@ def judge(result: Result, part: str, sign: str) -> str:
     except ValueError:
         return "not JSON"
     held = found.get(part) if isinstance(found, dict) else None
-    if isinstance(held, list):
+    if part == "resultSets" and isinstance(held, list):
         good = any(isinstance(t, dict) and t.get(sign) for t in held)
     else:
         value = held.get(sign) if isinstance(held, dict) else None
@@ -139,12 +139,25 @@ def judge(result: Result, part: str, sign: str) -> str:
     return "works" if good else "empty"
 
 
-class Rules:
-    """A robots.txt for a client without a name of its own (RFC 9309, wildcards included)."""
+def _plain(text: str) -> str:
+    """Letters, digits and ``-._~`` written as themselves, as RFC 9309 compares them."""
 
-    def __init__(self, text: str) -> None:
-        self.lines: list[tuple[str, bool]] = []
-        agents: set[str] = set()
+    def one(m: re.Match[str]) -> str:
+        found = chr(int(m[1], 16))
+        return found if re.fullmatch(r"[A-Za-z0-9._~-]", found) else m[0].upper()
+
+    return re.sub(r"%([0-9A-Fa-f]{2})", one, text)
+
+
+class Rules:
+    """A robots.txt (RFC 9309), read strictly.
+
+    The rules for every client count, and so do those for any name in this client's own.
+    """
+
+    def __init__(self, text: str, agent: str = "") -> None:
+        self.groups: dict[str, list[tuple[str, bool]]] = {}
+        agents: list[str] = []
         open_group = False
         for line in text.removeprefix("\ufeff").splitlines():
             name, mark, value = line.split("#")[0].partition(":")
@@ -152,20 +165,23 @@ class Rules:
             if not mark:
                 continue
             if name == "user-agent":
-                agents = agents if open_group else set()
-                agents.add(value.lower())
+                agents = [*agents, value.lower()] if open_group else [value.lower()]
                 open_group = True
             elif name in ("allow", "disallow"):
                 open_group = False
-                if "*" in agents and value:
-                    self.lines.append((value, name == "allow"))
+                for who in agents if value else ():
+                    if who == "*" or (who and who.split("/")[0] in agent.lower()):
+                        self.groups.setdefault(who, []).append((_plain(value), name == "allow"))
 
     def allow(self, url: str) -> bool:
-        """The longest rule that fits decides, and between equals the one that allows."""
+        """In each group the longest rule that fits decides. Between equals, the one that allows."""
         at = urlsplit(url)
-        path = f"{at.path}?{at.query}" if at.query else at.path
-        fits = [(len(rule), good) for rule, good in self.lines if self._fits(rule, path)]
-        return max(fits)[1] if fits else True
+        path = _plain(f"{at.path}?{at.query}" if at.query else at.path)
+        fits = [
+            [(len(rule), good) for rule, good in g if self._fits(rule, path)]
+            for g in self.groups.values()
+        ]  # noqa: E501
+        return all(max(group)[1] for group in fits if group)
 
     @staticmethod
     def _fits(rule: str, path: str) -> bool:
@@ -188,7 +204,7 @@ def rules(result: Result, refused_ok: bool) -> tuple[Rules | None, str]:
     )  # noqa: E501
     if result["status"] != 200 or page:
         return None, "not readable"
-    return Rules(text), "read"
+    return Rules(text, default_headers_for(STATS)["User-Agent"]), "read"
 
 
 def route() -> str:
