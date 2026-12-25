@@ -33,7 +33,7 @@ class Player:
     recent: deque[tuple[int, float]] = field(default_factory=lambda: deque(maxlen=10))
 
     def fade(self, day: int) -> float:
-        return 0.5 ** ((day - self.last) / 130)
+        return float(0.5 ** ((day - self.last) / 130))
 
     def update(self, day: int, played: float, screens: int, rate: float) -> None:
         self.recent.append((day, played))
@@ -58,7 +58,7 @@ class Team:
     games: float = 0.0
 
     def fade(self, day: int) -> float:
-        return 0.5 ** ((day - self.last) / 2)
+        return float(0.5 ** ((day - self.last) / 2))
 
     def update(self, day: int, own: Side, other: Side) -> None:
         weight = self.fade(day)
@@ -86,8 +86,8 @@ def features(
     games: Sequence[Game], minutes: Minutes, history: Mapping[tuple[int, str], Side]
 ) -> Array:
     """Games in chronological order. The last date needs no observations at all."""
-    teams = defaultdict(Team)
-    players = defaultdict(Player)
+    teams: defaultdict[str, Team] = defaultdict(Team)
+    players: defaultdict[int, Player] = defaultdict(Player)
     total_minutes = total_screens = 0.0
     rows = []
     last = 0
