@@ -47,7 +47,7 @@ The odd-numbered games are not wholly unseen: the review found four mistakes in 
 - **Start.** The clock starts at what gave the team the ball, plus a delay: 4 seconds after a made basket or 1 where the game clock stops (last minute of quarters one to three, last two minutes of the fourth and of overtime), 3 after an offensive rebound, 2 after a defensive rebound or
   the start of a period, 1 after a turnover, free throw or foul.
 - **Resets.** An offensive rebound gives 14 seconds since 2018-19 and 24 before. After a blocked shot the clock runs on, since the ball rarely touched the rim. A defensive foul or kicked ball leaves at least 14.
-- **Unknown** (0.4%): shots after a jump ball during play, or after free throws that let the team keep the ball.
+- **Unknown** (0.3%, and 0.4% in 2026-27): shots after a jump ball during play, or after free throws that let the team keep the ball.
 - **Rebounds are counted from the miss.** Until 2025-26 the play-by-play lists a rebound two or three seconds after the miss, and this season at the same second. With delays set on this season, the first version gave earlier seasons three times too many shots in the first two seconds.
   The time from a miss to the next shot is the same from 2018-19 to 2026-27, so it is used instead.
 
