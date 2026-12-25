@@ -28,7 +28,7 @@ from bil.data import draft_picks_939 as drafts
 from bil.data.espn_box_crosswalk import NBA_TEAM_IDS
 from bil.data.pilot_sources import sha256_file, utc_now, write_json
 
-VERSION = "pick-protections-939-v1"
+VERSION = "pick-protections-939-v2"
 LAST_DRAFT = 2027
 OLD_CODES = {
     "NJN": "BKN", "SEA": "OKC", "NOH": "NOP", "NOK": "NOP", "PHO": "PHX", "GS": "GSW", "NY": "NYK",
@@ -45,57 +45,101 @@ TO = re.compile(r"To (?:the )?(?:'')?\[\[([^\]|]+)")
 FIRST = re.compile(r"(?:first|1st)[- ]round", re.IGNORECASE)
 YEAR = re.compile(r"\b(20[0-4]\d)\b")
 SWAP = re.compile(r"\bswap", re.IGNORECASE)
-PROTECTED = re.compile(r"protect", re.IGNORECASE)
-#: "receives the pick if it is No. 5-30": protected through 4. "protected No. 1-4": through 4.
-CONVEYS = re.compile(
-    r"\bif\s+(?:it(?:'s| is)?|the pick is)?\s*(?:No\.?|Nos\.?)?\s*(\d{1,2})\s*[-–]\s*30",
+PROTECTED = re.compile(r"\bprotect", re.IGNORECASE)  # not "unprotected"
+TOP = re.compile(r"\btop[- ](\w+)[- ]protected", re.IGNORECASE)
+LOTTERY = re.compile(r"\blottery[- ]protected", re.IGNORECASE)
+SPAN = re.compile(r"\b(\d{1,2})\s*[-–]\s*(\d{1,2})\b")
+#: The pick of whichever of several teams, so nobody's own
+POOL = re.compile(
+    r"favou?rable|\b(?:better|worse|best|worst) of\b|whichever pick|whatever \w+ ha", re.I
+)
+SECOND = re.compile(r"(?:second|2nd)[- ]round", re.IGNORECASE)
+FREE_NOW = re.compile(r"\bunprotected|\bunconditional", re.IGNORECASE)
+SAME = re.compile(r"\b(?:same|roll\w*|through)\b", re.IGNORECASE)
+#: Years that tell what happened or when something else may, not when this pick is owed
+ASIDE = re.compile(
+    r"\btrade[ds]?\b|\bconveyed\w* (?:by|in)\b|\b(?:receives?|received|conveyed) the pick by\b|\bfell\b"
+    r"|\brolled over\b|\buntil at least\b|\bat least \d|\bretained\b|\bby 20\d\d",
     re.IGNORECASE,
-)  # noqa: E501
-KEPT = re.compile(
-    r"(?:protected(?:\s+(?:for|if))?\s*(?:No\.?|Nos\.?|picks?)?\s*1\s*[-–]\s*(\d{1,2})|top[- ](\w+)[- ]protected)",
-    re.IGNORECASE,
-)  # noqa: E501
-WORDS = {
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "ten": 10,
-    "fourteen": 14,
-}
-LOTTERY = 14
+)
+WORDS = {"three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "ten": 10, "fourteen": 14}  # fmt: skip
+LAST = 30
+FREE = (1, LAST)
+#: The picks that go to the other team in one draft, or None for a protection of unknown range
+Range = tuple[int, int] | None
 
 
 class ProtectionError(ValueError):
     """A page that does not read as expected."""
 
 
-def protected_through(text: str) -> int | None:
-    """The last pick that the team keeps, if the text says so."""
-    if m := CONVEYS.search(text):
-        return int(m[1]) - 1
-    if m := KEPT.search(text):
-        said = m[1] or m[2].lower()
-        return int(said) if said.isdigit() else WORDS.get(said)
-    return LOTTERY if re.search(r"lottery[- ]protected", text, re.IGNORECASE) else None
+def goes(text: str) -> Range:
+    """The picks for which the pick changes hands, if the text gives them."""
+    if m := SPAN.search(text):
+        low, high = int(m[1]), int(m[2])
+        # "will receive the pick if it is No. 1-7", against "protected 1-7"
+        given = re.search(r"\breceive\b.*\bif\b", text[: m.start()], re.IGNORECASE)
+        return (low, high) if low > 1 or given else (high + 1, LAST)
+    if m := TOP.search(text):
+        kept = int(m[1]) if m[1].isdigit() else WORDS.get(m[1].lower())
+        return (kept + 1, LAST) if kept else None
+    return (15, LAST) if LOTTERY.search(text) and "convey" not in text else None
 
 
-def owed_in(draft: int, text: str) -> list[int]:
-    """The drafts in which the pick may still go. Years named only for second-round picks do not count."""
-    years = {draft}
-    for part in re.split(r"[;.,](?!\d)|\b(?:else|otherwise)\b", text):
-        if re.search(r"(?:second|2nd)[- ]round", part, re.IGNORECASE):
-            break  # what the other team gets instead, and all that follows
-        years |= {int(y) for y in YEAR.findall(part) if draft <= int(y) <= draft + 7}
-    return sorted(years)
+def terms(draft: int, own: int | None, body: str, note: str) -> dict[int, Range]:
+    """For each draft in which the pick may go: for which picks it does. ``FREE`` is without protection."""
+    out: dict[int, Range] = {}
+    if (span := goes(body)) is not None:
+        out[draft] = span
+    note = re.sub(r"\b(20\d\d)[-–](20\d\d)", r"\1 through \2", note)
+    listed = re.compile(r"\b(20\d\d)(?:,? (?:or|and)|,) (?=20\d\d\b)")
+    note = listed.sub(r"\1 & ", note)
+    now, last = draft, out.get(draft)
+    for sentence in re.split(r"(?<!\bNo)(?<!\bNos)(?<!\bL\.A)(?<!\bL)\.(?:\s|$)|;", note):
+        for part in re.split(
+            r",|\b(?:else|otherwise|then|or)\b|\band (?=if|become|20\d\d \()", sentence
+        ):
+            if SECOND.search(part):
+                break  # what the other team gets instead, and all that follows
+            span = goes(part)
+            if span is None and ASIDE.search(part) and "will roll over" not in part:
+                continue
+            whose = re.search(r"((?:[A-Z][\w.]+ ?){1,3})(?:'s|')\s+(?:own )?20\d\d", part)
+            if whose and (other := named(whose[1])[-1:]) and own not in (None, *other):
+                break  # another team's pick instead
+            years = [int(y) for y in YEAR.findall(part) if draft <= int(y) <= draft + 7]
+            if m := re.search(r"\bthrough (20\d\d)", part):
+                begin = years[0] if len(years) > 1 else now + 1 if now in out else now
+                years = list(range(begin, int(m[1]) + 1))
+            elif re.search(r"\bsame protection for three years", part):
+                years = [now + 1, now + 2]
+            if span is not None and not years:
+                if now not in out:
+                    years = [now]
+                elif re.search(r"\b(?:second|third)\b", part):
+                    years = [now + 1]
+            for y in years:
+                if span is not None:
+                    out[y] = span
+                elif FREE_NOW.search(part):
+                    out[y] = FREE
+                elif y not in out and y != draft:
+                    out[y] = last if SAME.search(part) else FREE
+                now = y
+            last = span or last
+    if draft not in out:
+        out[draft] = None if PROTECTED.search(body) else FREE
+    return dict(sorted(out.items()))
 
 
 def named(text: str) -> list[int]:
     """The teams a text names, by code or by city."""
     found = [(m.start(), CODES[m[1]]) for m in CODE.finditer(text)]
     found += [(m.start(), drafts.TEAMS[m[1]]) for m in CITY.finditer(text)]
+    found += [
+        (m.start(), CODES["LA" + m[1]])
+        for m in re.finditer(r"\b(?<!Los Angeles )(L|C)(?:akers|lippers)\b", text)
+    ]
     return list(dict.fromkeys(team for _, team in sorted(found)))
 
 
@@ -134,59 +178,88 @@ def trades(start: int, page: str) -> Iterator[dict[str, Any]]:
 
 def pick(line: str, day: date, to: int, others: Sequence[int]) -> Iterator[dict[str, Any]]:
     text, notes = drafts.split_notes(line)
-    text, note = drafts.plain(text), " ".join(drafts.plain(n) for n in notes)
+    text = drafts.plain(text)
+    note = re.sub(
+        r"^\{\{refn\s*(?:\|\s*(?:group|name)=[^|]*)*\|",
+        "",
+        " ".join(drafts.plain(n) for n in notes),
+    )
     year = YEAR.search(text)
-    if not FIRST.search(text) or not year or "rights to" in text.lower():
+    if (
+        not FIRST.search(text)
+        or not year
+        or re.match(r"\s*cash\b|.*rights to", text, re.IGNORECASE)
+    ):
         return
-    source = re.search(r"\(\s*(?:via|from)\s+(?:the )?([^)]*)\)", text)
+    source = re.search(r"\(\s*(?:via|from)\s+(?:the )?([^)]*)\)", text, re.IGNORECASE)
     body = text[: source.start()] if source else text
-    giver = (named(source[1]) if source else [])[:1] or (others if len(others) == 1 else [])
+    giver = (named(source[1]) if source else [])[:1] or (list(others) if len(others) == 1 else [])
+    if source and not giver and source[1].strip() == "Los Angeles":
+        both = [t for t in others if t in (CODES["LAL"], CODES["LAC"])]
+        giver = both if len(both) == 1 else []
     own = named(body)
-    said = f"{body} {note}"
+    pool = len(own) > 1 or (not own and bool(POOL.search(note)))
+    # A pick without a team's name is taken for the giver's own
+    team = None if pool else own[0] if own else giver[0] if giver else None
+    first, was = int(year[1]), int(year[1])
+    if m := re.search(r"\bdeferred to (20\d\d)", body):
+        first = int(m[1])
+    removed = bool(re.search(r"\bremoval of protection", body, re.IGNORECASE))
+    due = (
+        {}
+        if pool
+        else {first: FREE}
+        if removed
+        else terms(first, team, re.sub(r"\bdeferred.*", "", body), note)
+    )
+    span = due.get(first)
     yield {
-        "day": day, "draft": int(year[1]), "to_team_id": to,
-        "from_team_id": giver[0] if giver else None,
-        # A pick without a team's name is taken for the giver's own
-        "own_team_id": own[0] if len(own) == 1 else giver[0] if giver and not own else None,
-        "own_named": len(own) == 1, "swap": bool(SWAP.search(body)),
-        "protected": bool(PROTECTED.search(said)) or protected_through(said) is not None,
-        "protected_through": protected_through(said), "years": owed_in(int(year[1]), note),
-        "text": body.strip(), "note": note,
+        "day": day, "draft": first, "to_team_id": to, "from_team_id": giver[0] if giver else None,
+        "own_team_id": team, "own_named": len(own) == 1, "pool": pool, "swap": bool(SWAP.search(body)),
+        "changes_draft": was if removed or first != was else None,
+        "protected": bool(due) and span != FREE,
+        "protected_through": span[0] - 1 if span and span[1] == LAST and span != FREE else None,
+        "terms": json.dumps(due), "text": body.strip(), "note": note,
     }  # fmt: skip
 
 
 def spring(rows: Sequence[Mapping[str, Any]], ledger: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:  # noqa: E501  # fmt: skip
     """For each team and draft: the last trade of its own pick before March 1, and its protection."""
     kept = {(r["draft"], r["own_team_id"]): r["holder_team_id"] == r["own_team_id"] for r in ledger}
+    own: dict[int, list[tuple[Mapping[str, Any], dict[int, Range]]]] = {}
+    for r in sorted(rows, key=lambda r: r["day"]):
+        if r["own_team_id"] is not None and not r["swap"]:
+            due = {int(y): tuple(v) if v else None for y, v in json.loads(r["terms"]).items()}
+            own.setdefault(r["own_team_id"], []).append((r, due))
     out = []
     for draft in range(min(drafts.DRAFTS), LAST_DRAFT + 1):
         for team in sorted(set(drafts.TEAMS.values())):
-            state: Mapping[str, Any] | None = None
-            for r in sorted(rows, key=lambda r: r["day"]):
-                if r["own_team_id"] != team or r["swap"] or r["day"] >= date(draft, 3, 1):
+            state: tuple[Mapping[str, Any], Range] | None = None
+            for r, due in own.get(team, []):
+                if r["day"] >= date(draft, 3, 1) or r["day"] < date(draft - 8, 1, 1):
                     continue
-                if r["draft"] > draft or r["day"] < date(draft - 8, 1, 1):
+                changed = r["changes_draft"] is not None and r["changes_draft"] <= draft
+                if r["draft"] > draft and not changed:
                     continue
-                if r["to_team_id"] == team and state and r["draft"] >= state["draft"]:
-                    state = None  # it came back, and with it what it could roll over to
+                if r["to_team_id"] == team and not changed:
+                    if state and r["draft"] >= state[0]["draft"]:
+                        state = None  # it came back, and with it what it could roll over to
                     continue
-                rolled = r["draft"] < draft and r["protected"] and draft <= max(r["years"])
-                if r["draft"] != draft and not (
-                    rolled and all(kept.get((y, team), True) for y in range(r["draft"], draft))
-                ):
-                    continue
-                if r["to_team_id"] != team and (r["from_team_id"] == team or state is None):
-                    state = r  # later trades between others change nothing for its own team
+                # A later year counts only if the team kept its pick in every earlier one
+                owed = draft in due and all(kept.get((y, team), True) for y in due if y < draft)
+                if changed:
+                    state = (r, due[draft]) if owed else None
+                elif owed and (r["from_team_id"] == team or state is None):
+                    state = (
+                        r,
+                        due[draft],
+                    )  # later trades between others change nothing for its own team
+            r, span = state or ({}, FREE)
             out.append({
                 "draft": draft, "team_id": team, "traded": state is not None,
-                "protected": bool(state and state["protected"] and not (
-                    state["draft"] < draft and re.search(rf"unprotected[^.;]*\b{draft}\b", state["note"])
-                )),
-                "rolled_over": bool(state and state["draft"] < draft),
-                # Later years often have other ranges, which are only in the note
-                "protected_through": state["protected_through"] if state and state["draft"] == draft else None,
-                "note": state["note"] if state else "",
-                "since": state["day"] if state else None,
+                "protected": span != FREE, "rolled_over": bool(state) and r["draft"] < draft,
+                "goes_from": span[0] if state and span else None, "goes_to": span[1] if state and span else None,
+                "note": r.get("note", ""), "since": r.get("day"),
                 "kept_in_the_end": kept.get((draft, team)),
             })  # fmt: skip
     return out
@@ -211,7 +284,8 @@ def build(raw: Path, ledger: Path, out: Path) -> dict[str, Any]:
         "version": VERSION, "license": "CC BY-SA 4.0", "built_at": utc_now(), "revisions": revisions,
         "picks": len(rows), "protected": sum(r["protected"] for r in rows),
         "with_range": sum(r["protected_through"] is not None for r in rows),
-        "without_own_team": sum(r["own_team_id"] is None for r in rows),
+        "of_a_pool": sum(r["pool"] for r in rows),
+        "without_own_team": sum(r["own_team_id"] is None and not r["pool"] for r in rows),
         "by_state": {f"{k[0]}, {k[1]}": n for k, n in Counter(
             ("protected" if s["protected"] else "traded" if s["traded"] else "own", "kept" if s["kept_in_the_end"] else "left")
             for s in old).items()},

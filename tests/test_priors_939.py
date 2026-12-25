@@ -146,6 +146,17 @@ def test_both_teams_of_a_game_are_counted() -> None:
     assert pi.team_games([g, g], state, {(2020, 20)}, [True, False]) == [1, 1, 0]
 
 
+def test_a_protected_pick_counts_as_owned_though_it_left(tmp_path: Path) -> None:
+    rows = [{"draft": 2020, "team_id": t, "protected": p} for t, p in ((10, True), (20, False))]
+    pq.write_table(pa.Table.from_pylist(rows), tmp_path / "s.parquet")
+    left = {(2020, 10), (2020, 20)}
+    still = left - pi.protected(tmp_path / "s.parquet")
+    g = pi.Game(1, 2020, date(2020, 3, 3), 10, 20, 4)
+    state = {(1, 10): "out", (1, 20): "out"}
+    assert pi.features([g], state, left).tolist() == [[0.0, 0.0, 0.0]]
+    assert pi.features([g], state, still).tolist() == [[1.0, -1.0, 0.0]]
+
+
 def test_features_split_owned_and_traded_picks() -> None:
     g = pi.Game(1, 2020, date(2020, 3, 3), 10, 20, 4)
     state = {(1, 10): "out", (1, 20): "out"}
