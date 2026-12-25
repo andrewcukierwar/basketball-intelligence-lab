@@ -118,6 +118,13 @@ def targets(season_end_year: int) -> tuple[Target, ...]:
             Target(key, "tracking", "nba_stats_leaguedash", f"{key}_{y}.parquet", validate=True)
             for key in LEAGUEDASH_EXPANSION
         ),
+        Target(
+            "shot_report",
+            "tracking",
+            "nba_stats_game_report_shots",
+            f"game_report_shots_{y}.parquet",
+            optional=True,
+        ),
         Target("roster", "roster", "nba_stats_rosters", f"rosters_{y}.parquet"),
     )
 

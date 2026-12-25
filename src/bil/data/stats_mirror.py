@@ -266,6 +266,70 @@ def inactive_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
             }
 
 
+def _snake(name: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def _statistics(path: str, box: Any, skip: frozenset[str]) -> Iterator[Row]:
+    """Every counted statistic of an all-player box score under its own name."""
+    for row, line in _players(path, box):
+        yield {
+            **row,
+            **{
+                _snake(name): value
+                for name, value in line.items()
+                if name not in skip and not name.endswith("Percentage")
+            },
+        }
+
+
+def tracking_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``boxscoreplayertrackv3``: distance, touches, passes and shots defended.
+
+    A game that the NBA has not filled in yet lists its players with zeros, and ``filled`` is false
+    for all of them. In a filled game a few players still have touches but no distance.
+    """
+    rows = list(_statistics(path, payload.get("boxScorePlayerTrack"), frozenset({"minutes"})))
+    minutes = {
+        (r["team_id"], r["player_id"]): _minutes_ms(line.get("minutes"))
+        for r, line in _players(path, payload.get("boxScorePlayerTrack"))
+    }
+    filled = any(r["distance"] for r in rows)
+    for row in rows:
+        played = minutes[row["team_id"], row["player_id"]]
+        yield {**row, "played_ms": played, "filled": filled}
+
+
+# The feed's first three games of 2026-27 give one player over 2,000 matchup minutes.
+MOST_MATCHUP_MS = 90 * 60_000
+
+
+def defense_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``boxscoredefensivev2``: what the players a defender guarded did, from 2017-18.
+
+    ``plausible`` is false for every row of a game with an impossible matchup time.
+    """
+    box = payload.get("boxScoreDefensive")
+    rows = list(_statistics(path, box, frozenset({"matchupMinutes"})))
+    times = [_minutes_ms(line.get("matchupMinutes")) for _, line in _players(path, box)]
+    plausible = all(t is not None and t <= MOST_MATCHUP_MS for t in times)
+    for row, time in zip(rows, times, strict=True):
+        yield {**row, "matchup_ms": time, "plausible": plausible}
+
+
+def season_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """A season dashboard (hustle, shot dashboard): one row per player and season type, totals."""
+    season, name = path.split("/")
+    if not name.endswith("_totals.json"):
+        return
+    for _, row in _result_sets(payload):
+        yield {
+            "season_end": int(season),
+            "season_type": name.removesuffix("_totals.json"),
+            **{key.lower(): value for key, value in row.items()},
+        }
+
+
 # Table -> the endpoint folder it is read from, and its parser.
 TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = {
     "rotation": ("gamerotation", rotation_rows),
@@ -274,6 +338,10 @@ TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = 
     "misc": ("boxscoremiscv3", misc_rows),
     "line_score": ("boxscoresummaryv2", line_score_rows),
     "inactive": ("boxscoresummaryv2", inactive_rows),
+    "tracking": ("boxscoreplayertrackv3", tracking_rows),
+    "defense": ("boxscoredefensivev2", defense_rows),
+    "hustle_season": ("leaguehustlestatsplayer", season_rows),
+    "ptshot_season": ("leaguedashplayerptshot", season_rows),
 }
 
 

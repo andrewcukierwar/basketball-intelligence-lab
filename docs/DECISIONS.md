@@ -2022,3 +2022,16 @@ V2 remains the event source of record.
 - **Why:** The splits had a seam at 2004-05 and four gaps after it. The new store has one schema, and its possessions and points equal each season's build.
 - **Limits:** This makes no season eligible for training. 1996-97 to 2002-03 stay under ADR-0045 and ADR-0068.
 - **Links:** [checks](research/stint-split-history-943.md), [#943](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/943)
+
+## ADR-0127 — What the GitHub mirrors add to the data layer (#936)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Documented and Experimental.
+- **Decision:**
+  - `matchups-v2-reviewed` and the `nba_stats_game_matchups` release stay the only matchup source. `boxscoredefensivev2` is not used.
+  - Assignment difficulty is not added to a rating or to v10.
+  - `dashboard_history` reads the mirror's daily commits as dated copies of the season dashboards and as single-game hustle and tracking for 2026-27.
+  - The weekly #483 captures stay as the second copy until a full season of that history is stored. The shot report joins their list once the maintainer approves the live update.
+- **Why:** The defensive files are the matchups added up. On held-out 2025-26, assignment difficulty changed v10's RMSE by 0.000 [−0.002, +0.002]. Single-game passes and touches rebuilt from the dashboards equal the NBA's in 99% of rows.
+- **Limits:** The history starts on September 30, 2026. No forecasting model is fitted or chosen on 2026-27; the audit's two small regressions only describe the shot report.
+- **Links:** [audit](research/mirror-tables-936.md), [protocol](research/assignment-difficulty-936-protocol.md), [#936](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/936), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)
