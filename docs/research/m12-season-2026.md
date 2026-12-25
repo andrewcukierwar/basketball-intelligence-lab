@@ -39,7 +39,8 @@ file and no existing data file changes. `bil.models.m12_live_ratings` adds a 202
 
 - **Play-by-play:** 621,881 of 621,887 archive rows have a match in the mirror.
 - **Shots:** 219,159 of 219,160 match. The shot-zone rule agrees with the archive on all 657,388
-  shots from 2023-24 to 2025-26. `SHOT_ZONE_AREA` is left blank because nothing reads it.
+  shots from 2023-24 to 2025-26. `SHOT_ZONE_AREA`
+  follows a rule that matches all 858,967 shots of 2012-13 and 2023-24 to 2025-26 (#933).
 - **Possessions:** on the 1,123 games both builds accept, 2,244 of 2,246 team-game possession counts
   are equal and two differ by one. Court time is identical for all 24,327 player-games.
 - **#684 ratings:** the extension code reproduces all 106,557 rows for 2025-26 byte for byte.
@@ -90,9 +91,14 @@ ESPN's play-by-play agrees on every named jump ball but does not name the blank 
 
 ## Known gaps
 
-- Fouls drawn are blank all season, because these sources do not name the fouled player. No #864
-  candidate reads them.
-- 2.8% of player-games have no matchup row, against 0.2% in 2025-26.
+- The play-by-play does not name the fouled player, so fouls drawn by type stay blank in the feature
+  tables. Each player's total comes from the box score instead, in
+  `processed/season-fields-v1/fouls_drawn.parquet` (#933). No #864 candidate reads them.
+- Player-games without a matchup row are mostly the newest night's, which the source publishes later.
+  Without that night, 0.5% lack one on 23 December, against 0.2% in 2025-26. The build's summary now
+  counts the newest night separately as `not_yet_published`.
+- `processed/season-fields-v1/game_flags.parquet` names each neutral-site game and NBA Cup stage, from
+  ESPN's schedule. The box logs leave `home` blank for both teams at a neutral site.
 - No college file covers this season's rookies. They have draft position, age and body size.
 - Synergy profiles exist only through 2025-26. The models already use prior seasons only.
 

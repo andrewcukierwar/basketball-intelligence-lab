@@ -32,15 +32,37 @@ from bil.models import sub13_xrapm as xr
 FIRST_PRIOR, FIRST_FILTER = 2005, 2009  # as in the seasons the settings were chosen on
 LINE_SEASON = 2018  # its line fills the seasons that have no counts
 COUNTS = "processed/xpm-possessions-v3"  # finished seasons, relative to the data store
+MORE_COUNTS = "processed/possession-counts-v1"  # those that it lacks (#942)
 
 
-def counts(main: Path, isolated: Path, season: int) -> dict[str, Any] | None:
-    """Shots and free throws per possession; ``None`` for the three seasons without them."""
+def counts(main: Path, isolated: Path, panel: Path, season: int) -> dict[str, Any]:
+    """Shots and free throws per possession, numbered as in ``panel``."""
     if season == extension.YEAR:
         tables = isolated / extension.PILOT
         return four.table_counts(tables, tables.with_name(f"{tables.name}-rows"))
-    path = main / COUNTS / f"{season}-{(season + 1) % 100:02d}.parquet"
-    return four.build_counts(path) if path.exists() else None
+    name = f"{season}-{(season + 1) % 100:02d}.parquet"
+    if (main / COUNTS / name).exists():
+        return four.build_counts(main / COUNTS / name)
+    return more_counts(main / MORE_COUNTS, panel, season)
+
+
+def more_counts(store: Path, panel: Path, season: int) -> dict[str, Any]:
+    """A season of ``bil.features.recovered counts``, if it was made from the panel's own build.
+
+    Two builds of a season share most game and possession numbers but not their events, so counts from
+    another build would match and be wrong.
+    """
+    label = f"{season}-{(season + 1) % 100:02d}"
+    inputs = json.loads((panel / "manifest.json").read_text())["seasons"][str(season)]["inputs"]
+    receipt = json.loads((store / "manifest.json").read_text())
+    made = receipt["seasons"].get(label) if receipt["version"] == "possession-counts-v1" else None
+    keys = ("pilot_build", "pilot_manifest_sha256")
+    if made is None or any(made[k] != inputs[k] for k in keys):
+        raise ValueError(f"{store} has no counts of {label} from the panel's build")
+    path = store / f"{label}.parquet"
+    if sha256_file(path) != made["sha256"]:
+        raise ValueError(f"{path} differs from its receipt")
+    return four.stored_counts(path)
 
 
 def rate(
@@ -56,7 +78,7 @@ def rate(
     blocks = []
     for y in sorted(seasons, key=lambda y: (y != LINE_SEASON, y)):
         made, own = four.season_blocks(
-            y, seasons.pop(y), players, shots.get(y, {}), counts(main, isolated, y), line
+            y, seasons.pop(y), players, shots.get(y, {}), counts(main, isolated, panel, y), line
         )
         line = own if y == LINE_SEASON else line
         blocks += made

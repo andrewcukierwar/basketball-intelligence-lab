@@ -29,7 +29,7 @@ See ADR-0124 and [the research note](../research/possession-recovery-m15.md).
 | `pilot check --recovery` | 27 of 27 for eleven seasons; 28 of 28 for 2026-27 |
 | `season_quality.py --run-checks` | nine recovered seasons and 2025-26 meet; 1996-97 and 2002-03 miss on playoff games |
 | `rotation_audit.py` | no player more than 5.6 s apart in any season |
-| Default builds against main, 750 games | identical, before the last two review rounds, which changed only opt-in modules |
+| Default builds against main, 750 games | every table identical except the ingestion time, at the final code |
 | Test suite | 4,853 passed, 3 skipped, 1 failed. The failure (`test_line_logger` installer) happens only where `data` is a symlink and passes on main |
 
 ## Blockers and remaining risks

@@ -2004,3 +2004,34 @@ V2 remains the event source of record.
 - **Why:** 2017-18 rose from 85.5% to 99.4% of regular-season games, and 2026-27 from 86.3% to 97.8%, without changing a check. Lineups agree with the NBA's rotation feed within 5.1 seconds per player in every recovered season.
 - **Limits:** 2017-18 is close to the limit, at 0.096% unresolved. This makes seasons eligible and adds none to a training set. ADR-0068 and every frozen model keep their inputs.
 - **Links:** [results and method](research/possession-recovery-m15.md), [#933](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/933), [#935](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/935), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)
+
+## ADR-0125 — A second feature store with the recovered seasons (#942)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original.
+- **Decision:** `features-v2-2` holds 23 seasons: the four recovered ones, the ten whose shot model learns from them, built again, and links for the other nine. New work should use it. `features-v2-1-audited` stays as it is for the frozen models. The website's four factors read `possession-counts-v1` for the seasons that `xpm-possessions-v3` lacks, and only if it was made from the rating panel's own build.
+- **Why:** The shot model improves in seven of nine comparable seasons, most in 2018-19 (Brier 0.2308 to 0.2276).
+- **Limits:** No rating or forecast model was trained again. Using the new store in a model needs its own protocol.
+- **Links:** [results](research/recovered-features-942.md), [#942](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/942)
+
+## ADR-0126 — One split store for 31 seasons (#943)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Original.
+- **Decision:** `stint-split-history-v1` holds the split ledgers and free-throw-aware weights of 1996-97 to 2026-27. The eleven recovered seasons come from their ADR-0124 builds. `stint-split-v1-reviewed` stays as it is for the frozen models.
+- **Why:** The splits had a seam at 2004-05 and four gaps after it. The new store has one schema, and its possessions and points equal each season's build.
+- **Limits:** This makes no season eligible for training. 1996-97 to 2002-03 stay under ADR-0045 and ADR-0068.
+- **Links:** [checks](research/stint-split-history-943.md), [#943](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/943)
+
+## ADR-0127 — What the GitHub mirrors add to the data layer (#936)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Documented and Experimental.
+- **Decision:**
+  - `matchups-v2-reviewed` and the `nba_stats_game_matchups` release stay the only matchup source. `boxscoredefensivev2` is not used.
+  - Assignment difficulty is not added to a rating or to v10.
+  - `dashboard_history` reads the mirror's daily commits as dated copies of the season dashboards and as single-game hustle and tracking for 2026-27.
+  - The weekly #483 captures stay as the second copy until a full season of that history is stored. The shot report joins their list once the maintainer approves the live update.
+- **Why:** The defensive files are the matchups added up. On held-out 2025-26, assignment difficulty changed v10's RMSE by 0.000 [−0.002, +0.002]. Single-game passes and touches rebuilt from the dashboards equal the NBA's in 99% of rows.
+- **Limits:** The history starts on September 30, 2026. No forecasting model is fitted or chosen on 2026-27; the audit's two small regressions only describe the shot report.
+- **Links:** [audit](research/mirror-tables-936.md), [protocol](research/assignment-difficulty-936-protocol.md), [#936](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/936), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)
