@@ -17,7 +17,7 @@ from typing import Any
 
 import duckdb
 
-from bil.evaluation import readable_975, readable_977
+from bil.evaluation import readable_975, readable_977, taper_978
 from bil.evaluation.pressure_974 import SIZES
 from bil.evaluation.sub13_development import digest, private_output
 from bil.models.m12_direct_margin_v2 import GameExampleV2 as Game
@@ -48,6 +48,9 @@ def panel(pool: Sequence[Game], schedule: Path, day: date) -> list[Game]:
             games[i] = replace(g, margin=0.0)
         elif g.day >= day or g.season >= 2026:
             raise ValueError("unexpected game in the runner panel")
+    # The runner never projected 0022600189 (#974). No other missing final is expected.
+    if finals.keys() - {g.game_id for g in games if g.day < day} - {22600189}:
+        raise ValueError("prior final missing from runner")
     return games
 
 
@@ -85,14 +88,19 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
         m["clock_given"]
         or m["market_input"]
         or m["model"] != "joint_context"
-        or date.fromisoformat(m["data_through"]) >= edition.day
+        or date.fromisoformat(m["data_through"]) != edition.day - timedelta(days=1)
     ):
         raise ValueError("not a real-clock JALEN v1 edition with prior-day history")
     night = nights / edition.night.name
+    archived = nights.parent / "recorded" / str(edition.day) / f"{edition.run.name}.json"
+    joint_file = edition.file("joint", "joint.json")
     source = edition.file("shared", "shared.pkl")
     schedule = edition.capture() / "schedule.parquet"
     paths = [
         source,
+        joint_file,
+        archived,
+        Path(taper_978.__file__),
         schedule,
         edition.export / "manifest.json",
         night / "logs.pkl",
@@ -102,6 +110,13 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
         Path(__file__),
     ]
     hashes = {p.name: digest(p) for p in paths}
+    bundle = json.loads(archived.read_text())
+    written = datetime.fromisoformat(bundle["written_utc"])
+    if bundle["source"] != edition.run.name or not datetime.fromisoformat(
+        m["written_at"]
+    ) <= written <= datetime.now(UTC):
+        raise ValueError("not a paired pre-tip rating archive")
+    joint = json.loads(joint_file.read_text())
     shared = readable_977.load(source)
     games = panel(shared.pool, schedule, edition.day)
     if any(sum(g.season == s for g in games) != SIZES[s] for s in range(2018, 2026)):
@@ -113,6 +128,7 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
     if not today or len(slate) != len(today) or {int(r["game_id"]) for r in slate} != today.keys():
         raise ValueError("slate mismatch")
     records = []
+    status: dict[str, str] = {}
     for r in slate:
         i = int(r["game_id"])
         g = today[i]
@@ -124,8 +140,14 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
             r["model"],
         ) != (str(g.day), g.home_team, g.away_team, g.neutral, m["model"]):
             raise ValueError("matchup mismatch")
-        if not m["made_before_tip"][r["game_id"]]:
+        if not m["made_before_tip"][r["game_id"]] or written >= datetime.fromisoformat(
+            r["tip_utc"]
+        ):
+            status[r["game_id"]] = "late source"
             continue
+        value = taper_978.paired(g, shared.gnum_map[i], predicted[i], joint, bundle["games"])
+        if round(joint["joint_context"][str(i)][0], 4) != r["margin"]:
+            raise ValueError("exported v1 differs from runner")
         records.append(
             {
                 k: r[k]
@@ -144,13 +166,25 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
                 "run": edition.run.name,
                 "night": night.name,
                 "sha256": hashes,
-                "v1": r["margin"],
+                "v1": joint["joint_context"][str(i)][0],
+                "v2": bundle["games"][str(i)]["v2"][0],
+                "v2_written_at": bundle["written_utc"],
+                "taper": value,
                 "readable": predicted[i],
             }
         )
     if any(digest(p) != hashes[p.name] for p in paths):
         raise ValueError("inputs changed during prediction")
-    return [record(output, row) for row in records]
+    for row in records:
+        status[row["game_id"]] = record(output, row)
+    at = datetime.now(UTC)
+    log = output / "coverage" / f"{at:%Y%m%dT%H%M%S%fZ}.json"
+    private_output(log)
+    output.mkdir(mode=0o700, exist_ok=True)
+    log.parent.mkdir(mode=0o700, exist_ok=True)
+    with log.open("x") as stream:
+        json.dump({"run": edition.run.name, "at": at.isoformat(), "status": status}, stream)
+    return list(status.values())
 
 
 def main() -> None:

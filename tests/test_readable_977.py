@@ -120,3 +120,102 @@ def test_context_retained_once_and_fades_to_v2():
     old[i]["v1"] = [4.9]
     with pytest.raises(ValueError, match="mismatched"):
         paired(g, 45, 6, joint, old)
+
+
+def test_shadow_requires_complete_paired_history_and_first_sample(monkeypatch, tmp_path):
+    from bil.evaluation import readable_975, readable_977
+
+    g = example()
+    f = tmp_path / "schedule.parquet"
+    with duckdb.connect() as db:
+        db.execute(f"""COPY (SELECT '0022600001' game_id,'2026-12-23' game_date,
+        1610612737 home_team_id,1610612738 away_team_id,104 home_pts,96 away_pts,
+        'W' home_wl,'L' away_wl) TO '{f}'""")
+    game = replace(g, game_id=22600002, day=date(2026, 12, 25))
+    late = replace(game, game_id=22600003)
+    with pytest.raises(ValueError, match="missing from runner"):
+        shadow.panel([game], f, game.day)
+    output = tmp_path / "out"
+    night = tmp_path / "nights" / "night"
+    night.mkdir(parents=True)
+    for path in [
+        night / "logs.pkl",
+        night / "R_v2.pkl",
+        tmp_path / "manifest.json",
+        tmp_path / "shared.pkl",
+    ]:
+        path.touch()
+    now = datetime.now(UTC)
+    a = (now - timedelta(minutes=5)).isoformat()
+    fresh = "0022600002"
+    past = "0022600003"
+    archive = tmp_path / "recorded" / str(game.day) / "run.json"
+    archive.parent.mkdir(parents=True)
+    archive.write_text(
+        json.dumps(
+            {
+                "written_utc": a,
+                "source": "run",
+                "games": {
+                    "22600002": {
+                        "home": g.home_team,
+                        "away": g.away_team,
+                        "day": str(game.day),
+                        "v1": [7.0],
+                        "v2": [5.0],
+                    }
+                },
+            }
+        )
+    )
+    (tmp_path / "joint.json").write_text(
+        json.dumps({"joint_context": {"22600002": [7.0]}, "joint": {"22600002": [6.0]}})
+    )
+    fake = SimpleNamespace(pool=[g, game, late], gnum_map={game.game_id: 30})
+    monkeypatch.setattr(shadow, "SIZES", dict.fromkeys(range(2018, 2026), 0))
+    monkeypatch.setattr(readable_977, "load", lambda _: fake)
+    monkeypatch.setattr(readable_977, "gaps_for", lambda *_: {})
+    monkeypatch.setattr(readable_975, "readable", lambda *_: {game.game_id: 8.0})
+    row = dict(
+        home_team_id=g.home_team,
+        away_team_id=g.away_team,
+        neutral=False,
+        date=str(game.day),
+        model="joint_context",
+        reports_current=True,
+        margin=7.0,
+    )
+    slate = [
+        dict(row, game_id=fresh, tip_utc=(now + timedelta(hours=1)).isoformat()),
+        dict(row, game_id=past, tip_utc=a),
+    ]
+    m = dict(
+        clock_given=False,
+        market_input=False,
+        model="joint_context",
+        data_through="2026-12-23",
+        made_before_tip={fresh: True, past: False},
+        as_of=a,
+        written_at=a,
+    )
+    edition = SimpleNamespace(
+        manifest=m,
+        night=night,
+        day=game.day,
+        run=Path("run"),
+        export=tmp_path,
+        file=lambda _, name: tmp_path / name,
+        capture=lambda: tmp_path,
+        table=lambda _: slate,
+    )
+    with pytest.raises(ValueError, match="prior-day"):
+        shadow.sample(edition, night.parent, output)
+    m["data_through"] = "2026-12-24"
+    slate[0]["neutral"] = True
+    with pytest.raises(ValueError, match="matchup"):
+        shadow.sample(edition, night.parent, output)
+    slate[0]["neutral"] = False
+    assert sorted(shadow.sample(edition, night.parent, output)) == ["late source", "recorded"]
+    assert json.loads((output / f"{fresh}.json").read_text())["taper"] == 7
+    assert not (output / f"{past}.json").exists()
+    assert sorted(shadow.sample(edition, night.parent, output)) == ["existing", "late source"]
