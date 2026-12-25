@@ -2129,6 +2129,6 @@ V2 remains the event source of record.
 - **Date:** 2026-12-25
 - **Status:** Accepted under the maintainer's M15 instruction. **Evidence class:** Inferred, checked against Documented values.
 - **Decision:** `shot-clock-946-v1` holds an estimated shot clock for every field goal attempt since 2013-14 and each player's splits in the NBA's ranges. It is always called an estimate. If the NBA's own splits are captured (#944), they replace it for season totals.
-- **Why:** No permitted copy has the splits. On unseen games of 2026-27, 78% of shots fall in the true range and the average error is −0.1 seconds.
-- **Limits:** The start delays come from one season. Touch time stays missing.
+- **Why:** No permitted copy has the splits. In games of 2026-27 that did not set its delays, 78% of the shots with a running clock fall in the true range and the average error is 0.1 seconds.
+- **Limits:** The start delays come from one season, and single shots of earlier seasons cannot be checked. Touch time stays missing.
 - **Links:** [record](research/shot-clock-946.md), [#946](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/946)

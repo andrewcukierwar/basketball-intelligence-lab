@@ -7,7 +7,7 @@
 field goal attempt and ``OUT/player_season.parquet`` attempts and makes per player in the NBA's own ranges.
 
 **How.** The clock starts at what gave the team the ball, less the usual time until it runs. An offensive
-rebound gives 14 seconds (24 before 2018-19), and a defensive foul at least 14. This is an estimate: the NBA's
+rebound gives 14 seconds (24 before 2018-19) unless the shot was blocked, and a defensive foul at least 14. This is an estimate: the NBA's
 true shot clock is public only in the shot report of 2026-27, which ``--check`` compares with.
 """
 
@@ -33,7 +33,7 @@ FOLDER = "playbyplayv3"
 FULL, SHORT, SHORT_SINCE = 24.0, 14.0, 2019  # seconds; season end of the first year with 14
 #: Seconds from the listed event, for rebounds the miss, until the shot clock runs:
 #: rounded medians of the difference to the true clock in the even-numbered games of 2026-27
-DELAY = {"period": 2, "made": 3, "free_throw": 1, "turnover": 1, "defensive_rebound": 2,
+DELAY = {"period": 2, "made": 4, "made_late": 1, "free_throw": 1, "turnover": 1, "defensive_rebound": 2,
          "offensive_rebound": 3, "foul": 1}  # fmt: skip
 RANGES = (
     (22.0, "24-22"),
@@ -74,6 +74,11 @@ class Possession:
         self.team: int | None = None  # negative: the opponent of this team
         self.lose("period")
 
+    def scored(self, team: int, at: float, period: int, why: str) -> None:
+        # Late in a period the game clock stops until the ball is in play again
+        late = why == "made" and at <= (60 if period <= 3 else 120)
+        self.give(-team, at, FULL, "made_late" if late else why)
+
     def lose(self, why: str) -> None:
         self.at: float | None = None
         self.start, self.why = 0.0, why
@@ -92,7 +97,7 @@ class Possession:
 
 def shots(game: Mapping[str, Any], season: int) -> Iterator[dict[str, Any]]:
     """Each field goal attempt of a game with its estimated shot clock."""
-    ball, shooter, period, missed = Possession(season), 0, 0, 0.0
+    ball, shooter, period, missed, blocked = Possession(season), 0, 0, 0.0, False
     for x in game["actions"]:
         now, kind, sub = seconds(x["clock"]), x["actionType"], x["subType"]
         # Team rebounds carry the team as their player
@@ -111,13 +116,17 @@ def shots(game: Mapping[str, Any], season: int) -> Iterator[dict[str, Any]]:
                 }  # fmt: skip
             if clock is None:
                 ball.lose(ball.why)
-            shooter, missed = team, now
+            shooter, missed, blocked = team, now, False
             ball.team = team
             if kind == "Made Shot":
-                ball.give(-team, now, FULL, "made")
+                ball.scored(team, now, period, "made")
+        elif not kind and "BLOCK" in x["description"]:
+            blocked = True
         elif kind == "Rebound" and team:
             # Counted from the miss: until 2025-26 the rebound is listed 2 or 3 seconds later, now at once
-            if team == shooter:
+            if team == shooter and blocked:
+                pass  # without touching the rim, so the clock runs on
+            elif team == shooter:
                 ball.give(team, missed, ball.again, "offensive_rebound")
             else:
                 ball.give(team, missed, FULL, "defensive_rebound")
@@ -129,15 +138,16 @@ def shots(game: Mapping[str, Any], season: int) -> Iterator[dict[str, Any]]:
                     ball.team = team
                     ball.lose(ball.why)
                 continue
-            missed = now
+            missed, blocked = now, False
             shooter, count = team, LAST_THROW.search(x["description"])
             if count and count[1] == count[2] and "MISS" not in x["description"]:
-                ball.give(-team, now, FULL, "free_throw")
+                ball.scored(team, now, period, "free_throw")
         elif (kind == "Foul" and sub in KEEPS) or (kind == "Violation" and sub == "Kicked Ball"):
             shown = ball.shows(now)
-            if shown is not None and ball.team is not None and not ball.has(team):
-                ball.give(ball.team, now, max(shown, SHORT), "foul")
-        elif kind == "Jump Ball" and now < 720:
+            # The first foul of a period, with nobody known to have the ball, is taken for the defense's
+            if shown is not None and (ball.team is None or not ball.has(team)):
+                ball.give(ball.team or -team, now, max(shown, SHORT), "foul")
+        elif kind == "Jump Ball" and not (ball.why == "period" and ball.at == now):
             ball.team = None
             ball.lose(ball.why)
 
@@ -179,46 +189,69 @@ def build(clone: Path, out: Path, seasons: Sequence[int], workers: int = 4) -> d
 def check(report: Path, out: Path) -> dict[str, Any]:
     """The estimate against the true clock of 2026-27, in games of odd number; even ones gave ``DELAY``."""
     with duckdb.connect() as db:
+        db.execute("CREATE TABLE shots AS FROM read_parquet(?) WHERE season_end = 2027", [str(out / "shots.parquet")])  # noqa: E501  # fmt: skip
         db.execute(
-            """CREATE TABLE pairs AS SELECT s.*, r.shot_clock AS true_clock,
-                CASE WHEN r.shot_clock >= 22 THEN '24-22' WHEN r.shot_clock >= 18 THEN '22-18'
-                    WHEN r.shot_clock >= 15 THEN '18-15' WHEN r.shot_clock >= 7 THEN '15-7'
-                    WHEN r.shot_clock >= 4 THEN '7-4' ELSE '4-0' END AS true_range,
-                right(s.game_id, 1)::INT % 2 = 0 AS even
-            FROM read_parquet(?) s JOIN read_parquet(?) r ON s.game_id = r.game_id AND s.period = r.period
-                AND s.player_id = r.shooter_player_id
-                AND abs(s.clock_s - split_part(r.game_clock, ':', 1)::INT * 60
-                    - split_part(r.game_clock, ':', 2)::DOUBLE) <= 1
-            WHERE s.season_end = 2027
-            QUALIFY row_number() OVER (PARTITION BY s.game_id, s.action ORDER BY abs(s.clock_s
-                - split_part(r.game_clock, ':', 1)::INT * 60 - split_part(r.game_clock, ':', 2)::DOUBLE)) = 1""",
-            [str(out / "shots.parquet"), str(report)],
+            """CREATE TABLE report AS SELECT game_id, ngss_event_id AS action, shooter_player_id AS player_id,
+                period, any_value(shot_clock) AS true_clock
+            FROM read_parquet(?) GROUP BY ALL HAVING count(DISTINCT shot_clock) = 1""",
+            [str(report)],
         )
-        # 0 is what the report says when the clock is off, and 24 what it often says after an offensive rebound
-        fair = "true_clock > 0 AND true_clock < 24 AND clock_range NOT IN ('off', 'unknown')"
-        lag = db.execute(f"SELECT start, count(*), median(shot_clock - true_clock) FROM pairs WHERE even AND {fair} GROUP BY 1").fetchall()  # noqa: E501, S608  # fmt: skip
-        ranges = [name for _, name in RANGES]
-        told = db.execute(f"""SELECT count(*), avg((clock_range = true_range)::INT), avg(shot_clock - true_clock),
-            quantile_cont(abs(shot_clock - true_clock), [0.5, 0.9]), corr(shot_clock, true_clock)
-            FROM pairs WHERE NOT even AND {fair}""").fetchone()  # noqa: S608
-        shares = db.execute(f"""SELECT {", ".join(f"[round(avg((true_range = '{r}')::INT), 3), round(avg((clock_range = '{r}')::INT), 3)]" for r in ranges)}
-            FROM pairs WHERE NOT even AND {fair}""").fetchone()  # noqa: E501, S608  # fmt: skip
-        players = db.execute(f"""SELECT count(*), {", ".join(f"corr(t{i}, e{i})" for i in range(len(ranges)))} FROM (
-            SELECT player_id, {", ".join(f"avg((true_range = '{r}')::INT) AS t{i}, avg((clock_range = '{r}')::INT) AS e{i}" for i, r in enumerate(ranges))}
-            FROM pairs WHERE NOT even AND {fair} GROUP BY 1 HAVING count(*) >= 100)""").fetchone()  # noqa: E501, S608  # fmt: skip
-        used = db.execute(f"SELECT count(*), sum(({fair})::INT) FROM pairs WHERE NOT even").fetchone()  # noqa: S608  # fmt: skip
-        shot = db.execute("SELECT count(*) FROM read_parquet(?) WHERE season_end = 2027 AND game_id IN (SELECT game_id FROM read_parquet(?)) AND right(game_id, 1)::INT % 2 = 1", [str(out / "shots.parquet"), str(report)]).fetchone()  # noqa: E501  # fmt: skip
-    assert told and shares and players and used and shot
+        db.execute(
+            f"""CREATE TABLE pairs AS SELECT *, right(game_id, 1)::INT % 2 = 0 AS even,
+                -- 0 is what the report says when the clock is off, and 24 often after an offensive rebound
+                true_clock > 0 AND true_clock < 24 AS running,
+                running AND shot_clock IS NOT NULL AND clock_range <> 'off' AS fair,
+                CASE {" ".join(f"WHEN true_clock >= {low} THEN '{name}'" for low, name in RANGES)} END AS true_range
+            FROM shots LEFT JOIN report USING (game_id, action, player_id, period)
+            WHERE game_id IN (SELECT game_id FROM report)"""  # noqa: S608
+        )
+        names = [name for _, name in RANGES]
+
+        def one(query: str) -> tuple[Any, ...]:
+            return db.execute(query).fetchone() or ()
+
+        def errors(where: str) -> dict[str, Any]:
+            n, same, mean, spread = one(
+                "SELECT count(*), avg((clock_range = true_range)::INT), avg(shot_clock - true_clock),"
+                f" quantile_cont(abs(shot_clock - true_clock), [0.5, 0.9]) FROM pairs WHERE {where}"  # noqa: S608
+            )
+            if not n:
+                return {"shots": 0}
+            return {"shots": n, "same_range": round(same, 3), "mean_error": round(mean, 2),
+                    "median_and_p90_abs_error": [round(v, 1) for v in spread]}  # fmt: skip
+
+        delay = db.execute("SELECT start, count(*), median(shot_clock - true_clock), avg(shot_clock - true_clock) FROM pairs WHERE even AND fair GROUP BY 1 ORDER BY 1").fetchall()  # noqa: E501  # fmt: skip
+        funnel = one("SELECT count(*), count(true_clock), sum(running::INT), sum((running AND NOT fair)::INT), sum(fair::INT) FROM pairs WHERE NOT even")  # noqa: E501  # fmt: skip
+        strict = one(
+            "SELECT avg((clock_range = true_range)::INT) FROM pairs WHERE NOT even AND running"
+        )  # noqa: E501
+        off = one("SELECT count(*), sum((true_clock = 0)::INT) FROM pairs WHERE NOT even AND clock_range = 'off' AND true_clock IS NOT NULL")  # noqa: E501  # fmt: skip
+        corr = one("SELECT corr(shot_clock, true_clock) FROM pairs WHERE NOT even AND fair")
+        shares = {
+            n: [round(v or 0, 3) for v in one(f"SELECT avg((true_range = '{n}')::INT), avg((clock_range = '{n}')::INT) FROM pairs WHERE NOT even AND fair")]  # noqa: E501, S608
+            for n in names
+        }  # fmt: skip
+        players = {}
+        for n in names:
+            enough, value = one(
+                "SELECT count(*), corr(t, e) FROM (SELECT player_id, "  # noqa: S608
+                f"avg((true_range = '{n}')::INT) AS t, avg((clock_range = '{n}')::INT) AS e"
+                " FROM pairs WHERE NOT even AND fair GROUP BY 1 HAVING count(*) >= 100)"
+            )
+            players[n] = None if value is None else round(value, 3)
+        starts = [r[0] for r in delay]
+        by_start = {n: errors(f"NOT even AND fair AND start = '{n}'") for n in starts}
+        late = errors("NOT even AND fair AND clock_s <= CASE WHEN period <= 3 THEN 60 ELSE 120 END")
+        overall = errors("NOT even AND fair")
     return {
-        "left_over_delay_in_even_games": {k: [n, round(v, 2)] for k, n, v in lag},
+        "left_over_delay_in_even_games": {k: [n, round(v, 2), round(m, 2)] for k, n, v, m in delay},
         "odd_games": {
-            "shots": shot[0], "matched": used[0], "comparable": used[1], "same_range": round(told[1], 3),
-            "mean_error": round(told[2], 2), "median_and_p90_abs_error": [round(v, 1) for v in told[3]],
-            "correlation": round(told[4], 3),
+            **dict(zip(("attempts", "in_report", "clock_running", "estimated_off_or_unknown", "comparable"), funnel, strict=True)),
+            **overall, "correlation": None if corr[0] is None else round(corr[0], 3),
+            "same_range_of_all_running": round(strict[0], 3), "estimated_off_and_true": list(off),
         },
-        "true_and_estimated_share": dict(zip(ranges, shares, strict=True)),
-        "players_with_100": players[0],
-        "correlation_of_player_shares": dict(zip(ranges, (None if v is None else round(v, 3) for v in players[1:]), strict=True)),
+        "last_minute_or_two": late, "by_start": by_start, "true_and_estimated_share": shares,
+        "players_with_100": enough, "correlation_of_player_shares": players,
     }  # fmt: skip
 
 

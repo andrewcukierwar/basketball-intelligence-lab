@@ -39,7 +39,7 @@ def test_each_start_has_its_own_delay() -> None:
         act("11:00", "Free Throw", B, said="Free Throw 2 of 2"),
         act("10:50", "Made Shot", A),
     ) == [
-        ("period", 14.0, "15-7"), ("turnover", 20.0, "22-18"), ("made", 7.0, "15-7"), ("free_throw", 15.0, "18-15"),
+        ("period", 14.0, "15-7"), ("turnover", 20.0, "22-18"), ("made", 8.0, "15-7"), ("free_throw", 15.0, "18-15"),
     ]  # fmt: skip
 
 
@@ -82,12 +82,50 @@ def test_a_defensive_foul_leaves_at_least_fourteen() -> None:
 
 
 def test_the_clock_is_off_at_the_end_of_a_period_and_new_in_the_next() -> None:
+    got = clocks(act("00:20", "Turnover", B), act("00:05", "Missed Shot", A), act("12:00", "period", sub="start", period=2),
+                 act("11:50", "Made Shot", B, period=2))  # fmt: skip
+    assert got == [("turnover", 10.0, "off"), ("period", 16.0, "18-15")]
+
+
+def test_a_blocked_shot_does_not_reset_the_clock() -> None:
+    block = {**act("11:44", "", B), "description": "X BLOCK (1 BLK)"}
     got = clocks(
-        act("00:20", "Turnover", B),
-        act("00:05", "Missed Shot", A),
-        act("11:50", "Made Shot", B, period=2),
+        act("11:44", "Missed Shot", A),
+        block,
+        act("11:43", "Rebound", A),
+        act("11:42", "Made Shot", A),
     )
-    assert got == [("turnover", 10.0, "off"), ("period", 24.0, "24-22")]
+    assert [g[:2] for g in got] == [("period", 10.0), ("period", 8.0)]
+    # The other team's rebound of a blocked shot is a new possession, and the next miss an ordinary one
+    got = clocks(act("11:44", "Missed Shot", A), block, act("11:43", "Rebound", B), act("11:34", "Missed Shot", B),
+                 act("11:32", "Rebound", B), act("11:30", "Made Shot", B))  # fmt: skip
+    assert [g[:2] for g in got[1:]] == [("defensive_rebound", 16.0), ("offensive_rebound", 13.0)]
+
+
+@pytest.mark.parametrize(
+    ("period", "made", "then", "shown"),
+    [(1, "00:25.5", "00:06.6", 6.1), (1, "01:20", "01:01.1", 9.1), (4, "01:20", "01:01.1", 6.1)],
+)
+def test_late_in_a_period_the_game_clock_stops_after_a_basket(
+    period: int, made: str, then: str, shown: float
+) -> None:  # noqa: E501
+    got = clocks(act("12:00", "period", sub="start", period=period), act(made, "Made Shot", A, period=period),
+                 act(then, "Made Shot", B, period=period))  # fmt: skip
+    assert got[-1][1] == pytest.approx(shown)
+
+
+def test_a_foul_before_anybody_is_known_to_have_the_ball_is_the_defenses() -> None:
+    got = clocks(act("11:41", "Foul", B, "Personal"), act("11:38", "Missed Shot", A))
+    assert got == [("foul", 12.0, "15-7")]
+
+
+def test_the_tip_of_an_overtime_starts_the_clock_but_a_later_one_does_not() -> None:
+    start = act("05:00", "period", sub="start", period=5)
+    tip, shot = act("05:00", "Jump Ball", A, period=5), act("04:48", "Made Shot", A, period=5)
+    assert clocks(start, tip, shot) == [("period", 14.0, "15-7")]
+    assert clocks(start, tip, act("04:50", "Jump Ball", A, period=5), shot) == [
+        (None, None, "unknown")
+    ]
 
 
 def test_what_cannot_be_known_is_said() -> None:
@@ -102,19 +140,22 @@ def test_what_cannot_be_known_is_said() -> None:
     ]
 
 
-def test_the_check_uses_odd_games_and_leaves_out_what_the_report_has_wrong(tmp_path: Path) -> None:
+def test_the_check_uses_odd_games_and_counts_what_it_leaves_out(tmp_path: Path) -> None:
     rows, truth = [], []
     for game in ("0022600001", "0022600002"):
-        for i, true in enumerate([10.0, 20.0, 5.0, 24.0]):
-            shown = true + (1.0 if game.endswith("2") else 0.0)
-            rows.append({"game_id": game, "season_end": 2027, "period": 1, "clock_s": 600.0 - 20 * i, "action": i,
-                         "player_id": 7, "start": "made", "shot_clock": shown, "clock_range": sc.label(shown, 600)})  # fmt: skip
-            m, s = divmod(600 - 20 * i, 60)
-            truth.append({"game_id": game, "period": 1, "shooter_player_id": 7, "game_clock": f"{m}:{s:02d}",
-                          "shot_clock": true})  # fmt: skip
+        # The report has 24 for the fourth and nothing for the fifth; the sixth runs though called off
+        for i, true in enumerate([10.0, 20.0, 5.0, 24.0, None, 8.0]):
+            shown = (true or 0.0) + (1.0 if game.endswith("2") else 0.0)
+            rows.append({"game_id": game, "season_end": 2027, "period": 1, "clock_s": 600.0, "action": i, "player_id": 7,
+                         "start": "made", "shot_clock": shown, "clock_range": "off" if i == 5 else sc.label(shown, 600)})  # fmt: skip
+            if true is not None:
+                truth.append({"game_id": game, "period": 1, "shooter_player_id": 7, "ngss_event_id": i, "shot_clock": true})  # noqa: E501  # fmt: skip
     pq.write_table(pa.Table.from_pylist(rows), tmp_path / "shots.parquet")
     pq.write_table(pa.Table.from_pylist(truth), tmp_path / "report.parquet")
     got = sc.check(tmp_path / "report.parquet", tmp_path)
-    assert got["left_over_delay_in_even_games"] == {"made": [3, 1.0]}
-    assert got["odd_games"]["comparable"] == 3 and got["odd_games"]["mean_error"] == 0
-    assert got["odd_games"]["same_range"] == 1
+    assert got["left_over_delay_in_even_games"] == {"made": [3, 1.0, 1.0]}
+    odd = got["odd_games"]
+    counts = ("attempts", "in_report", "clock_running", "estimated_off_or_unknown", "comparable")
+    assert [odd[k] for k in counts] == [6, 5, 4, 1, 3]
+    assert (odd["mean_error"], odd["same_range"], odd["same_range_of_all_running"]) == (0, 1, 0.75)
+    assert odd["estimated_off_and_true"] == [1, 0]
