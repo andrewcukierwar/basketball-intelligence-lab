@@ -204,6 +204,7 @@ def test_a_refusal_stops_the_requests_for_a_while(tmp_path: Path, monkeypatch: p
     rig.sent = HTTPError("u", 403, "Forbidden", {}, None)  # type: ignore[arg-type]
     assert rig.look(30) == 0
     asked = len(rig.asked)
+    assert rig.c.wait() == c.IDLE
     assert rig.look(5) == 0 and len(rig.asked) == asked
     rig.sent = summary(plays())
     assert rig.look(6) == 1
@@ -229,6 +230,27 @@ def test_a_compressed_answer_is_opened(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(c, "urllib_fetch", fetch)
     assert c.packed("https://x", {}, 1).body == b"{}"
+
+
+def test_a_damaged_compressed_answer_is_a_failed_look(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: E501  # fmt: skip
+    rig = Rig(tmp_path, monkeypatch)
+    assert rig.look(30) == 1
+    body = bytearray(gzip.compress(json.dumps(summary(plays())).encode()))
+    body[40:60] = b"\xff" * 20
+
+    def fetch(url: str, headers: Any, timeout: int) -> FetchResponse:
+        return FetchResponse(200, bytes(body), {"content-encoding": "gzip"}, url)
+
+    monkeypatch.setattr(c, "urllib_fetch", fetch)
+    rig.c.client = PoliteClient(fetcher=c.packed, max_retries=1, sleep_fn=lambda _: None)
+    assert rig.look(1) == 0 and rig.c.trouble[GAME].startswith("error")
+
+
+def test_the_home_team_must_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(tmp_path, monkeypatch)
+    for side in rig.sent["header"]["competitions"][0]["competitors"]:
+        side["homeAway"] = {"home": "away", "away": "home"}[side["homeAway"]]
+    assert rig.look(30) == 0 and "home team" in rig.c.trouble[GAME]
 
 
 def test_requests_cannot_be_made_faster() -> None:

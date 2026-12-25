@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+import zlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -50,7 +51,7 @@ LONGEST = timedelta(hours=6)  # after the tip, for a game that never ends
 IDLE = 30.0
 REFUSED = (401, 403, 429)  # answers after which nothing is asked for a while
 PAUSE = 600.0
-TIMEOUT = 10
+TIMEOUT = 5  # a game that hangs holds up the others
 #: ESPN's abbreviations that differ from the league's
 ESPN_TEAM = {
     "GS": "GSW",
@@ -74,7 +75,7 @@ FOULS = {
 RETURNS = ("Away from Play Foul", "Transition Take Foul", "Flagrant Foul Type 1",
            "Flagrant Foul Type 2", "Clear Path Foul")  # fmt: skip
 #: What a damaged answer can raise
-PROBLEMS = (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError, AttributeError, IndexError, LocalCaptureError)  # noqa: E501  # fmt: skip
+PROBLEMS = (OSError, HTTPException, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, IndexError, LocalCaptureError)  # noqa: E501  # fmt: skip
 
 
 class FeedError(ValueError):
@@ -179,7 +180,7 @@ class Game:
     tip: datetime
     home: int
     away: int
-    names: frozenset[str]
+    names: tuple[str, str]  # home, away
     asked: float = float("-inf")
     ended: datetime | None = None
 
@@ -214,7 +215,7 @@ class Collector:
         for r in Edition.open(self.live).table("games"):
             g = Game(
                 r["game_id"], datetime.fromisoformat(r["tip_utc"]), r["home_team_id"],
-                r["away_team_id"], frozenset((r["home"], r["away"])),
+                r["away_team_id"], (r["home"], r["away"]),
             )  # fmt: skip
             old = self.games.get(g.id)
             if old:
@@ -229,9 +230,9 @@ class Collector:
             at = datetime.fromisoformat(e["date"].replace("Z", "+00:00"))
             [c] = e["competitions"]
             said = [x["team"]["abbreviation"] for x in c["competitors"]]
-            names = frozenset(ESPN_TEAM.get(n, n) for n in said)
+            names = {ESPN_TEAM.get(n, n) for n in said}
             for g in self.games.values():
-                if g.names == names and abs(at - g.tip) < timedelta(hours=12):
+                if set(g.names) == names and abs(at - g.tip) < timedelta(hours=12):
                     self.events[g.id] = str(e["id"])
 
     def _ask(self, g: Game) -> dict[str, Any]:
@@ -249,6 +250,10 @@ class Collector:
         summary = json.loads(self.client.get(ESPN_SUMMARY_TEMPLATE.format(event_id=event)).body)
         if str(summary["header"]["id"]) != event:
             raise FeedError("another game's summary")
+        [game] = summary["header"]["competitions"]
+        said = {c["homeAway"]: c["team"]["abbreviation"] for c in game["competitors"]}
+        if tuple(ESPN_TEAM.get(said[k], said[k]) for k in ("home", "away")) != g.names:
+            raise FeedError("ESPN has another home team")
         return league(summary, g.id, g.home, g.away)
 
     def look(self) -> int:
@@ -287,6 +292,8 @@ class Collector:
     def wait(self) -> float:
         """Seconds until the next look."""
         now = self.monotonic()
+        if now < self.paused:
+            return min(IDLE, self.paused - now)
         nexts = [g.asked + self.every - now for g in self.games.values() if g.due(self.clock())]
         return max(0.5, min([IDLE, *nexts]))
 

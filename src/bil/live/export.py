@@ -25,7 +25,7 @@ from bil.evaluation import m12_lines as ml
 from bil.evaluation import m12_totals as tot
 from bil.evaluation.sub13_development import private_output, write
 
-SCHEMA = "1.0"
+SCHEMA = "1.1"
 LEAD = timedelta(minutes=30)
 REPORT_AGE = timedelta(hours=2)  # the store adds a report every hour from 9:05 to 22:05
 LABEL = "Experimental"

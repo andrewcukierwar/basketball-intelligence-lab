@@ -1,7 +1,7 @@
 # Live exports: files and fields (#865)
 
 The [nightly runner](refresh.md#nightly-runner-for-2026-27-865) writes these files for the player dashboard (#797) and the
-game dashboard (#798). Schema version **1.0**. All values are **Experimental**, `prospective_claim: false`, and use no betting data.
+game dashboard (#798). Schema version **1.1**. All values are **Experimental**, `prospective_claim: false`, and use no betting data.
 They are private: the source data allows noncommercial research only, and publishing needs the approval in #49.
 
 ## Finding the newest export
@@ -14,7 +14,7 @@ then only that folder.
 
 | Field | Meaning |
 | --- | --- |
-| `schema` | Version of this page. A new optional field raises the second number; any other change raises the first |
+| `schema` | Version of this page. A new optional field or table raises the second number; any other change raises the first |
 | `day`, `kind`, `as_of` | New York game day, run type, and the time whose information was used |
 | `data_through` | Last day of finished games in the inputs |
 | `model`, `shadows`, `totals` | Models behind the main, `shadow_` and total fields |

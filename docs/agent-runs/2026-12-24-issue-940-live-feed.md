@@ -27,8 +27,15 @@ contacted, nothing was installed and the live runner's version was not changed.
 | --- | --- |
 | Final score, 120 games of 2025-26 | Same in 118. ESPN lacks the last basket in two |
 | Every 30 seconds of play | Margin 99.5%, ball 99.9%, team fouls 100% equal |
-| Files as they grew, 60 games | 0 of 8,399 refused |
+| Files as they grew, 60 games | 6 of 8,399 held until the score is confirmed, none unreadable |
+| Full suite | 4,991 passed, 3 skipped, 1 known failure from the worktree's linked `data`; mypy and ruff clean |
 | `game_credit` on the build of December 23 | 8,274 rows, 376 of 436 games |
+
+## Independent review
+
+A first review with Astra 6.3 stopped at its usage limit. Its partial notes led to two fixes: a cut-off answer ended the collector, and an end that was taken back stopped a game.
+Opus 5.6 then reviewed `0c53b159` and found two blockers, both fixed: a damaged compressed answer ended the collector, and the check above did not count files that the watcher holds.
+Its suggestions were also taken: ESPN's home team must agree, a hanging game holds up the others for 5 seconds instead of 10, nothing is rewritten during a pause, and the export's version is 1.1.
 
 ## Blockers and remaining risks
 

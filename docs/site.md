@@ -253,7 +253,7 @@ picks gave.
   uv run python -m bil.data.live_pbp --live /path/to/live-output --feed FOLDER
   ```
 
-  It asks ESPN's public game summary for each of today's games every 15 seconds, from five minutes before the tip until ten minutes after the end, and writes `<live output>/inplay/`.
+  It asks ESPN's public game summary for each of today's games every 15 seconds (every 21 or so with 15 games on at once), from five minutes before the tip until ten minutes after the end, and writes `<live output>/inplay/`.
   It keeps running until stopped (Ctrl-C) and picks up the next day's games by itself. If ESPN refuses a request it stops asking for ten minutes. `--source nba` reads the
   league's own file instead, which answered 403 to this machine in November and December 2026.
 - Another collector can save files in the league's format as `FOLDER/<game id>.json`; then run `bil.live.watch` with the same two options. Each file must be written or touched at every check, because its age shows whether the feed is alive.

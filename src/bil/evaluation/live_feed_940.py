@@ -55,6 +55,8 @@ def polls(summary: dict[str, Any], count: Counter[str]) -> None:
                 tracker.add(e)
         except ValueError:
             count["refused_polls"] += 1
+        else:
+            count["held_polls"] += tracker.doubt is not None  # the watcher waits for the next play
 
 
 def compare(espn: Path, pairs: Path, league: Path) -> dict[str, Any]:

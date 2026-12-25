@@ -2063,7 +2063,7 @@ V2 remains the event source of record.
 - **Status:** Accepted under the maintainer's M15 instruction, which reopens ADR-0110's "connect no feed". Running the collector stays the maintainer's step. **Evidence class:** Experimental.
 - **Decision:**
   - `bil.data.live_pbp` reads ESPN's public game summary, which ADR-0051 admits for user-run jobs, turns it into the league's live format and updates the forecasts. The league's own file is an option for when it answers.
-  - It asks once per game every 15 seconds, one request at a time, and pauses for ten minutes after a refusal.
+  - It asks once per game every 15 seconds or, on busy nights, a little less often, one request at a time, and pauses for ten minutes after a refusal.
   - ESPN's plays are used for the live page only. No rating, forecast or table is built from them.
   - The nightly export gains `game_credit`: points and win probability added per player and game. Refreshes do not repeat it.
 - **Why:** The league's host answered 403. On 120 games ESPN's plays give the same final score in 118, the same team fouls everywhere and the same margin 99.5% of the time.
