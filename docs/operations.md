@@ -9,25 +9,31 @@ Installing, changing or removing a live job needs the maintainer's written appro
 
 | Check | Problem when |
 |---|---|
-| Each job in `~/Library/LaunchAgents` | not loaded, last exit not 0, its Python is missing, its error log grew, or no output since its last scheduled start (45 minutes' grace) |
+| Each job in `~/Library/LaunchAgents` | not loaded, last exit not 0, its Python is missing, its error log grew, or launchd has not started it since the last check although it was due (45 minutes' grace) |
 | End dates (`--until`, `--end`) | passed, and the job is still loaded |
-| The live season (`runs/*/nightly-*`) | no finished night today, under 97% of games accepted, or over 1% of player-games without matchups |
-| The SSD | under 100 GB free |
+| The live season (`runs/*/nightly-*`) | no finished night yesterday (from noon: today), an unreadable record, under 97% of games accepted, or over 1% of player-games without matchups |
+| The SSD | not there, or under 100 GB free |
 
 It reads each job's schedule from its plist, so a new job needs no change here. It uses macOS's own
-Python and only the standard library, so a broken environment cannot stop it. An alert is a macOS
+Python and only the standard library and is installed on the internal disk, so neither a broken
+environment nor a missing SSD can stop it. An alert is a macOS
 notification when a new problem appears, then once a day while it lasts, and when all is well again.
 `state/status.json` has the last result and `state/alerts.log` every alert.
 
-One thing it cannot do is report its own absence. `status.json` older than a day means it did not run.
+It cannot report its own absence: `status.json` older than a day means it did not run. It also cannot
+name a single missed start of a job that has started again since.
 
 ## Other operations jobs
 
-- **`pit-archive`** (10:15, 22:15) copies each file the live runner downloaded into a store that
-  never changes a file, before the runner removes it after 7 days. Upstream overwrites its season
-  files, so earlier versions exist nowhere else. About 11 MB a day in December.
-- **`capture-movement`** (hourly, minute 7) saves the NBA's transaction list, so that a transaction
-  dated only by day also has the hour it first appeared. The request is conditional.
+- **`pit-archive`** (10:15, 22:15) copies the downloads of each night into a store that never changes
+  a file, before the runner removes them (it keeps the last 7 days with a whole build). Upstream
+  overwrites its season files, so earlier versions exist nowhere else. About 11 MB a day in December.
+  It keeps the versions a night was built from. When upstream is not ready, the runner deletes that
+  download within a minute, and it is not archived. Every run also checks all stored files.
+- **`capture-movement`** (hourly, minute 7) saves the NBA's transaction list. A transaction dated only
+  by day then also has the hour in which this job first saw it; a failed request widens that. The
+  request is conditional. These copies are for research: the live runner still reads the list of the
+  11:00 and 16:30 pregame captures.
 
 ```sh
 LIVE="/Volumes/Mini SSD/bil-live-865"
@@ -37,14 +43,16 @@ scripts/install_ops_launchd.sh capture-movement --store ABSOLUTE_PATH/data/raw/l
 ```
 
 Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete
-its plist from `~/Library/LaunchAgents`. Its folder under Application Support keeps its data.
+its plist from `~/Library/LaunchAgents`. Its folder under Application Support keeps its data and
+logs. To install it again, first move that folder's `runtime` and `venv` away.
 
 ## Environments
 
 A job must not use the main checkout's `.venv`: a partial `uv sync` there stopped
 `availability-170-daily` from 2026-12-16 to 12-20. `scripts/isolate_launchd_venv.sh JOB` plans a
-separate environment with the same Python and the same locked packages (684 MB);
-`--install` builds it and points the plist at it, and `--rollback` restores the earlier plist.
+separate environment (684 MB) with the job's Python version and every package of this checkout's
+lock. `--install` builds it and points the plist at it. It refuses while the job is running, and puts
+the earlier plist back if launchd does not take the new one. `--rollback` does so later.
 Still on the main `.venv` on 2026-12-24: `availability-170-daily`, `jalen-v3-shadow`,
 `capture-postgame-live`, `capture-pregame-lineups` and `capture-pregame-rosters`.
 
@@ -54,7 +62,7 @@ Still on the main `.venv` on 2026-12-24: `availability-170-daily`, `jalen-v3-sha
 - After sleep, launchd starts a missed `StartCalendarInterval` job once, on waking. A missed
   `StartInterval` start is skipped. After a restart, missed starts are not made up.
 - LaunchAgents run only while the user is logged in. After a power cut this Mac starts by itself
-  (`autorestart 1`); whether it also logs in is the maintainer's choice in System Settings. The next watchdog run names any job that missed its time.
+  (`autorestart 1`); whether it also logs in is the maintainer's choice in System Settings. The next watchdog run names a job that has not started since.
 
 ## Known, and not faults
 

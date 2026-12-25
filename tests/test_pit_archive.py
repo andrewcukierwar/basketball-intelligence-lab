@@ -41,19 +41,28 @@ def test_each_content_is_kept_once_and_outlives_the_run(tmp_path: Path) -> None:
     assert pit.archive(runs, store) == {"archived": [], "bytes_added": 0, "failed": []}
 
 
-def test_a_changed_or_missing_file_is_reported_and_never_listed(tmp_path: Path) -> None:
+def test_a_bad_capture_is_reported_and_stops_no_other(tmp_path: Path) -> None:
     runs, store = tmp_path / "runs", tmp_path / "store"
     (capture(runs, "nightly-1", pbp=b"PAR1") / "pbp.parquet").write_bytes(b"other")
     (capture(runs, "nightly-2", pbp=b"PAR1") / "pbp.parquet").unlink()
-    capture(runs, "nightly-3", pbp=b"PAR1 good")
-    done = pit.archive(runs, store)
-    assert done["archived"] == ["nightly-3"] and len(done["failed"]) == 2
-    assert [p.stem for p in (store / "captures").rglob("*.json")] == ["nightly-3"]
-
-
-def test_a_receipt_cannot_name_a_path_outside_its_folder(tmp_path: Path) -> None:
-    runs, store = tmp_path / "runs", tmp_path / "store"
-    folder = capture(runs, "nightly-1", pbp=b"PAR1")
     digest = hashlib.sha256(b"PAR1").hexdigest()
-    (folder / "capture.json").write_text(json.dumps({"../x": {"sha256": digest}}))
-    assert len(pit.archive(runs, store)["failed"]) == 1
+    bad: list[Any] = [[], {}, {"../x": {"sha256": digest}}, {"pbp": digest}, {"pbp": {}}]
+    for n, receipt in enumerate(bad, 3):
+        (capture(runs, f"nightly-{n}", pbp=b"PAR1") / "capture.json").write_text(
+            json.dumps(receipt)
+        )
+    capture(runs, "nightly-9", pbp=b"PAR1 good")
+    done = pit.archive(runs, store)
+    assert done["archived"] == ["nightly-9"] and len(done["failed"]) == 7
+    assert [p.stem for p in (store / "captures").rglob("*.json")] == ["nightly-9"]
+
+
+def test_a_damaged_file_in_the_store_is_reported(tmp_path: Path) -> None:
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    capture(runs, "nightly-1", pbp=b"PAR1")
+    pit.archive(runs, store)
+    [kept] = (store / "objects").rglob("*.parquet")
+    assert kept.stat().st_mode & 0o222 == 0
+    kept.chmod(0o644)
+    kept.write_bytes(b"rot")
+    assert pit.archive(runs, store)["failed"] == [f"damaged: {kept.name}"]

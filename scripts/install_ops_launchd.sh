@@ -12,7 +12,7 @@
 # Usage:
 #   scripts/install_ops_launchd.sh JOB [--live ABS] [--store ABS] [--python PY]
 #       [--support-dir ABS] [--render-dir DIR] [--install]
-set -euo pipefail
+set -Eeuo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
@@ -89,9 +89,14 @@ for v in "$support/runtime" "$support/venv" "$installed"; do
     echo "already installed ($v exists); see docs/operations.md" >&2; exit 73
   fi
 done
+if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+  echo "$label is already loaded" >&2; exit 73
+fi
 rev="$(git -C "$repo" rev-parse --verify 'HEAD^{commit}')"
 mkdir -p "$support" "$HOME/Library/LaunchAgents"
 mkdir "$support/runtime"  # fails if another install got here first
+# From here on, a failure takes back what this run made, so that it can simply be run again.
+trap 'rm -rf "$support/runtime" "$support/venv"; rm -f "$installed"; echo "not installed" >&2' ERR
 chmod 700 "$support"
 for file in "${files[@]}"; do
   to="$support/runtime/${file#scripts/}"
@@ -109,4 +114,5 @@ else
 fi
 cat "$plist" > "$installed"
 launchctl bootstrap "gui/$(id -u)" "$installed"
+trap - ERR
 echo "loaded: $label (revision $rev)"

@@ -856,7 +856,6 @@ def run_movement_capture(
         now_fn=now_fn,
         validator=_validate_player_movement,
     )
-    _save_json_file(cache_path, http_cache)
     manifest: dict[str, Any] = {
         "version": VERSION,
         "job": "movement",
@@ -867,6 +866,8 @@ def run_movement_capture(
     }
     manifest_path = store / "captures" / "movement" / _utc_stamp(now) / "manifest.json"
     _save_json_file(manifest_path, manifest)
+    # Last: if this is lost, the next run sees the change again instead of never.
+    _save_json_file(cache_path, http_cache)
     manifest["manifest_path"] = str(manifest_path)
     return manifest
 

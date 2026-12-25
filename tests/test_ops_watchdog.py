@@ -38,13 +38,11 @@ def test_schedules_give_the_latest_start() -> None:
     assert due({"RunAtLoad": True}, NOW) is None
 
 
-def job(tmp_path: Path, *arguments: str, age: float = 5, **more: Any) -> dict[str, Any]:
-    """A job due every ten minutes that last wrote ``age`` minutes ago."""
+def job(tmp_path: Path, *arguments: str, **more: Any) -> dict[str, Any]:
+    """A job due every ten minutes."""
     out, err = tmp_path / "out.log", tmp_path / "err.log"
     out.write_text("done\n")
     err.touch()
-    at = (NOW - timedelta(minutes=age)).timestamp()
-    os.utime(out, (at, at))
     return {
         "Label": LABEL, "ProgramArguments": [sys.executable, *arguments], "StartInterval": 600,
         "StandardOutPath": str(out), "StandardErrorPath": str(err), **more,
@@ -52,12 +50,16 @@ def job(tmp_path: Path, *arguments: str, age: float = 5, **more: Any) -> dict[st
 
 
 def problems(plist: dict[str, Any], loaded: dict[str, int] | None = None, **before: Any) -> str:
-    found = watchdog.check_job(LABEL, plist, {LABEL: 0} if loaded is None else loaded, before, NOW)
-    return "; ".join(found[1])
+    """What the watchdog says of a job that launchd has started nine times."""
+    jobs, checked = {LABEL: 0} if loaded is None else loaded, NOW - timedelta(hours=5)
+    before = {"runs": 3, **before}
+    return "; ".join(watchdog.check_job(LABEL, plist, jobs, before, NOW, 9, checked)[1])
 
 
-def test_a_healthy_job_has_no_problem(tmp_path: Path) -> None:
-    assert problems(job(tmp_path), stderr_bytes=0) == ""
+def test_a_healthy_job_has_no_problem_even_if_it_prints_nothing(tmp_path: Path) -> None:
+    quiet = job(tmp_path)
+    os.utime(quiet["StandardOutPath"], (0, 0))
+    assert problems(quiet) == ""
 
 
 def test_each_way_to_fail_is_named(tmp_path: Path) -> None:
@@ -65,18 +67,24 @@ def test_each_way_to_fail_is_named(tmp_path: Path) -> None:
     assert problems(good, {}) == "is not loaded"
     assert "status 1" in problems(good, {LABEL: 1})
     assert "missing" in problems({**good, "ProgramArguments": ["/no/such/python"]})
-    assert "has written nothing since Dec 24 15:30" in problems(job(tmp_path, age=240))
     # An old error is not news; a longer error file is, and its last line is shown.
     Path(good["StandardErrorPath"]).write_text("old\nModuleNotFoundError: numpy\n")
-    assert "ModuleNotFoundError: numpy" in problems(job(tmp_path), stderr_bytes=4)
-    assert problems(job(tmp_path), stderr_bytes=10_000) == ""
+    assert "ModuleNotFoundError: numpy" in problems(good, stderr_bytes=4)
+    assert problems(good, stderr_bytes=10_000) == ""
 
 
-def test_dates_in_the_arguments_are_respected(tmp_path: Path) -> None:
-    ended = job(tmp_path, "--until", "2026-12-13", age=99_999)
-    assert problems(ended) == "is still loaded, but ended on 2026-12-13"
+def test_a_job_that_was_due_and_did_not_start_is_named(tmp_path: Path) -> None:
+    assert "has not started since Dec 24 14:30" in problems(job(tmp_path), runs=9)
+    # Not due since the last check, or reloaded in between: nothing to say.
+    monday = {"StartInterval": None, "StartCalendarInterval": {"Weekday": 1, "Hour": 9}}
+    assert problems(job(tmp_path, **monday), runs=9) == ""
+    assert problems(job(tmp_path), runs=500) == ""
+
+
+def test_a_job_past_its_end_date_should_be_unloaded(tmp_path: Path) -> None:
+    ended = job(tmp_path, "--until", "2026-12-13")
+    assert problems(ended, runs=9) == "is still loaded, but ended on 2026-12-13"
     assert problems(ended, {}) == ""
-    assert problems(job(tmp_path, "--start", "2026-12-31", "--end", "2027-01-14", age=9999)) == ""
 
 
 def test_launchctl_listing_keeps_only_this_projects_jobs() -> None:
@@ -84,10 +92,12 @@ def test_launchctl_listing_keeps_only_this_projects_jobs() -> None:
     assert watchdog.loaded_jobs(listing) == {LABEL: 0, LABEL + "2": -9}
 
 
-def night(runs: Path, day: str, accepted: int, missing: int = 0) -> None:
+def night(runs: Path, day: str, accepted: int | None, missing: int = 0) -> None:
     folder = runs / day / f"nightly-{day.replace('-', '')}T130806Z"
     (folder / "season").mkdir(parents=True)
-    (folder / "done.json").write_text("{}")
+    (folder / "done.json").write_text(json.dumps({"no_games": accepted is None}))
+    if accepted is None:
+        return
     summary = {
         "possessions": {"coverage": {"regular": {"accepted": accepted, "expected": 100}}},
         "matchups": {"observed": 100 - missing, "missing": missing},
@@ -102,6 +112,27 @@ def test_the_live_season_is_judged_by_its_newest_night(tmp_path: Path) -> None:
     night(tmp_path, "2026-12-24", 86, missing=2)
     found = "; ".join(watchdog.check_live(tmp_path, NOW)[1])
     assert "86.0%" in found and "2.0% of player-games" in found
+
+
+def test_only_a_night_without_games_may_lack_a_season(tmp_path: Path) -> None:
+    night(tmp_path, "2026-12-23", 99)
+    night(tmp_path, "2026-12-24", None)
+    facts, found = watchdog.check_live(tmp_path, NOW)
+    assert found == [] and facts["judged"].startswith("nightly-20261223")
+    (tmp_path / "2026-12-23/nightly-20261223T130806Z/season/extension.json").unlink()
+    assert "has no summary" in watchdog.check_live(tmp_path, NOW)[1][0]
+    (tmp_path / "2026-12-24/nightly-20261224T130806Z/done.json").write_text("{}")
+    assert "cannot be read" in watchdog.check_live(tmp_path, NOW)[1][0]
+
+
+def test_a_missing_disk_is_itself_an_alert(tmp_path: Path) -> None:
+    (tmp_path / "agents").mkdir()
+    gone = tmp_path / "unmounted"
+    result, alert = watchdog.run(
+        tmp_path / "state", tmp_path / "agents", "PID\tStatus\tLabel\n", NOW, gone / "runs", gone
+    )
+    assert alert is not None and "is not there" in alert.split(";")[0]
+    assert (tmp_path / "state/status.json").exists() and "free_gb" not in result
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="plutil is part of macOS")

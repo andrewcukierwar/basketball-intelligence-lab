@@ -2,7 +2,8 @@
 
 It reads only. It needs nothing but the standard library, so a broken virtual environment, which
 stopped ``availability-170-daily`` unnoticed for five days, cannot stop it. Each job's schedule
-comes from its own plist, so a new job is watched without a change here.
+comes from its own plist and how often it ran from launchd, so a new job is watched without a
+change here.
 
     python3 -I scripts/ops_watchdog.py --state DIR [--live DIR] [--disk DIR] [--notify]
 
@@ -79,13 +80,6 @@ def expired(arguments: list[str], today: date) -> str | None:
     return None
 
 
-def not_begun(arguments: list[str], today: date) -> bool:
-    return any(
-        flag == "--start" and DAY.fullmatch(value) and date.fromisoformat(value) > today
-        for flag, value in zip(arguments, arguments[1:])
-    )
-
-
 def _written(path: str | None) -> tuple[datetime | None, int]:
     if not path or not os.path.exists(path):
         return None, 0
@@ -107,8 +101,14 @@ def check_job(
     loaded: dict[str, int],
     before: dict[str, Any],
     now: datetime,
+    runs: int | None = None,
+    checked: datetime | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """One job's facts and its problems. ``before`` is what the last check recorded."""
+    """One job's facts and its problems.
+
+    ``before`` is what the last check, at ``checked``, recorded. ``runs`` is launchd's own count of
+    the job's starts. A log says less: some jobs print nothing when there is nothing to do.
+    """
     arguments = [str(a) for a in plist.get("ProgramArguments", [])]
     problems = []
     over = expired(arguments, now.date())
@@ -125,6 +125,7 @@ def check_job(
         "last_output": out.isoformat(timespec="seconds") if out else None,
         "last_due": due.isoformat(timespec="seconds") if due else None,
         "stderr_bytes": err_size,
+        "runs": runs,
     }
     if over:
         return facts, problems
@@ -136,12 +137,12 @@ def check_job(
         problems.append(f"cannot run: {arguments[0]} is missing")
     if err_path and err_size > int(before.get("stderr_bytes", err_size)):
         problems.append(f"wrote an error: {_last_line(err_path)}")
-    # A job's schedule may have been due just now, so the slot before the grace period counts.
-    late = last_due(plist, now - GRACE)
-    if late and (out is None or out < late - timedelta(minutes=2)):
-        if not not_begun(arguments, now.date()):
-            since = out.strftime("%b %d %H:%M") if out else "never"
-            problems.append(f"has written nothing since {since}; it was due {late:%b %d %H:%M}")
+    # The slot before the grace period counts, if it came after the last check.
+    due = last_due(plist, now - GRACE)
+    if due and checked and due > checked and runs is not None and runs == before.get("runs"):
+        problems.append(
+            f"has not started since {checked:%b %d %H:%M}; it was due {due:%b %d %H:%M}"
+        )
     return facts, problems
 
 
@@ -153,6 +154,21 @@ def loaded_jobs(listing: str) -> dict[str, int]:
         if len(fields) == 3 and fields[2].startswith(PREFIX):
             jobs[fields[2]] = int(fields[1]) if fields[1].lstrip("-").isdigit() else 0
     return jobs
+
+
+def run_counts(labels: list[str]) -> dict[str, int]:
+    """How often launchd has started each job since it was loaded."""
+    counts = {}
+    for label in labels:
+        printed = subprocess.run(
+            ["/bin/launchctl", "print", f"gui/{os.getuid()}/{label}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout
+        if match := re.search(r"^\s*runs = (\d+)$", printed, re.MULTILINE):
+            counts[label] = int(match[1])
+    return counts
 
 
 def _find(value: Any, name: str) -> Any:
@@ -168,8 +184,20 @@ def _find(value: Any, name: str) -> Any:
     return None
 
 
+def _no_games(night: Path) -> bool | None:
+    """Whether a finished night had no games. None: its record cannot be read."""
+    try:
+        said = json.loads((night / "done.json").read_text(encoding="utf-8"))["no_games"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return said if isinstance(said, bool) else None
+
+
 def check_live(runs: Path, now: datetime) -> tuple[dict[str, Any], list[str]]:
-    """The newest finished night: whether there is one, and how good its season data is."""
+    """The newest finished night: whether there is one, and how good its season data is.
+
+    A night without games builds no season, so the last night with games is judged then.
+    """
     nights = sorted(p.parent for p in runs.glob("*/nightly-*/done.json"))
     if not nights:
         return {}, ["the live season has no finished night"]
@@ -178,25 +206,26 @@ def check_live(runs: Path, now: datetime) -> tuple[dict[str, Any], list[str]]:
     problems = []
     if date.fromisoformat(newest.parent.name) < (now - timedelta(hours=12)).date():
         problems.append(f"the last finished night is {newest.parent.name}")
-    built = [n for n in nights if (n / "season/extension.json").exists()]
-    if not built:
+    if _no_games(newest) is None:
+        return facts, [*problems, f"the record of night {newest.name} cannot be read"]
+    played = [n for n in nights if _no_games(n) is False]
+    if not played:
         return facts, problems
-    record = json.loads((built[-1] / "season/extension.json").read_text(encoding="utf-8"))
-    summary = record.get("summary", {})
-    facts["season_through"] = record.get("through")
-    coverage = _find(summary.get("possessions"), "regular") or {}
-    if coverage.get("expected"):
+    facts["judged"] = played[-1].name
+    try:
+        text = (played[-1] / "season/extension.json").read_text(encoding="utf-8")
+        summary = json.loads(text)["summary"]
+        coverage = _find(summary["possessions"], "regular")
         share = coverage["accepted"] / coverage["expected"]
-        facts["games_accepted"] = round(share, 4)
-        if share < MIN_ACCEPTED:
-            problems.append(f"only {share:.1%} of this season's games have accepted possessions")
-    matchups = summary.get("matchups") or {}
-    counts = {k: v for k, v in matchups.items() if isinstance(v, int)}
-    if total := sum(counts.values()):
-        missing = sum(v for k, v in counts.items() if "missing" in k or "absent" in k)
-        facts["matchups_missing"] = round(missing / total, 4)
-        if missing / total > MAX_MATCHUPS_MISSING:
-            problems.append(f"{missing / total:.1%} of player-games have no matchup rows")
+        counts = {k: v for k, v in summary["matchups"].items() if isinstance(v, int)}
+        missing = counts["missing"] / sum(counts.values())
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as error:
+        return facts, [*problems, f"the season of {played[-1].name} has no summary: {error!r}"]
+    facts.update(games_accepted=round(share, 4), matchups_missing=round(missing, 4))
+    if share < MIN_ACCEPTED:
+        problems.append(f"only {share:.1%} of this season's games have accepted possessions")
+    if missing > MAX_MATCHUPS_MISSING:
+        problems.append(f"{missing:.1%} of player-games have no matchup rows")
     return facts, problems
 
 
@@ -216,10 +245,12 @@ def run(
     now: datetime,
     live: Path | None = None,
     disk: Path | None = None,
+    runs: dict[str, int] | None = None,
 ) -> tuple[dict[str, Any], str | None]:
     """Check everything, record it, and return the result and the alert to show, if any."""
     status = state / "status.json"
     before = json.loads(status.read_text(encoding="utf-8")) if status.exists() else {}
+    checked = datetime.fromisoformat(before["checked_at"]) if "checked_at" in before else None
     loaded, jobs, problems = loaded_jobs(listing), {}, []
     for path in sorted(agents.glob(PREFIX + "*.plist")):
         label = path.stem
@@ -231,20 +262,24 @@ def run(
         if label == OWN:
             continue
         old = before.get("jobs", {}).get(label, {})
-        jobs[label], found = check_job(label, plist, loaded, old, now)
+        jobs[label], found = check_job(
+            label, plist, loaded, old, now, (runs or {}).get(label), checked
+        )
         problems += [f"{label[len(PREFIX) :]} {problem}" for problem in found]
     result: dict[str, Any] = {"checked_at": now.isoformat(timespec="seconds"), "jobs": jobs}
     if live is not None:
-        try:
-            result["live"], found = check_live(live, now)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            found = [f"the live season could not be read: {error!r}"]
+        result["live"], found = check_live(live, now)
         problems += found
     if disk is not None:
-        free = shutil.disk_usage(disk).free / 1e9
-        result["free_gb"] = round(free, 1)
-        if free < MIN_FREE_GB:
-            problems.append(f"only {free:.0f} GB free on {disk}")
+        try:
+            free = shutil.disk_usage(disk).free / 1e9
+        except OSError as error:
+            # Most jobs live on this disk, so this is the alert that matters most.
+            problems.insert(0, f"the disk of {disk} is not there: {error}")
+        else:
+            result["free_gb"] = round(free, 1)
+            if free < MIN_FREE_GB:
+                problems.append(f"only {free:.0f} GB free on {disk}")
     result["problems"] = problems
     # An error line or a time in the text changes every run, so the alert goes by its subject.
     subjects = sorted({" ".join(p.split()[:3]) for p in problems})
@@ -279,7 +314,9 @@ def main() -> None:
     listing = subprocess.run(
         ["/bin/launchctl", "list"], check=True, capture_output=True, text=True
     ).stdout
-    result, alert = run(args.state, AGENTS, listing, datetime.now(), args.live, args.disk)
+    counts = run_counts(sorted(loaded_jobs(listing)))
+    now = datetime.now()
+    result, alert = run(args.state, AGENTS, listing, now, args.live, args.disk, counts)
     print(json.dumps({"at": result["checked_at"], "problems": result["problems"]}))
     if alert and args.notify:
         notify(alert)

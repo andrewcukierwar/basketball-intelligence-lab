@@ -6,6 +6,9 @@ store that never changes a file: ``objects/<sha256[:2]>/<sha256>.parquet``, once
 ``captures/<day>/<run>.json``, the capture's receipts (address, digest, retrieval time). It asks no
 host for anything, and reads the runner's folders only.
 
+What the runner itself discards is not kept: when upstream is not ready yet, it deletes that
+download at once and tries again later. Each run also checks every file in the store.
+
     python3 -I scripts/pit_archive.py --runs LIVE/runs --store STORE
 """
 
@@ -41,6 +44,7 @@ def _place(target: Path, body: bytes) -> None:
             out.write(body)
             out.flush()
             os.fsync(out.fileno())
+        os.chmod(temporary, 0o444)
         os.link(temporary, target)
     finally:
         os.unlink(temporary)
@@ -49,20 +53,22 @@ def _place(target: Path, body: bytes) -> None:
 def archive_one(capture: Path, store: Path) -> int:
     """Archive one capture folder. Returns the bytes added."""
     raw = (capture / "capture.json").read_bytes()
-    receipts: dict[str, dict[str, Any]] = json.loads(raw)
+    receipts = json.loads(raw)
+    if not isinstance(receipts, dict) or not receipts:
+        raise ValueError("the receipt names no files")
+    if {f"{name}.parquet" for name in receipts} != {p.name for p in capture.glob("*.parquet")}:
+        raise ValueError("the receipt does not name the files that are there")
     added = 0
     for name, receipt in sorted(receipts.items()):
         want = str(receipt["sha256"])
         if not SHA256.fullmatch(want) or not NAME.fullmatch(name):
-            raise ValueError(f"{capture}: malformed receipt for {name!r}")
+            raise ValueError(f"malformed receipt for {name!r}")
         target = store / "objects" / want[:2] / f"{want}.parquet"
         if target.exists():
-            if digest(target) != want:
-                raise ValueError(f"{target} is damaged")
             continue
         body = (capture / f"{name}.parquet").read_bytes()
         if hashlib.sha256(body).hexdigest() != want:
-            raise ValueError(f"{capture}: {name} is not what was downloaded")
+            raise ValueError(f"{name} is not what was downloaded")
         _place(target, body)
         added += len(body)
     # Last, so a listed capture always has all of its files.
@@ -83,7 +89,13 @@ def archive(runs: Path, store: Path) -> dict[str, Any]:
         except (OSError, ValueError, KeyError, TypeError) as error:
             # The runner may be pruning it, and one bad folder must not stop the others.
             failed.append(f"{run.name}: {error}")
+    failed += [f"damaged: {p.name}" for p in damaged(store)]
     return {"archived": new, "bytes_added": added, "failed": failed}
+
+
+def damaged(store: Path) -> list[Path]:
+    """Stored files whose content no longer matches their name."""
+    return [p for p in sorted((store / "objects").glob("*/*.parquet")) if digest(p) != p.stem]
 
 
 def main() -> int:
