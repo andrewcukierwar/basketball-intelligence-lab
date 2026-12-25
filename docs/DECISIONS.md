@@ -2056,3 +2056,16 @@ V2 remains the event source of record.
 - **Why:** Misplaced minutes on opening night fell from 80 to 46 per team in 2018-19 and 2020-21 to 2022-23, and from 72 to 44 in 2023-24 to 2025-26. Player stat lines over the first five games improved by 1.4% and 0.8%.
 - **Limits:** Retrospective evidence. Switching after the first game was read off the results. Preseason box scores of 2019-20 and 2026-27 are missing from every admitted source, and those before 2005-06 hold no usable minutes. First live use is October 2027.
 - **Links:** [results](research/preseason-minutes-938.md), [protocol](research/preseason-minutes-938-protocol.md), [#938](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/938)
+
+## ADR-0130 — ESPN's plays feed the in-game forecasts, and per-game WPA is exported (#940)
+
+- **Date:** 2026-12-24
+- **Status:** Accepted under the maintainer's M15 instruction, which reopens ADR-0110's "connect no feed". Running the collector stays the maintainer's step. **Evidence class:** Experimental.
+- **Decision:**
+  - `bil.data.live_pbp` reads ESPN's public game summary, which ADR-0051 admits for user-run jobs, turns it into the league's live format and updates the forecasts. The league's own file is an option for when it answers.
+  - It asks once per game every 15 seconds, one request at a time, and pauses for ten minutes after a refusal.
+  - ESPN's plays are used for the live page only. No rating, forecast or table is built from them.
+  - The nightly export gains `game_credit`: points and win probability added per player and game. Refreshes do not repeat it.
+- **Why:** The league's host answered 403. On 120 games ESPN's plays give the same final score in 118, the same team fouls everywhere and the same margin 99.5% of the time.
+- **Limits:** Delay and corrections during real games are not measured. The export starts once the maintainer updates the live runner's version.
+- **Links:** [check](research/m13-inplay.md), [guide](site.md), [#940](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/940), [#803](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/803)

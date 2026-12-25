@@ -2,7 +2,7 @@
 
 Each publish is a new folder that is never changed afterwards. ``latest.json`` points at the
 newest. docs/live-exports.md describes every field. All values are forecasts or ratings from
-before the games, except ``impact``, whose columns all start with ``postgame_``.
+before the games, except ``impact`` and ``game_credit``, whose values all start with ``postgame_``.
 """
 
 from __future__ import annotations
@@ -196,6 +196,19 @@ def ratings(path: Path, capture: Path, day: date) -> Rows:
         ]  # fmt: skip
 
 
+def game_credit(path: Path, names: Mapping[int, str]) -> Rows:
+    """#794's points and win probability added, for each player in each finished game."""
+    values = [f"postgame_{w}_{n}" for w in ("wpa", "points") for n in ("total", "offence", "defence")]  # noqa: E501  # fmt: skip
+    rows = pq.read_table(path).to_pylist()  # without a row it lacks some columns
+    rows.sort(key=lambda r: (r["game_id"], r["player_id"]))
+    return [
+        {"game_id": r["game_id"], "player_id": int(r["player_id"]),
+         "player": names.get(int(r["player_id"])),
+         **{k.replace("offence", "offense").replace("defence", "defense"): _number(r[k], 5) for k in values}}
+        for r in rows
+    ]  # fmt: skip
+
+
 def _names(capture: Path) -> tuple[dict[int, str], dict[str, str]]:
     with duckdb.connect() as db:
         people: dict[int, str] = {}
@@ -307,6 +320,10 @@ def publish(c: Any, folder: Path, nightly: Path, day: date, now: datetime, tree:
     if listed:
         tables["availability"] = listed
     kind = "nightly" if folder == nightly else "refresh"
+    # Exports are kept for good, so what does not change during the day is in one of them.
+    credit = game_credit(nightly / "attribution.parquet", people) if folder == nightly else []
+    if credit:
+        tables["game_credit"] = credit
     stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
     target = c.output / "exports" / day.isoformat() / f"{stamp}-{kind}"
     private_output(target)

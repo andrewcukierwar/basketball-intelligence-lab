@@ -89,7 +89,13 @@ Each player the official reports list for the day's games: `game_id`, `team_id`,
 - `postgame_raw_off`, `_def`, `_net` per 100 possessions, the same for `adjusted_` and `luck_`, and `postgame_sd_net`.
 - `postgame_raw_points`, `postgame_raw_points_over_replacement`, `postgame_adjusted_points`.
 
-Game-by-game win probability added is not exported: it needs the live-game states of #796, which do not cover 2026-27 yet.
+## `game_credit`: hindsight, one row per player and finished game
+
+#794's credit for each game, by `game_id` and `player_id`: `postgame_wpa_total`, `_offense`, `_defense` (win probability added) and the same three for
+`postgame_points_`. In each game the players' credit and a small unallocated part add up to the final result. Never use it as a forecast.
+
+Only the nightly export has this table, because nothing in it changes during the day. A refresh names its night in `nightly`. A game is missing until its possessions
+are accepted: on December 23, 2026 it covered 376 of 436 games.
 
 ## Freshness for readers
 
