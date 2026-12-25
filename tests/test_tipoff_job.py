@@ -154,6 +154,7 @@ def test_a_refusal_counts_even_if_its_page_cannot_be_read(
 
 @pytest.mark.parametrize(
     "text", ["", "[]", '{"2026-12-20": {"answers": "0", "refusals": []}}',
+             '{"2026-12-20": {"answers": -1, "refusals": []}}',
              '{"2026-12-20": {"answers": 0, "refusals": [{"at": "2026-12-20T20:00:00"}]}}']
 )  # fmt: skip
 def test_a_damaged_count_asks_nobody(live: SimpleNamespace, text: str) -> None:
@@ -170,6 +171,36 @@ def test_a_count_that_cannot_be_kept_asks_nobody(live: SimpleNamespace) -> None:
     with pytest.raises(job.StateError, match="cannot be written"):
         look(live, host, NOW)
     assert host.asked == []
+
+
+@pytest.mark.parametrize("status", [200, 403])
+def test_a_crash_after_asking_counts_as_a_refusal(
+    live: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    real, saves = job.Door.save, []
+
+    def full(self: Any) -> None:  # the disk fills up while the host answers
+        saves.append(1)
+        if len(saves) > 1:
+            raise job.StateError("no space")
+        real(self)
+
+    host = Host(status)
+    with monkeypatch.context() as patch:
+        patch.setattr(job.Door, "save", full)
+        with pytest.raises(job.StateError):
+            look(live, host, NOW)
+    look(live, host, NOW + timedelta(minutes=5))
+    assert len(host.asked) == 1
+
+
+def test_a_lost_connection_is_no_refusal(live: SimpleNamespace) -> None:
+    def lost(*_: Any) -> Any:
+        raise URLError("no network")
+
+    job.look(live.config, live.lineups, lambda: NOW, lost, witness)
+    (day,) = json.loads((live.lineups / "answers.json").read_text()).values()
+    assert day == {"answers": 0, "refusals": []}
 
 
 def test_a_signature_from_after_tip_is_not_kept(live: SimpleNamespace) -> None:
