@@ -16,7 +16,9 @@ from bil.evaluation.sub13_development import digest
 from bil.models.m12_direct_margin_v2 import GameExampleV2 as Game
 
 
-def readable(games: Sequence[Game], gaps: Mapping[int, float]) -> dict[int, float]:
+def readable(
+    games: Sequence[Game], gaps: Mapping[int, float], *, first_season: int = 2026
+) -> dict[int, float]:
     """The five features and weekly fit from jalen-v4-protocol, without a live feed.
 
     Input is a chronological regular-season panel from 2018, with projected v2 team
@@ -45,7 +47,7 @@ def readable(games: Sequence[Game], gaps: Mapping[int, float]) -> dict[int, floa
     weeks = np.array([g.week_monday_ord for g in games])
     ids = np.array([g.game_id for g in games])
     out = {}
-    for w in sorted({g.week_monday_ord for g in games if g.season == 2026}):
+    for w in sorted({g.week_monday_ord for g in games if g.season >= first_season}):
         train = weeks < w
         t = x[train]
         beta = np.linalg.solve(t.T @ t + 1e-3 * np.eye(5), t.T @ y[train])

@@ -4,9 +4,11 @@
 [Locked protocol](pressure-974-protocol.md) · [Results and hashes](pressure-974-results.json)
 
 **Keep JALEN v1.** Pressure did not qualify even for a forward shadow. The existing
-[readable head](jalen-v4-protocol.md) on the new M15 data is more promising: 0.058 lower
+[readable head](jalen-v4-protocol.md) on the new M15 data did better this season: 0.058 lower
 margin RMSE than v1, with a paired 95% interval from −0.133 to +0.021. It still trails the
 close by 0.087 [−0.139, +0.317]. These are differences in points, not betting returns.
+
+[Follow-up #977](readable-977.md): readable was **worse** than v1 across the six prior seasons (+0.047 on 7,220 games).
 
 ## This season through December 23
 
