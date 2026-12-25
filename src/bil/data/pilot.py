@@ -8,7 +8,7 @@ import re
 import shutil
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -65,6 +65,14 @@ from bil.data.pilot_order_v2 import (
 )
 from bil.data.pilot_output import read_game_reviews, write_tables
 from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_game
+from bil.data.pilot_recovery import (
+    SOURCE_REPAIR,
+    Inputs,
+    corrected_snapshot,
+    load_evidence,
+    recover,
+    recovery_log,
+)
 from bil.data.pilot_sources import (
     ATTRIBUTION,
     CONDITIONAL_MARKER,
@@ -87,6 +95,7 @@ from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
 from bil.data.pilot_v3_heave import FALLBACK_VERSION, HEAVE_VERSION, heave_games
 from bil.data.pilot_v3_native import V3_NATIVE_VERSION, native_games
 from bil.data.pilot_v3_r4 import R4_VERSION, ClockOffer, r4_games
+from bil.data.pilot_v3_r5 import R5_VERSION, r5_games
 from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
 SUFFIXES = {"regular": "", "playoffs": "_po"}
@@ -807,7 +816,7 @@ def _build_game(
 
 
 # Sources that read no V2 rows, so a conditional season (ADR-0044) can use them.
-V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb", "v3r4"})
+V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb", "v3r4", "v3r5"})
 
 
 def _season_games(
@@ -826,18 +835,20 @@ def _season_games(
     event_source: str = "v2",
     control_ownership: bool = False,
     conditional: bool = False,
+    recovery: Path | None = None,
 ) -> Iterator[Rows]:
     year = season_start_year
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
             f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
-            "v3heavefb or v3r4"
+            "v3heavefb, v3r4 or v3r5"
         )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
     if expected - games.keys():
         raise ValueError("Requested games must exist in the regular season or playoff box logs")
     year = season_start_year
+    evidence = load_evidence(recovery, expected) if recovery is not None else {}
 
     for season_type, suffix in SUFFIXES.items():
         wanted = {game_id for game_id in expected if GAME_PREFIXES[game_id[:3]] == season_type}
@@ -871,6 +882,7 @@ def _season_games(
         rebuild_issues: dict[str, GameIssue] = {}
         offers: dict[str, ClockOffer] = {}
         provenance: dict[str, tuple[str, ...]] = {}
+        repairs: dict[str, list[str]] = {}
         stream: Iterable[tuple[str, list[RawEvent] | GameIssue]]
         if event_source == "v3":
             # #133: V2-schema rows rebuilt from V3 actions and liveData; V2 is never read.
@@ -906,13 +918,16 @@ def _season_games(
                 for game_id in wanted
             }
             stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
-        elif event_source == "v3r4":
+        elif event_source in ("v3r4", "v3r5"):
             # #191: the revision-4 candidate, v3heavefb plus bench technicals, blank jump balls
             # in fallback games and the liveData-clock retry (pilot_v3_r4). Unlike v3/v3heave,
             # it tolerates a season with no liveData archive (#490): live_path is then None and
             # every game takes the v3-native fallback, labeled no_livedata/v3_native_fallback.
+            # v3r5 (#933) also asks the mirror's rotations, and later plays, where V3's text has
+            # gaps (pilot_v3_r5).
             raw_name = v3_name
-            parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{R4_VERSION}"
+            revision = R4_VERSION if event_source == "v3r4" else R5_VERSION
+            parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{revision}"
             boxes = {
                 game_id: (
                     (games[game_id].home_id, games[game_id].away_id),
@@ -921,13 +936,15 @@ def _season_games(
                 )
                 for game_id in wanted
             }
-            stream = r4_games(
-                snapshot_dir / v3_name,
-                snapshot_dir / live_name if live_name else None,
-                boxes,
-                offers,
-                provenance,
-            )
+            live_path = snapshot_dir / live_name if live_name else None
+            if event_source == "v3r4":
+                stream = r4_games(snapshot_dir / v3_name, live_path, boxes, offers, provenance)
+            elif recovery is None:
+                raise ValueError("The v3r5 event source needs --recovery tables")
+            else:
+                stream = r5_games(
+                    snapshot_dir / v3_name, live_path, boxes, recovery, offers, provenance, repairs
+                )
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
             parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
@@ -979,28 +996,50 @@ def _season_games(
             if game_id not in games or GAME_PREFIXES[game_id[:3]] != season_type:
                 raise ValueError(f"Unexpected V2 game for {season_type}: {game_id}")
             if game_id in wanted:
-                yield _build_game(
-                    games[game_id],
-                    players[game_id],
-                    events,
-                    shots.get(game_id, {}),
-                    reference_games.get(game_id),
-                    refs,
-                    scratch,
-                    snapshot_hash,
-                    when,
-                    feeds.get(game_id),
-                    year,
-                    order_repair,
-                    same_clock_rule,
-                    order_repair_v2,
-                    free_throw_miss_rule,
-                    parser_version=parser_version,
-                    control_ownership=control_ownership,
-                    conditional=conditional,
-                    clock_offer=offers.pop(game_id, None),
-                    extra_labels=provenance.pop(game_id, ()),
+                cross = feeds.get(game_id)
+
+                def build(
+                    inputs: Inputs,
+                    cross: CrossFeed | None = cross,
+                    offer: ClockOffer | None = offers.pop(game_id, None),
+                    extra_labels: tuple[str, ...] = provenance.pop(game_id, ()),
+                    shot_index: dict[int, list[tuple[int, ...]]] = shots.get(game_id, {}),
+                    parser_version: str = parser_version,
+                    refs: list[Artifact] = refs,
+                ) -> Rows:
+                    return _build_game(
+                        inputs.game,
+                        inputs.roster,
+                        inputs.events,
+                        shot_index,
+                        inputs.reference,
+                        refs,
+                        scratch,
+                        snapshot_hash,
+                        when,
+                        cross,
+                        year,
+                        order_repair,
+                        same_clock_rule,
+                        order_repair_v2,
+                        free_throw_miss_rule,
+                        parser_version=parser_version,
+                        control_ownership=control_ownership,
+                        conditional=conditional,
+                        clock_offer=offer,
+                        extra_labels=extra_labels,
+                    )
+
+                inputs = Inputs(
+                    games[game_id], players[game_id], events, reference_games.get(game_id)
                 )
+                if recovery is None:
+                    yield build(inputs)
+                else:
+                    if game_id in repairs:
+                        inputs = inputs.noted(SOURCE_REPAIR, "; ".join(repairs.pop(game_id)))
+                    known = replace(evidence[game_id], order=cross.order if cross else {})
+                    yield recover(inputs, known, year, build)
                 remaining.remove(game_id)
         for game_id in sorted(remaining):
             yield _build_game(
@@ -1097,6 +1136,7 @@ def build_pilot(
     event_source: str = "v2",
     control_ownership: bool = False,
     conditional: bool = False,
+    recovery: Path | None = None,
 ) -> dict[str, object]:
     if re.fullmatch(r"[0-9a-f]{40}", code_commit) is None:
         raise ValueError("Record a full Git commit for the pilot build")
@@ -1105,7 +1145,7 @@ def build_pilot(
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
             f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
-            "v3heavefb or v3r4"
+            "v3heavefb, v3r4 or v3r5"
         )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}
@@ -1132,6 +1172,7 @@ def build_pilot(
                 event_source=event_source,
                 control_ownership=control_ownership,
                 conditional=conditional,
+                recovery=recovery,
             )
             artifacts = write_tables(connection, games, staging, output)
             results = summarize_reviews(read_game_reviews(connection, output))
@@ -1151,6 +1192,11 @@ def build_pilot(
                 if free_throw_miss_rule
                 else None
             )
+            repairs = (
+                recovery_log(connection, output, recovery, event_source)
+                if recovery is not None
+                else None
+            )
         source_version = {
             "v3": EVENT_SOURCE_VERSION,
             "v3v2": V2_SLOTS_VERSION,
@@ -1158,6 +1204,7 @@ def build_pilot(
             "v3heave": f"{EVENT_SOURCE_VERSION}+{HEAVE_VERSION}",
             "v3heavefb": f"{EVENT_SOURCE_VERSION}+{FALLBACK_VERSION}",
             "v3r4": f"{EVENT_SOURCE_VERSION}+{R4_VERSION}",
+            "v3r5": f"{EVENT_SOURCE_VERSION}+{R5_VERSION}",
         }.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
@@ -1196,6 +1243,7 @@ def build_pilot(
                 else {}
             ),
             **({"control_ownership_rule": CONTROL_OWNERSHIP_RULE} if control_ownership else {}),
+            **({"recovery": repairs} if repairs is not None else {}),
             "source_snapshot_sha256": snapshot_hash,
             "source_artifacts": snapshot["artifacts"],
             "output_artifacts": artifacts,
@@ -1233,6 +1281,12 @@ def main() -> None:
         "contradicts unresolved (#138)",
     )
     build.add_argument(
+        "--recovery",
+        type=Path,
+        metavar="MIRROR_TABLES",
+        help="repair failed games from official evidence in these stats_mirror tables (#933)",
+    )
+    build.add_argument(
         "--same-clock-rule",
         action="store_true",
         help="retry failed games with the same-clock rebound ordering rule (ADR-0028)",
@@ -1249,7 +1303,7 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb", "v3r4"),
+        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb", "v3r4", "v3r5"),
         default="v2",
         help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
         "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163); "
@@ -1257,7 +1311,8 @@ def main() -> None:
         "v3heave (development): v3 with 2025-26 team heaves as team missed shots (#191); "
         "v3heavefb (development): v3heave, with v3native slots for games without liveData; "
         "v3r4 (revision-4 candidate): v3heavefb with bench technicals, blank jump balls in "
-        "fallback games and a liveData-clock retry",
+        "fallback games and a liveData-clock retry; "
+        "v3r5: v3r4 with rotations and later plays filling V3's gaps, needs --recovery (#933)",
     )
     build.add_argument(
         "--order-repair",
@@ -1296,6 +1351,12 @@ def main() -> None:
     check = subcommands.add_parser("check", help="check an exported build's invariants")
     check.add_argument("output_dir", type=Path)
     check.add_argument("snapshot_dir", type=Path)
+    check.add_argument(
+        "--recovery",
+        type=Path,
+        metavar="MIRROR_TABLES",
+        help="the tables a recovered build read; needed if it corrected box plus-minus",
+    )
     check.add_argument("--conditional-v3", action="store_true", help=flag_help)
     ownership = subcommands.add_parser(
         "ownership", help="report control-event coverage of possession offense (#138)"
@@ -1309,7 +1370,8 @@ def main() -> None:
     )
     args = cli.parse_args()
     if args.action == "check":
-        results = check_build(args.output_dir, args.snapshot_dir, conditional=args.conditional_v3)
+        with corrected_snapshot(args.output_dir, args.snapshot_dir, args.recovery) as snapshot_dir:
+            results = check_build(args.output_dir, snapshot_dir, conditional=args.conditional_v3)
         failed = {name: count for name, count in results.items() if count}
         for name, count in results.items():
             print(f"{'FAIL' if count else 'ok  '} {name}: {count}")
@@ -1371,6 +1433,7 @@ def main() -> None:
             args.event_source,
             args.control_ownership,
             args.conditional_v3,
+            args.recovery,
         )
         print(json.dumps(manifest["coverage"], sort_keys=True))
 
