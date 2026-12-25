@@ -1,0 +1,38 @@
+{
+  "version": "recovered-seasons-v1",
+  "issue": 942,
+  "seasons": [
+    {
+      "year": 2003,
+      "label": "2003-04",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "063b18d70f3b2ca0610835858467021a06d03d2f9157da446a2db0fa60117894",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "489706972528ed67157b087f24cc2507f72033c18d137c5ef048b1de13dc39e3"
+    },
+    {
+      "year": 2011,
+      "label": "2011-12",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "170b5578486713f231f96c3dbf34276034de2fcef9a4abaca22db93ab76b989c",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "7a67438a928165319542be60e2d288728db75a4d50283068fbf017c0d6c29918"
+    },
+    {
+      "year": 2013,
+      "label": "2013-14",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "81496cd1b6100c7db5e5f6eec758dd0fd17c06ca6b888b3bd6b5ee3feb24ba05",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "e2e7c8485791351097ac6707ca8981616f60916cc3ab8b050fa4c0b82d8311ff"
+    },
+    {
+      "year": 2017,
+      "label": "2017-18",
+      "pilot_build": "issue-935-recovery-v1",
+      "pilot_manifest_sha256": "92c8315d917fe21692ac1ff77ce5cf3cc22854920a321fb239bc58819ff6bd93",
+      "row_set": "issue-935-recovery-v1-rows",
+      "row_manifest_sha256": "33547d46be01e2cae8518e0076bca4b0cfe2f75a7cd447a962079a395c389592"
+    }
+  ]
+}

@@ -32,15 +32,20 @@ from bil.models import sub13_xrapm as xr
 FIRST_PRIOR, FIRST_FILTER = 2005, 2009  # as in the seasons the settings were chosen on
 LINE_SEASON = 2018  # its line fills the seasons that have no counts
 COUNTS = "processed/xpm-possessions-v3"  # finished seasons, relative to the data store
+MORE_COUNTS = "processed/possession-counts-v1"  # the three that it lacks (#942)
 
 
 def counts(main: Path, isolated: Path, season: int) -> dict[str, Any] | None:
-    """Shots and free throws per possession; ``None`` for the three seasons without them."""
+    """Shots and free throws per possession; ``None`` for a season without them."""
     if season == extension.YEAR:
         tables = isolated / extension.PILOT
         return four.table_counts(tables, tables.with_name(f"{tables.name}-rows"))
-    path = main / COUNTS / f"{season}-{(season + 1) % 100:02d}.parquet"
-    return four.build_counts(path) if path.exists() else None
+    name = f"{season}-{(season + 1) % 100:02d}.parquet"
+    if (main / COUNTS / name).exists():
+        return four.build_counts(main / COUNTS / name)
+    if (main / MORE_COUNTS / name).exists():
+        return four.stored_counts(main / MORE_COUNTS / name)
+    return None
 
 
 def rate(

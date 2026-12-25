@@ -1,0 +1,81 @@
+"""Features and counts for the recovered seasons (#942)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pytest
+
+from bil.data.pilot_sources import sha256_file
+from bil.features import recovered
+from bil.live import factors
+from bil.models import four_factors as four
+from bil.models.lebron.luck import season_sources
+
+
+def test_seasons_that_learn_from_a_recovered_one_are_built_again() -> None:
+    own = recovered.recovered_sources()
+    assert [s.year for s in own] == [2003, 2011, 2013, 2017]
+    building = [s.year for s in recovered.changed(season_sources(), own)]
+    assert building == [2003, 2004, 2005, 2006, 2011, 2012, 2013, 2014, 2015, 2016, 2017,
+                        2018, 2019, 2020]  # fmt: skip
+    everything = sorted([*season_sources(), *own], key=lambda s: s.year)
+    assert [s.year for s in recovered.previous(2018, everything)] == [2015, 2016, 2017]
+    # Seasons after 2022 share one fixed training window, as in the canonical store.
+    assert [s.year for s in recovered.previous(2025, everything)] == [2020, 2021, 2022]
+    with pytest.raises(ValueError, match="canonical already"):
+        recovered.changed(own, own)
+
+
+def world(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A panel of one season, whose build has a miss, a made two and a made free throw."""
+    build = tmp_path / "data/processed/2017-18/old"
+    build.mkdir(parents=True)
+    sql = {
+        "event": "SELECT '7' game_id, 1 stream_revision, seq, kind, 'A' team_id, h home_delta, "
+        "0 away_delta FROM (VALUES (1,'shot',0),(2,'shot',2),(3,'free_throw',1)) t(seq,kind,h)",
+        "event_actor": "SELECT '7' game_id, 1 stream_revision, seq, 'shooter' AS role "
+        "FROM (VALUES (1),(2),(3)) t(seq)",
+        "possession": "SELECT '7' game_id, 1 stream_revision, n possession_seq, s start_seq, "
+        "e end_seq, 'A' offense_team_id FROM (VALUES (1,1,3),(2,4,5)) t(n,s,e)",
+        "score_allocation": "SELECT '7' game_id, 1 stream_revision, seq, 1 possession_seq "
+        "FROM (VALUES (2),(3)) t(seq)",
+    }
+    listed = []
+    for name, query in sql.items():
+        path = build / f"{name}.parquet"
+        duckdb.execute(f"COPY ({query}) TO '{path}'")
+        listed.append({"filename": path.name, "sha256": sha256_file(path)})
+    (build / "manifest.json").write_text(json.dumps({"output_artifacts": listed}))
+    panel = tmp_path / "panel"
+    panel.mkdir()
+    inputs = {"pilot_build": "old", "pilot_manifest_sha256": sha256_file(build / "manifest.json")}
+    seasons = {"2017": {"label": "2017-18", "inputs": inputs}}
+    (panel / "manifest.json").write_text(json.dumps({"seasons": seasons}))
+    return tmp_path / "data", panel, build
+
+
+def test_the_pages_read_the_counts_of_every_possession(tmp_path: Path) -> None:
+    data, panel, _ = world(tmp_path)
+    output = data / factors.MORE_COUNTS
+    made = recovered.build_counts(data, panel, output, [2017])["seasons"]["2017-18"]
+    assert (made["possessions"], made["shots"], made["free_throws"]) == (2, 2, 1)
+    found = factors.counts(data, tmp_path, 2017)
+    z = {"game_code": np.array([7, 7, 8]), "possession_seq": np.array([1, 2, 1])}
+    c = four.match(z, found)
+    assert c.known.tolist() == [True, True, False]
+    assert c.shots.tolist() == [2, 0, 0] and c.free_throws_made.tolist() == [1, 0, 0]
+    assert factors.counts(data, tmp_path, 2013) is None
+
+
+def test_counts_need_the_build_that_the_panel_names(tmp_path: Path) -> None:
+    data, panel, build = world(tmp_path)
+    duckdb.execute(f"COPY (SELECT 1 AS x) TO '{build / 'possession.parquet'}'")
+    with pytest.raises(ValueError, match="differs from its manifest"):
+        recovered.build_counts(data, panel, tmp_path / "a", [2017])
+    (build / "manifest.json").write_text("{}")
+    with pytest.raises(ValueError, match="not the build"):
+        recovered.build_counts(data, panel, tmp_path / "b", [2017])
