@@ -1,4 +1,7 @@
-"""Compare a build's lineups with the NBA's gamerotation feed, which no build reads (#935, #942).
+"""Compare a build's lineups with the NBA's gamerotation feed (#935, #942).
+
+No build reads that feed, except that ``v3r5`` asks it which of two namesakes a row means. Those
+games are listed as ``build read rotation`` and are no independent evidence.
 
 Example:
     uv run python scripts/rotation_audit.py BUILD_DIR MIRROR_TABLES
@@ -50,6 +53,7 @@ FROM (SELECT game_id, player_id, sum(b - a) AS t FROM theirs GROUP BY ALL) h
 JOIN box USING (game_id, player_id) WHERE abs(h.t - box.played_ms) > 10000;
 CREATE TABLE game AS
 SELECT game_id, CASE WHEN p.game_id IS NULL THEN 'missing'
+  WHEN game_id IN (SELECT game_id FROM reads) THEN 'build read rotation'
   WHEN game_id IN (SELECT game_id FROM broken) THEN 'invalid'
   WHEN game_id IN (SELECT game_id FROM off_box) THEN 'differs from the box'
   ELSE 'compared' END AS state, p.apart, p.worst
@@ -67,6 +71,11 @@ def audit(build: Path, tables: Path) -> dict[str, object]:
             db.read_parquet(str(build / f"{name}.parquet")).create_view(name)
         for name in ("rotation", "box"):
             stats_mirror.load(tables, name, db)
+        db.read_parquet(str(build / "game_review.parquet")).create_view("game_review")
+        db.execute(
+            "CREATE TABLE reads AS SELECT game_id FROM game_review "
+            "WHERE list_contains(strata, 'v3_rotation_name')"
+        )
         db.execute(ON_COURT)
         db.execute(
             "CREATE TABLE repaired AS SELECT unnest(?::VARCHAR[]) AS game_id", [sorted(repaired)]
@@ -85,7 +94,6 @@ def audit(build: Path, tables: Path) -> dict[str, object]:
         ).fetchall()
     names = ("games", "median_seconds", "p99_seconds", "worst_player_seconds", "players_off_games")
     return {
-        "rotation_never_read_by_build": True,
         **{("repaired" if r else "untouched"): dict(zip(names, found, strict=True))
            for r, *found in rows},
         "players_off": [list(row) for row in off],
