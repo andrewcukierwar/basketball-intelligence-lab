@@ -10,12 +10,17 @@ and so on. Only GitHub is contacted.
 **Clock.** ``published_at`` is the commit's time. A forecast may use a snapshot only after that time.
 
 **One game.** The NBA publishes hustle per game only on hosts that agents may not contact. When a
-player's game count rises by one between two snapshots, the difference is that game. It is kept only if
-he played exactly one game on the days between them and the minutes agree with the box score. The NBA
-also corrects older games. A change on a day without a new game is dropped and counted, because adding
-it to the latest game matched the NBA's per-game passes and touches less often. A correction that
-arrives together with a new game stays inside it, so a few values are off, some of them below zero.
-The shot dashboard has no games here: without its splits it only repeats the box score.
+player's game count rises by one between two snapshots, the difference is one game. Which one is
+decided by the difference itself: of his games of the last days that have no row yet, exactly one must
+have the same minutes and, for the tracking dashboards, the same points, assists and other box score
+counts. The delay changes from day to day, so no fixed one is assumed. Everything unclear is dropped
+and counted. Only earlier snapshots are used, so later ones never change a row.
+
+The NBA also corrects older games. A change on a day without a new game is dropped. One that arrives
+with a new game stays inside it, so a few values are off, some of them below zero.
+
+The shot, catch-and-shoot and pull-up dashboards stay dated totals only: their game counts move before
+their shots do.
 """
 
 from __future__ import annotations
@@ -40,19 +45,53 @@ from bil.data.stats_mirror import ATTRIBUTION, REPO_URL, ROOT, _git, _result_set
 VERSION = "dashboard-history-v1"
 FOLDERS = ("leaguehustlestatsplayer", "leaguedashplayerptshot", "leaguedashptstats")
 SINGLE = {"leaguehustlestatsplayer": "hustle", "leaguedashplayerptshot": "ptshot"}
-LAGS = (0, 1, 2)
 EASTERN = ZoneInfo("America/New_York")
-TOLERANCE = 1.0  # the dashboards print whole minutes
-NO_GAMES = {"ptshot"}
-LABELS = {"PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "TEAM_ABBREVIATION", "PLAYER_LAST_TEAM_ID",
-          "PLAYER_LAST_TEAM_ABBREVIATION", "AGE", "G", "GP", "W", "L", "MIN"}  # fmt: skip
-NOT_COUNTS = ("PCT", "FREQUENCY", "AVG")
+MINUTES = 1.0  # the dashboards print whole minutes
+DAYS = 4  # how far back a game may lie when its numbers appear
+# Box score counts that a dashboard repeats. They must agree exactly.
+BOX = ("POINTS", "AST", "OREB", "DREB", "STL", "BLK")
+
+
+def _touch(kind: str) -> tuple[str, ...]:
+    fields = ("FGM", "FGA", "FTM", "FTA", "PTS", "PASSES", "AST", "TOV", "FOULS")
+    return (f"{kind}_TOUCHES", *(f"{kind}_TOUCH_{f}" for f in fields))
+
+
+# The counts that add up over games. Rates and averages are left out by name.
+ADDS: dict[str, tuple[str, ...]] = {
+    "hustle": (
+        "CONTESTED_SHOTS", "CONTESTED_SHOTS_2PT", "CONTESTED_SHOTS_3PT", "DEFLECTIONS",
+        "CHARGES_DRAWN", "SCREEN_ASSISTS", "SCREEN_AST_PTS", "OFF_LOOSE_BALLS_RECOVERED",
+        "DEF_LOOSE_BALLS_RECOVERED", "LOOSE_BALLS_RECOVERED", "OFF_BOXOUTS", "DEF_BOXOUTS",
+        "BOX_OUT_PLAYER_TEAM_REBS", "BOX_OUT_PLAYER_REBS", "BOX_OUTS",
+    ),
+    "possessions": (
+        "POINTS", "TOUCHES", "FRONT_CT_TOUCHES", "TIME_OF_POSS", "ELBOW_TOUCHES", "POST_TOUCHES",
+        "PAINT_TOUCHES",
+    ),
+    "passing": (
+        "PASSES_MADE", "PASSES_RECEIVED", "AST", "FT_AST", "SECONDARY_AST", "POTENTIAL_AST",
+        "AST_PTS_CREATED",
+    ),
+    "drives": (
+        "DRIVES", "DRIVE_FGM", "DRIVE_FGA", "DRIVE_FTM", "DRIVE_FTA", "DRIVE_PTS", "DRIVE_PASSES",
+        "DRIVE_AST", "DRIVE_TOV", "DRIVE_PF",
+    ),
+    "defense": ("STL", "BLK", "DREB", "DEF_RIM_FGM", "DEF_RIM_FGA"),
+    "rebounding": tuple(
+        f"{side}{what}" for side in ("OREB", "DREB", "REB")
+        for what in ("", "_CONTEST", "_UNCONTEST", "_CHANCES", "_CHANCE_DEFER")
+    ),
+    "speeddistance": ("DIST_FEET", "DIST_MILES", "DIST_MILES_OFF", "DIST_MILES_DEF"),
+    "elbowtouch": _touch("ELBOW"), "posttouch": _touch("POST"), "painttouch": _touch("PAINT"),
+}  # fmt: skip
 
 
 class Played(NamedTuple):
     day: date
     game: str
     minutes: float
+    counts: tuple[int, ...]  # as in ``BOX``
 
 
 Snapshot = tuple[datetime, dict[int, dict[str, Any]]]
@@ -116,66 +155,76 @@ def blobs(clone: Path, wanted: Sequence[str]) -> dict[str, bytes]:
     return out
 
 
-def counted(row: Mapping[str, Any]) -> dict[str, float]:
-    return {
-        k: v
-        for k, v in row.items()
-        if k not in LABELS and not any(w in k for w in NOT_COUNTS) and isinstance(v, (int, float))
-    }
+def games_of(row: Mapping[str, Any]) -> int:
+    return int(row["GP"] if "GP" in row else row["G"])
 
 
-def games_of(rows: Mapping[str, Any]) -> int:
-    return int(rows["GP"] if "GP" in rows else rows["G"])
+def with_evidence(kind: str, rows: Mapping[int, dict[str, Any]], possessions: Mapping[int, dict[str, Any]], passing: Mapping[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:  # noqa: E501  # fmt: skip
+    """A tracking dashboard's rows with the points and assists of the same morning.
+
+    They are added only where the other dashboard covers the same games and minutes.
+    """
+    out = {}
+    for player, row in rows.items():
+        more = {}
+        for field, other in (("POINTS", possessions), ("AST", passing)):
+            held = other.get(player)
+            if kind != "hustle" and held and all(held[k] == row[k] for k in ("GP", "MIN")):
+                more[field] = held[field]
+        out[player] = {**more, **row}
+    return out
 
 
-def one_game(
-    before: Mapping[str, Any], now: Mapping[str, Any], played: Sequence[Played]
-) -> tuple[Played | None, str]:
-    """The game that separates two snapshots, or why there is none.
+def one_game(before: Mapping[str, Any], now: Mapping[str, Any], recent: Sequence[Played], minutes_only: bool) -> tuple[Played | None, str]:  # noqa: E501  # fmt: skip
+    """The game between two snapshots, or why there is none.
 
-    ``played`` lists the player's games on the days between them, from the box scores.
+    ``recent`` lists the player's latest games, from the box scores, that have no row yet.
     """
     more = games_of(now) - games_of(before)
     if more != 1:
-        return None, "same_games" if more == 0 else "several_games"
-    if len(played) != 1:
-        return None, "no_single_game"
-    if abs(now["MIN"] - before["MIN"] - played[0].minutes) > TOLERANCE:
-        return None, "box_score_differs"
-    return played[0], "game"
+        return None, "same_games" if more == 0 else "several_games" if more > 1 else "fewer_games"
+    known = [(i, f) for i, f in enumerate(BOX) if f in now and now[f] is not None]
+    if not known and not minutes_only:
+        return None, "no_box_count"
+    fits = [
+        g
+        for g in recent
+        if abs(now["MIN"] - (before.get("MIN") or 0) - g.minutes) <= MINUTES
+        and all(now[f] - (before.get(f) or 0) == g.counts[i] for i, f in known)
+    ]
+    if len(fits) != 1:
+        return None, "unclear_game" if fits else "no_such_game"
+    return fits[0], "game"
 
 
-def differences(
-    snapshots: Sequence[Snapshot],
-    played: Mapping[int, Sequence[Played]],
-    tally: Counter[str],
-    lag: int = 0,
-) -> list[dict[str, Any]]:
-    """One row for each player-game that two successive snapshots separate.
-
-    A dashboard with ``lag`` shows a game that many mornings late.
-    """
+def differences(kind: str, snapshots: Sequence[Snapshot], played: Mapping[int, Sequence[Played]], tally: Counter[str]) -> list[dict[str, Any]]:  # noqa: E501  # fmt: skip
+    """One row for each player-game that two successive snapshots separate."""
     rows: list[dict[str, Any]] = []
-    late = timedelta(days=lag)
-    before_all: Snapshot = (snapshots[0][0] - timedelta(days=30), {})
-    for (start, old), (end, new) in zip([before_all, *snapshots[:-1]], snapshots, strict=True):
-        first, last = (t.astimezone(EASTERN).date() - late for t in (start, end))
+    done: set[tuple[int, str]] = set()
+    old: dict[int, dict[str, Any]] = {}
+    for at, new in snapshots:
+        today = at.astimezone(EASTERN).date()
         for player, now in new.items():
-            before = old.get(player) or dict.fromkeys(now, 0)
-            a, b = counted(before), counted(now)
-            moved = {k.lower(): b[k] - a.get(k, 0) for k in b}
-            between = [g for g in played.get(player, ()) if first <= g.day < last]
-            game, why = one_game(before, now, between)
+            before = old.get(player, {"G": 0})
+            recent = [
+                g
+                for g in played.get(player, ())
+                if today - timedelta(days=DAYS) <= g.day < today and (player, g.game) not in done
+            ]
+            game, why = one_game(before, now, recent, kind == "hustle")
+            moved = {f: (now[f] or 0) - (before.get(f) or 0) for f in ADDS[kind]}
             if why == "same_games" and any(moved.values()):
                 why = "corrections"
-            elif game is not None:
+            tally[why] += 1
+            if game is not None:
+                done.add((player, game.game))
                 rows.append(
                     {
-                        "game_id": game.game, "player_id": player, "published_at": end,
-                        "minutes": game.minutes, **moved,
+                        "game_id": game.game, "player_id": player, "published_at": at,
+                        "minutes": game.minutes, **{f.lower(): v for f, v in moved.items()},
                     }
                 )  # fmt: skip
-            tally[why] += 1
+        old = {**old, **new}
     return rows
 
 
@@ -188,37 +237,44 @@ def build(clone: Path, out: Path, season: int, logs: Path) -> dict[str, Any]:
     kinds = dashboards(clone, season, found)
     data = blobs(clone, [sha for held in kinds.values() for sha in held.values()])
     played: dict[int, list[Played]] = {}
-    for player, *game in duckdb.execute(
-        "SELECT player_id::BIGINT, game_date::DATE, game_id, min::DOUBLE FROM read_parquet(?) "
+    for player, day, game, minutes, counts in duckdb.execute(
+        "SELECT player_id::BIGINT, game_date::DATE, game_id, min::DOUBLE, "
+        "[pts, ast, oreb, dreb, stl, blk] FROM read_parquet(?) "
         "WHERE game_id LIKE '002%' AND min > 0 ORDER BY 2, 3",
         [str(logs)],
     ).fetchall():
-        played.setdefault(player, []).append(Played(*game))
-    files, counts = {}, {}
-    for kind, held in sorted(kinds.items()):
-        snapshots: list[Snapshot] = []
-        for commit, sha in sorted(held.items(), key=lambda c: when[c[0]]):
-            rows = {int(r["PLAYER_ID"]): r for _, r in _result_sets(json.loads(data[sha]))}
-            if rows:
-                snapshots.append((when[commit], rows))
-        if not snapshots:
+        played.setdefault(player, []).append(Played(day, game, minutes, tuple(counts)))
+    held_rows: dict[str, dict[str, dict[int, dict[str, Any]]]] = {}
+    for kind, held in kinds.items():
+        held_rows[kind] = {
+            commit: {int(r["PLAYER_ID"]): r for _, r in _result_sets(json.loads(data[sha]))}
+            for commit, sha in held.items()
+        }
+    files, summary = {}, {}
+    for kind, by_commit in sorted(held_rows.items()):
+        order = [c for c in sorted(by_commit, key=lambda c: when[c]) if by_commit[c]]
+        if not order:
             continue
         wide = [
-            {"published_at": at, **{k.lower(): v for k, v in r.items()}}
-            for at, rows in snapshots
-            for r in rows.values()
+            {"published_at": when[c], **{k.lower(): v for k, v in r.items()}}
+            for c in order
+            for r in by_commit[c].values()
         ]
-        tries: list[tuple[list[dict[str, Any]], int, Counter[str]]] = [([], 0, Counter())]
-        for lag in () if kind in NO_GAMES else LAGS:
-            tally: Counter[str] = Counter()
-            tries.append((differences(snapshots, played, tally, lag), lag, tally))
-        games, lag, tally = max(tries, key=lambda t: (len(t[0]), -t[1]))
-        counts[kind] = {
-            "snapshots": len(snapshots), "player_games": len(games), "days_late": lag,
-            "steps": dict(sorted(tally.items())),
-            "first": snapshots[0][0].isoformat(), "last": snapshots[-1][0].isoformat(),
+        summary[kind] = {
+            "snapshots": len(order), "first": when[order[0]].isoformat(),
+            "last": when[order[-1]].isoformat(),
         }  # fmt: skip
-        for name, table in ((kind, wide), (f"{kind}_games", games)):
+        tables = {kind: wide}
+        if kind in ADDS:
+            tally: Counter[str] = Counter()
+            points, assists = (held_rows.get(k, {}) for k in ("possessions", "passing"))
+            snapshots = [
+                (when[c], with_evidence(kind, by_commit[c], points.get(c, {}), assists.get(c, {})))
+                for c in order
+            ]
+            tables[f"{kind}_games"] = differences(kind, snapshots, played, tally)
+            summary[kind]["steps"] = dict(sorted(tally.items()))
+        for name, table in tables.items():
             if table:
                 path = out / f"{name}.parquet"
                 pq.write_table(pa.Table.from_pylist(table), path, compression="zstd")
@@ -227,7 +283,7 @@ def build(clone: Path, out: Path, season: int, logs: Path) -> dict[str, Any]:
         "version": VERSION, "attribution": ATTRIBUTION, "terms": ps.NBA_TERMS,
         "repository": REPO_URL, "commit": _git(clone, "rev-parse", "pinned"), "season_end": season,
         "logs_sha256": ps.sha256_file(logs), "box_player_games": sum(map(len, played.values())),
-        "dashboards": counts, "files": files,
+        "dashboards": summary, "files": files,
     }  # fmt: skip
     ps.write_json(out / "manifest.json", manifest)
     return manifest

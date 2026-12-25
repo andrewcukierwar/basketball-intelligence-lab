@@ -21,19 +21,21 @@ captures are for. No NBA host was contacted and no live job was changed.
 
 - ADR-0127, with the numbers in [the audit](../research/mirror-tables-936.md).
 - Two statements in the issue do not hold: `boxscoredefensivev2` has no 2016-17 players, and it is not needed for a live feed.
-- Tried and dropped: adding late corrections to a player's latest game, and single games from the shot dashboard.
+- Tried and dropped: a fixed publishing delay per dashboard, adding late corrections to a player's latest game, and single games from the shot
+  dashboards.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
 | Defensive files against reviewed matchups | At least 99.9% equal in every season |
-| Rebuilt single games against the NBA's per-game tracking | 99.0% of passes and touches, 98.6% of rim shots defended |
+| Rebuilt single games against the NBA's per-game tracking | 99.2% of passes, 99.1% of touches, 98.9% of rim shots defended |
+| First review (Astra 6.3, medium) | Five blockers, all about single games: the delay was chosen with later data, one game was mixed up with the next, shot dashboards lag their game count, rates were differenced, and negative rows were miscounted. Games are now found by their own numbers |
 | Assignment difficulty on 2025-26 | No change: 0.000 [−0.002, +0.002] RMSE |
 
 ## Blockers and remaining risks
 
-- Hustle has no second source, so its single games are checked by minutes only.
+- Hustle has no second source, so its single games are placed by minutes only.
 - The history depends on a public repository that could be rewritten. The built copy is stored locally.
 
 ## Next actions

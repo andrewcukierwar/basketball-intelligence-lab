@@ -286,8 +286,8 @@ def _statistics(path: str, box: Any, skip: frozenset[str]) -> Iterator[Row]:
 def tracking_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
     """``boxscoreplayertrackv3``: distance, touches, passes and shots defended.
 
-    A game that the NBA has not filled in yet lists its players with zeros. ``filled`` is false
-    there, so a zero is never read as a measurement.
+    A game that the NBA has not filled in yet lists its players with zeros, and ``filled`` is false
+    for all of them. In a filled game a few players still have touches but no distance.
     """
     rows = list(_statistics(path, payload.get("boxScorePlayerTrack"), frozenset({"minutes"})))
     minutes = {

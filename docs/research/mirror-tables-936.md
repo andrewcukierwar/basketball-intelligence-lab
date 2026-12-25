@@ -38,31 +38,42 @@ JALEN v4's Idea 7, tested on held-out games under [a protocol written first](ass
 ## Hustle and tracking for single games, from dated dashboards
 
 The NBA publishes hustle per game only on hosts that agents may not contact. The mirror commits the season-to-date dashboards every morning, so the
-difference between two mornings is one game. `dashboard_history` keeps it only if the player had exactly one game between them and the minutes
-agree with the box score.
+difference between two mornings is one game. `dashboard_history` finds which one from the difference itself: among a player's games of the last
+four days without a row, exactly one must have the same minutes and, for tracking, the same points, assists and other box score counts.
 
-| Dashboard | Player-games of 9,955 | Shown | Check against the NBA's per-game file |
-| --- | ---: | --- | --- |
-| Hustle | 9,326 (94%) | The next morning | None exists. 109 rows (1.2%) hold a value below zero |
-| Catch-and-shoot, pull-up | 9,911 | The next morning | Not checked |
-| Passing | 7,276 | A day later | Passes equal in 99.0% |
-| Possessions (touches) | 7,276 | A day later | Touches equal in 99.0% |
-| Rim defense | 7,167 | A day later | Shots defended equal in 98.6% |
-| Drives, elbow, paint and post touches, speed, efficiency | 7,276 | A day later | Not checked |
-| Rebounding | 6,427 | A day later | Not checked |
+| Dashboard | Player-games of 9,955 | Rows with a value below zero | Check against the NBA's per-game file |
+| --- | ---: | ---: | --- |
+| Hustle | 9,320 (94%) | 275 (3.0%) | None exists. Placed by minutes alone |
+| Possessions (touches) | 9,097 (91%) | 163 (1.8%) | Touches equal in 99.1% |
+| Passing | 9,097 | 4 | Passes equal in 99.2% |
+| Speed and distance | 9,097 | 4 | Miles within 0.15 in 99.6% |
+| Drives | 9,097 | 120 (1.3%) | Not checked. 44 rows have more drive points than points |
+| Elbow, post and paint touches | 9,097 | 0, 6, 11 | Not checked |
+| Rim defense | 9,014 | 26 (0.3%) | Shots defended equal in 98.9% |
+| Rebounding | 8,016 | 33 (0.4%) | Rebound chances equal in 98.3% |
 
-- **Corrections.** The NBA revises old games. A change on a day without a new game is dropped. Adding it to the latest game was tried and was
-  worse: passes agreed in 97.4% and negative hustle rows rose to 190.
+- **Delay.** Hustle appears the next morning. Tracking mostly appears a day later, but not always, so no fixed delay is assumed. Rows use earlier
+  snapshots only, and later ones never change them.
+- **Corrections.** The NBA revises old games. A change without a new game is dropped. One that arrives with a new game stays inside it, which is
+  where the values below zero come from. Adding dropped changes to the latest game was tried and was worse: passes agreed in 97.4% instead of
+  99.0% of the rows of that version.
+- **Rates** such as points per touch are not differenced. Compute them from the counts.
+- **Totals only:** the shot, catch-and-shoot and pull-up dashboards. Their game counts move before their shots do, so their differences are wrong.
 - **Before 2026-27** the history holds only finished seasons, so this route gives nothing for 2016-17 to 2025-26.
+
+In the per-game tracking table, `filled` describes a whole game. A few players in filled games still have touches but no distance, so check a
+player's own distance before using it.
 
 ## The shot report
 
 71,036 shots of 433 regular-season games. Every shot has a closest defender, contest distance, shot clock and the NBA's expected FG%.
 
 - It holds 94% of attempts. The missing ones are not the blocked ones.
-- On the second half of these games, location alone has a Brier score of 0.2331, location with defender distance 0.2282, and the NBA's expected FG%
-  0.2168. On threes that expectation is close for makes and misses (0.379 and 0.368), which gives no sign that it has seen the result. How the NBA
-  computes it is not published.
+- **A look at what the fields are worth** (exploratory, 2026-27, not for choosing anything). Two logistic regressions were fitted on shots before
+  November 20 and scored on the later ones. Brier scores: 0.2323 with distance, distance squared, three-pointer and their product; 0.2270 with
+  defender distance and its square as well; 0.2159 for the NBA's expected FG%, unfitted.
+- On threes that expectation is close for makes and misses (0.379 and 0.368), which gives no sign that it has seen the result. How the NBA computes
+  it is not published.
 - The file is replaced every day, so past versions are lost unless copied. It is now on the weekly capture list. That starts only when the live
   capture's code is updated, which needs the maintainer's approval.
 
@@ -72,7 +83,7 @@ agree with the box score.
   that history would remove it.
 - **Cost:** 22 MB for ten captures.
 - **Stop** when a full season of `dashboard_history` has been built and stored locally. Decide after 2026-27.
-- **No model test on 2026-27.** That season is the confirmatory holdout.
+- **No model is chosen on 2026-27.** That season is the confirmatory holdout.
 
 ## Reproduce
 
@@ -83,4 +94,4 @@ python -m bil.data.dashboard_history fetch HISTORY --since 2026-09-29
 python -m bil.data.dashboard_history build HISTORY OUT --season 2027 --logs player_logs.parquet
 ```
 
-Outputs: `data/raw/stats-mirror-936-v3`, `data/raw/shot-report-936-2026-12-24` and `data/processed/dashboards-2027-v1`.
+Outputs: `data/raw/stats-mirror-936-v3`, `data/raw/shot-report-936-2026-12-24` and `data/processed/dashboards-2027-v2`.
