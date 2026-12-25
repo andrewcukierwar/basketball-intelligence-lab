@@ -507,3 +507,21 @@ The config is one JSON file with exactly these fields:
 | `output` | A private folder outside the repository |
 | `model`, `shadows`, `totals` | #864's choice; the other models to export for comparison; `full` or `scorers` |
 | `witness` | `true` asks an outside service to sign and date each export's `manifest.json`. Only the file's hash is sent |
+
+## Which NBA addresses answer (#944)
+
+The maintainer runs this once, at home with any VPN off. Agents never do (ADR-0051).
+
+```sh
+BIL_MAINTAINER_CAPTURE=1 uv run python -m bil.data.nba_paths_944 data/raw/nba-paths-944 --confirm-maintainer-run
+```
+
+It sends at most 20 requests, three seconds apart: each host's robots.txt, then nine addresses over HTTP/2 and again over HTTP/1.1. An address that robots.txt closes is not asked for, a host that
+refuses or times out twice is left alone, and nothing is retried. It takes one to four minutes and prints a table. `report.json` has the headers, times and the start of error pages, without cookies.
+
+| What the table shows | Meaning |
+| --- | --- |
+| The control works and the others do not | The host is reachable, and those addresses are closed to this client |
+| HTTP/2 works, HTTP/1.1 does not | A capture client over HTTP/2 is worth building |
+| Both are refused or time out | Keep the report for #944 and use the licensed copies |
+| `closed by robots.txt` | Not asked. Leave it |
