@@ -16,6 +16,8 @@
 
 ## Score, added after the protocol was committed (4bb442bc)
 
+**Correction (#975, 2026-12-25).** The 2026–27 replay below is superseded: the last 15 margins were placeholders. [Corrected finals and M15 replay](pressure-974.md#correction-to-the-previous-shadow-results). On the original night, v1 scored 14.227, v2 14.195, v3 14.218 and the readable model 14.152. The original figures are retained for audit.
+
 451 games, October 20 to December 23, 2026, replayed at T-30:
 
 | Forecast | RMSE | Readable forecast minus it |
