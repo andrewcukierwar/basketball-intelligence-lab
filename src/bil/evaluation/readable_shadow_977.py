@@ -82,7 +82,7 @@ def record(output: Path, row: dict[str, Any]) -> str:
     return "recorded"
 
 
-def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
+def _sample(edition: Edition, nights: Path, output: Path) -> dict[str, str]:
     m = edition.manifest
     if (
         m["clock_given"]
@@ -177,14 +177,28 @@ def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
         raise ValueError("inputs changed during prediction")
     for row in records:
         status[row["game_id"]] = record(output, row)
+    return status
+
+
+def sample(edition: Edition, nights: Path, output: Path) -> list[str]:
+    """Require all four arms on one edition. Log gaps; never fill in one arm later."""
+    try:
+        status = _sample(edition, nights, output)
+    except Exception as exc:
+        coverage(output, edition.run.name, {"error": type(exc).__name__})
+        raise
+    coverage(output, edition.run.name, {"status": status})
+    return list(status.values())
+
+
+def coverage(output: Path, run: str, details: dict[str, Any]) -> None:
     at = datetime.now(UTC)
     log = output / "coverage" / f"{at:%Y%m%dT%H%M%S%fZ}.json"
     private_output(log)
     output.mkdir(mode=0o700, exist_ok=True)
     log.parent.mkdir(mode=0o700, exist_ok=True)
     with log.open("x") as stream:
-        json.dump({"run": edition.run.name, "at": at.isoformat(), "status": status}, stream)
-    return list(status.values())
+        json.dump({"run": run, "at": at.isoformat()} | details, stream)
 
 
 def main() -> None:

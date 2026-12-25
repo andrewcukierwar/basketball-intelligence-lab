@@ -100,9 +100,11 @@ def test_first_real_pre_tip_sample_only(tmp_path):
     ) < datetime.fromisoformat(future)
 
 
-def test_replayed_source_is_rejected_before_loading():
+def test_replayed_source_is_rejected_before_loading(tmp_path):
     with pytest.raises(ValueError, match="real-clock"):
-        shadow.sample(SimpleNamespace(manifest={"clock_given": True}), Path("."), Path("."))
+        shadow.sample(
+            SimpleNamespace(manifest={"clock_given": True}, run=Path("run")), Path("."), tmp_path
+        )
 
 
 def test_context_retained_once_and_fades_to_v2():
@@ -219,3 +221,10 @@ def test_shadow_requires_complete_paired_history_and_first_sample(monkeypatch, t
     assert json.loads((output / f"{fresh}.json").read_text())["taper"] == 7
     assert not (output / f"{past}.json").exists()
     assert sorted(shadow.sample(edition, night.parent, output)) == ["existing", "late source"]
+    archive.unlink()
+    with pytest.raises(FileNotFoundError):
+        shadow.sample(edition, night.parent, output)
+    assert any(
+        json.loads(f.read_text()).get("error") == "FileNotFoundError"
+        for f in (output / "coverage").iterdir()
+    )
