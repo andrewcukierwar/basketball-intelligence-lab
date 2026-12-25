@@ -27,3 +27,11 @@ earlier seasons as well, one season at a time).
 **Rule.** RMSE over March and April games, resampling team-pairs' weeks 10,000 times, seed 535. An arm is adopted if its 99% interval against v10 is below zero in the
 judging seasons and the change keeps its sign later. The ledger itself is worth using only if `ledger` beats `out`. With #937's list, 48 changes have been
 tried on v10's margins; these make 51. Closing lines are not read.
+
+## Added after the first scoring
+
+- **2025-26 was missing** from the first run, because the mirror's line scores are empty there. Results now come from the box scores for every season.
+- **A fourth arm, `settled`, was found by looking.** In 2004-05 to 2017-18, teams whose playoff seed could no longer change lost by about five points more than expected.
+  A seed is settled when no team of the conference can pass or be passed, by wins and games left, and the team is not out of the race. The arm adds one coefficient,
+  estimated on those seasons only, to v10. The same rule decides, and 52 changes have now been tried. It was found after v10's errors in the judging seasons had been
+  seen for this group, so it needs a prospective check before use.
