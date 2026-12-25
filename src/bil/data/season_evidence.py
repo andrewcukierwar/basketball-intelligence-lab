@@ -107,7 +107,7 @@ def replayed(out: Path, night: Path) -> dict[str, Any]:
     if held is None or held["from"] is None:
         return {"from": None, "errors": []}
     about = check(night / "evidence")
-    if about["sha256"] != held["sha256"]:
+    if (about["sha256"], about["commit"]) != (held["sha256"], held["commit"]):
         raise EvidenceError(f"the evidence of {night.name} changed after it was used")
     _keep(night / "evidence", out, about)
     return {"from": "the night itself", **about, "errors": []}

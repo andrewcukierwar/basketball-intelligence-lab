@@ -846,10 +846,12 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
         files = export.save(target, {"games": [{
             "used": len(used), "capture": (folder / "capture/x").read_text(), "model": c.model,
         }]})  # fmt: skip
-        manifest = {"files": files, "as_of": given["--now"], "day": "2026-12-21",
-                    "config_sha256": sha256_file(folder / "config.json")}  # fmt: skip
-        (target / "manifest.json").write_text(json.dumps(manifest))
         (folder / "steps").mkdir()
+        (folder / "steps/season.json").write_text('{"checks": {}, "files": {}}')
+        manifest = {"files": files, "as_of": given["--now"], "day": "2026-12-21",
+                    "config_sha256": sha256_file(folder / "config.json"),
+                    "steps": {"season": sha256_file(folder / "steps/season.json")}}  # fmt: skip
+        (target / "manifest.json").write_text(json.dumps(manifest))
         (folder / "steps/export.json").write_text(json.dumps({"checks": {
             "folder": str(target), "manifest_sha256": sha256_file(target / "manifest.json"),
         }}))  # fmt: skip
@@ -887,6 +889,11 @@ def test_a_replay_needs_only_what_the_run_kept(tmp_path: Path, monkeypatch: pyte
     result = run.replay(made, tmp_path / "again", fresh)
     assert result["files_that_differ"] == []
     assert seen == [True, False]
+    receipt = made / "steps/season.json"
+    for text in ('{"checks": {}}', None):  # edited, then gone
+        receipt.write_text(text) if text else receipt.unlink()
+        with pytest.raises(run.RunError, match="season receipt of .* changed"):
+            run.replay(made, tmp_path / "damaged")
     (made / "config.json").write_text(json.dumps({**raw, "model": "v10"}))
     with pytest.raises(run.RunError, match="settings of .* changed"):
         run.replay(made, tmp_path / "third")
