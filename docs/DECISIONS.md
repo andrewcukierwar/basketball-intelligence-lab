@@ -2136,9 +2136,19 @@ V2 remains the event source of record.
 ## ADR-0137 — Quarter-hour injury reports get their own job and store (#932)
 
 - **Date:** 2026-12-25
-- **Status:** Proposed. The code is ready; installing it waits for the maintainer. **Evidence class:** Documented.
-- **Decision:** `scripts/injury_quarters.py` would save the reports of :15, :30 and :45. The hourly job (#55) keeps running as it is.
+- **Status:** Accepted. The maintainer approved installing it on 2026-12-25. **Evidence class:** Documented.
+- **Decision:** `scripts/injury_quarters.py` saves the reports of :15, :30 and :45. Its store is on the internal disk: macOS does not let a new job of the system's Python write to the external one. The hourly job (#55) keeps running as it is.
 - **Why a second job:** `availability-170-daily` reads every folder of the hourly store, so adding reports there would change its forecasts in mid-season. A model may use the new store only after its own test.
 - **How it asks:** the same host as the hourly job, normally three more requests an hour, under a name that says it is automated. After a missed start it also asks for the reports of the last two hours. Any answer but the report or a 404 ends the run; after three of those it stops for the day.
 - **Timing:** all 380 hourly reports saved from 2026-11-28 to 12-25 had the expected publication time and were fetched 5:02 to 5:52 minutes after the hour. This job starts with the same five-minute delay. How soon the quarter-hour reports appear is not known yet.
 - **Links:** [operations](operations.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932), [#55](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/55)
+
+## ADR-0138 — Starting fives come from the NBA's daily lineups file (#932)
+
+- **Date:** 2026-12-25
+- **Status:** Accepted. The maintainer approved this source, asked under an honest name, and decided that the older jobs keep the browser name of the shared client. Amends ADR-0134. **Evidence class:** Documented for the file; when lineups are confirmed is Inferred from one day.
+- **Decision:** the tip-off job reads `stats.nba.com/js/data/leaders/00_daily_lineups_YYYYMMDD.json` instead of box scores on cdn.nba.com, which refused it. It uses only teams whose every player is "Confirmed", and keeps each game's inactive players. "Expected" lineups are never used.
+- **How it asks:** one request every five minutes, only while a game tips within the hour, and as an automated program. The rules on refusals of ADR-0134 stay.
+- **Seen on the first try (15:16 Eastern):** the file answered. Of two games under way, one had its lineups stamped 14:02, 28 minutes before its 14:30 tip. The other's stamp was later than its tip. Three later games had only "Expected" fives.
+- **Not yet:** the forecast ignores the inactive list, beyond what the fives imply. Using it changes the live runner's code and needs its own test.
+- **Links:** [tip-off forecasts](research/m14-tipoff.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932)

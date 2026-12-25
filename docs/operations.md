@@ -37,10 +37,10 @@ again since.
   request is conditional. These copies are for research: the live runner still reads the list of the
   11:00 and 16:30 pregame captures.
 
-- **`tipoff`** (every 5 minutes) asks cdn.nba.com for the starting fives of games that tip within the hour and
-  forecasts them again. See [m14-tipoff](research/m14-tipoff.md#the-job-932). It runs on `live-865`'s
+- **`tipoff`** (every 5 minutes) reads the NBA's daily lineups file on stats.nba.com while a game tips within the hour,
+  and forecasts a game again once both fives are confirmed. It also keeps the inactive players. See [m14-tipoff](research/m14-tipoff.md#the-job-932). It runs on `live-865`'s
   code, so it fails while that is being reinstalled.
-- **`injury-quarters`** (minutes 20, 35, 50; **not installed**, waits for the maintainer) saves the NBA's
+- **`injury-quarters`** (minutes 20, 35, 50) saves the NBA's
   injury reports of :15, :30 and :45 from 9:15 to 22:45 Eastern, in its own store. The hourly job keeps
   those of the full hours and does not change. No model reads the store yet. The acceptance test of #932
   is seven game days with all 56 reports of both jobs a day (392). The audit exits with 1 when
@@ -48,7 +48,7 @@ again since.
 
   ```sh
   JOB="$HOME/Library/Application Support/Basketball Intelligence Lab/availability-55"
-  .venv/bin/python -I scripts/injury_quarters.py STORE --audit DAY1 DAY2 ... DAY7 \
+  .venv/bin/python -I scripts/injury_quarters.py "$JOB/../injury-quarters/reports" --audit DAY1 DAY2 ... DAY7 \
     --hourly "$JOB/snapshots" --pypdf "$JOB/pdf-dependency"
   ```
 
@@ -58,10 +58,11 @@ scripts/install_ops_launchd.sh ops-watchdog --live "$LIVE"                      
 scripts/install_ops_launchd.sh pit-archive --live "$LIVE" --store ABSOLUTE_PATH
 scripts/install_ops_launchd.sh capture-movement --store ABSOLUTE_PATH/data/raw/local-captures
 scripts/install_ops_launchd.sh tipoff --runner "$HOME/Library/Application Support/Basketball Intelligence Lab/live-865"
-scripts/install_ops_launchd.sh injury-quarters --store ABSOLUTE_PATH/data/raw/injury-quarters-932
+scripts/install_ops_launchd.sh injury-quarters --store "$HOME/Library/Application Support/Basketball Intelligence Lab/injury-quarters/reports"
 ```
 
-Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete
+A new job that runs on `/usr/bin/python3` may get "Operation not permitted" on the external disk: give it a store
+on the internal one. Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete
 its plist from `~/Library/LaunchAgents`. Its folder under Application Support keeps its data and
 logs. To install it again, first move that folder's `runtime` and `venv` away.
 
