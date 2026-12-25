@@ -57,7 +57,7 @@ def test_labels_are_cleaned_without_inventing_plays() -> None:
         act(n, "5:00", "Free Throw", "", "Davis Free Throw (3 PTS)", team=HOME, person=1)
         for n in (1, 2)
     ]
-    assert [a.fields["subType"] for a in clean_labels(throws)] == [
+    assert [a.fields["subType"] for a in clean_labels(throws)[0]] == [
         "Free Throw 1 of 2",
         "Free Throw 2 of 2",
     ]
@@ -68,27 +68,37 @@ def test_labels_are_cleaned_without_inventing_plays() -> None:
         "Free Throw Clear Path 1 of 1",
         "Davis Free Throw Clear Path 1 of 1",
     )
-    assert clean_labels([clear])[0].fields["subType"] == "Free Throw Flagrant 1 of 1"
+    # The code of a last clear-path throw: the ball stays, and the point is the possession's. As a
+    # flagrant (0022600364) it would belong to no possession.
+    [kept], said = clean_labels([clear])
+    assert kept.fields["subType"] == "Free Throw Clear Path 2 of 2"
+    assert kept.fields["description"] == "Davis Free Throw Clear Path 1 of 1"
+    assert said == ["3 is Free Throw Clear Path 2 of 2"]
     empty, lane = act(4, "3:00", "Violation"), act(5, "3:00", "Violation", "Lane", "Davis Lane")
     replay = act(6, "3:00", "Instant Replay", "Overturn Ruling")
-    assert clean_labels([empty, lane, replay]) == [lane]
+    assert clean_labels([empty, lane, replay]) == ([lane], ["4 is an empty violation"])
     challenge = act(7, "3:00", "Jump Ball", "Coach Challenge", "Coach Challenge   ")
-    assert clean_labels([challenge])[0].fields["description"] == ""
+    assert clean_labels([challenge])[0][0].fields["description"] == ""
 
 
 def test_plays_entered_twice_are_kept_once() -> None:
     text = "Jump Ball Davis vs. Queta: Tip to Brooks"
     jumps = [act(n, "7:21", "Jump Ball", "", text, team=HOME, person=1) for n in (1, 2, 3)]
-    assert clean_labels(jumps) == jumps[:1]
-    early = act(
-        4, "7:03", "Rebound", "Unknown", "Queta REBOUND (Off:0 Def:1)", team=AWAY, person=21
-    )
-    miss = act(5, "7:03", "Missed Shot", "Jump Shot", "MISS Davis", team=HOME, person=1)
-    late = act(6, "7:03", "Rebound", "Unknown", "Queta REBOUND (Off:0 Def:2)", team=AWAY, person=21)
-    assert clean_labels([early, miss, late]) == [miss, late]
-    # Two misses may have two rebounds by one player.
-    tip = act(7, "7:03", "Missed Shot", "Tip Shot", "MISS Queta", team=AWAY, person=21)
-    assert clean_labels([early, miss, late, tip]) == [early, miss, late, tip]
+    repeats = ["2 repeats a jump ball", "3 repeats a jump ball"]
+    assert clean_labels(jumps) == (jumps[:1], repeats)
+
+
+def test_no_rebound_is_ever_dropped() -> None:
+    # 0022600398: both rebounds at 1:45 are real, and the box counts both.
+    rows = [
+        act(1, "1:46", "Missed Shot", "Driving Layup", "MISS White", team=HOME, person=2),
+        act(2, "1:45", "Rebound", "Unknown", "Davis REBOUND (Off:4 Def:0)", team=HOME, person=1),
+        act(3, "1:45", "Missed Shot", "Tip Layup", "MISS Davis", team=HOME, person=1),
+        act(4, "1:45", "Rebound", "Unknown", "Davis REBOUND (Off:4 Def:0)", team=HOME, person=1),
+        act(5, "1:42", "Missed Shot", "Putback Layup", "MISS Davis", team=HOME, person=1),
+        act(6, "1:41", "Rebound", "Unknown", "Davis REBOUND (Off:6 Def:0)", team=HOME, person=1),
+    ]
+    assert clean_labels(rows) == (rows, [])
 
 
 def test_rotation_names_the_one_who_came_in() -> None:
@@ -104,6 +114,23 @@ def test_rotation_names_the_one_who_came_in() -> None:
     again = act(2, "5:00", "Substitution", "", "SUB: Carter FOR White", team=HOME, person=2)
     hints = Evidence(both, FORMS, ROSTER, [sub, again])
     assert {hints.player(a, "Carter", "in", [HOME]) for a in (sub, again)} == {3, 4}
+
+
+def test_blank_substitutions_are_filled_only_as_a_whole_batch() -> None:
+    now = elapsed_ms(act(1, "5:00", "Substitution"))
+    assert now is not None
+    blank = act(1, "5:00", "Substitution", team=HOME, person=1)
+    other = act(2, "5:00", "Substitution", team=HOME, person=2)
+    named = act(3, "5:00", "Substitution", "", "SUB: J. Carter FOR White", team=HOME, person=2)
+    two = {HOME: [(3, now, 700_000), (4, now + 1_000, 700_000)]}
+    # Two came in, but only one row is blank and none names the other: unknown.
+    assert Evidence(two, FORMS, ROSTER, [blank]).player(blank, "", "in", [HOME]) is None
+    # The text names one of them, so the blank row is the other.
+    assert Evidence(two, FORMS, ROSTER, [blank, named]).player(blank, "", "in", [HOME]) == 4
+    # Two blank rows take both.
+    hints = Evidence(two, FORMS, ROSTER, [blank, other])
+    assert {hints.player(a, "", "in", [HOME]) for a in (blank, other)} == {3, 4}
+    assert len(hints.found) == 2
 
 
 def test_tip_to_a_name_on_both_teams_goes_to_the_team_with_the_next_play() -> None:

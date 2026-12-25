@@ -66,6 +66,7 @@ from bil.data.pilot_order_v2 import (
 from bil.data.pilot_output import read_game_reviews, write_tables
 from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_game
 from bil.data.pilot_recovery import (
+    SOURCE_REPAIR,
     Inputs,
     corrected_snapshot,
     load_evidence,
@@ -881,6 +882,7 @@ def _season_games(
         rebuild_issues: dict[str, GameIssue] = {}
         offers: dict[str, ClockOffer] = {}
         provenance: dict[str, tuple[str, ...]] = {}
+        repairs: dict[str, list[str]] = {}
         stream: Iterable[tuple[str, list[RawEvent] | GameIssue]]
         if event_source == "v3":
             # #133: V2-schema rows rebuilt from V3 actions and liveData; V2 is never read.
@@ -941,7 +943,7 @@ def _season_games(
                 raise ValueError("The v3r5 event source needs --recovery tables")
             else:
                 stream = r5_games(
-                    snapshot_dir / v3_name, live_path, boxes, recovery, offers, provenance
+                    snapshot_dir / v3_name, live_path, boxes, recovery, offers, provenance, repairs
                 )
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
@@ -1034,6 +1036,8 @@ def _season_games(
                 if recovery is None:
                     yield build(inputs)
                 else:
+                    if game_id in repairs:
+                        inputs = inputs.noted(SOURCE_REPAIR, "; ".join(repairs.pop(game_id)))
                     known = replace(evidence[game_id], order=cross.order if cross else {})
                     yield recover(inputs, known, year, build)
                 remaining.remove(game_id)
@@ -1188,7 +1192,11 @@ def build_pilot(
                 if free_throw_miss_rule
                 else None
             )
-            repairs = recovery_log(connection, output, recovery) if recovery is not None else None
+            repairs = (
+                recovery_log(connection, output, recovery, event_source)
+                if recovery is not None
+                else None
+            )
         source_version = {
             "v3": EVENT_SOURCE_VERSION,
             "v3v2": V2_SLOTS_VERSION,

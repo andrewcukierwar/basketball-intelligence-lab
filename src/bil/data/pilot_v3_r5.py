@@ -14,11 +14,14 @@ is blank or ambiguous, ``v3r4`` quarantines the game. This source asks for other
 - **Double fouls.** Two rows without names at one clock name each other. The row's own player is
   one of the two, and the other is an opponent. A coach is not a player, so a double technical
   with one has a single player.
-- **Repeats.** The same jump ball entered again, a player's second rebound of the only miss at
-  that clock, and replay rows, which have no team and stop the parser, are dropped.
+- **Repeats.** The same jump ball entered again and replay rows, which have no team and stop the
+  parser, are dropped. Two rebounds by one player at one clock are both kept: in all three such
+  games up to 2026-12-23 the official box counts both, so a miss was lost instead.
 - **Labels.** Free throws without a number are numbered by their order in the trip, a content-free
-  violation row is dropped, and a one-shot clear path is read as a one-shot flagrant, which
-  likewise keeps the ball.
+  violation row is dropped, and the single throw of a clear path gets the code of a clear path's
+  last throw, which keeps the ball and scores for the possession.
+
+Each change is returned as a line of text for the build's manifest.
 
 Every hard check of the build still applies to every game.
 """
@@ -48,7 +51,7 @@ from bil.data.pilot_v3_native import (
 )
 from bil.data.pilot_v3_r4 import R4_VERSION, ClockOffer, livedata_clocks, map_bench, provenance
 
-R5_VERSION = f"{R4_VERSION}+v3-r5-1"
+R5_VERSION = f"{R4_VERSION}+v3-r5-2"
 # (player, in, out) in elapsed game milliseconds, by team.
 Rotation = Mapping[int, Sequence[tuple[int, int, int]]]
 MAX_ROTATION_GAP_MS = 2_000
@@ -129,38 +132,24 @@ def next_play_shows(ordered: Sequence[Action], index: int, teams: Sequence[int])
 
 
 def _repeats(ordered: Sequence[Action]) -> set[int]:
-    """Positions of plays entered twice.
-
-    A named jump ball with the same text and clock is one jump ball. Two rebounds by one player
-    at one clock with a single miss are one rebound: the one behind the miss stays.
-    """
+    """Positions of named jump balls already entered with the same text and clock."""
     out: set[int] = set()
-    jumps: set[tuple[str, ...]] = set()
-    rebounds: dict[tuple[str, ...], list[int]] = defaultdict(list)
-    misses: dict[tuple[str, ...], list[int]] = defaultdict(list)
+    seen: set[tuple[str, ...]] = set()
     for i, action in enumerate(ordered):
-        f = action.fields
-        kind, moment = _kind(action)[0], (f["period"], f["clock"])
-        text = f["description"].strip()
-        if kind == "Jump Ball" and text not in ("", "Coach Challenge"):
-            key = (*moment, f["personId"], text)
-            out |= {i} if key in jumps else set()
-            jumps.add(key)
-        elif kind == "Rebound" and action.number("teamId"):
-            rebounds[(*moment, f["personId"])].append(i)
-        elif kind == "Missed Shot" or (kind == "Free Throw" and text.startswith("MISS")):
-            misses[moment].append(i)
-    for (period, clock, _), at in rebounds.items():
-        missed = misses[period, clock]
-        if len(at) == 2 and len(missed) == 1:
-            behind = [i for i in at if i > missed[0]]
-            keep = behind[0] if behind else at[0]
-            out |= set(at) - {keep}
+        text = action.fields["description"].strip()
+        if _kind(action)[0] == "Jump Ball" and text not in ("", "Coach Challenge"):
+            key = (*(action.fields[f] for f in ("period", "clock", "personId")), text)
+            out |= {i} if key in seen else set()
+            seen.add(key)
     return out
 
 
-def clean_labels(actions: Sequence[Action]) -> list[Action]:
-    """The game's actions, free throws numbered, empty violations, repeats and replays dropped."""
+def clean_labels(actions: Sequence[Action]) -> tuple[list[Action], list[str]]:
+    """The game's actions with these repairs, and what was repaired.
+
+    Free throws are numbered. Empty violations, repeated jump balls and replays are dropped; a
+    replay says nothing about the game, so it is not listed.
+    """
     trips: dict[tuple[str, str, str], list[int]] = defaultdict(list)
     flagrant = set()
     ordered = sorted(actions, key=lambda a: a.number("actionId"))
@@ -176,26 +165,35 @@ def clean_labels(actions: Sequence[Action]) -> list[Action]:
         if len(at) <= 3:
             style = "Free Throw Flagrant" if (period, clock) in flagrant else "Free Throw"
             renamed |= {i: f"{style} {n} of {len(at)}" for n, i in enumerate(at, 1)}
-    out = []
+    out, repairs = [], []
     repeated = _repeats(ordered)
     for i, action in enumerate(ordered):
         kind = _kind(action)
-        if i in repeated or kind[0] == "Instant Replay":
+        number = action.fields["actionNumber"]
+        if kind[0] == "Instant Replay":
+            continue
+        if i in repeated:
+            repairs.append(f"{number} repeats a jump ball")
             continue
         text = action.fields["description"].strip()
         if kind[0] == "Violation" and kind[1] in ("", "Violation") and text in ("", "Violation"):
+            repairs.append(f"{number} is an empty violation")
             continue
         if kind == ("Jump Ball", "Coach Challenge") and text == "Coach Challenge":
+            repairs.append(f"{number} is a jump ball without text")
             action = Action(action.line, {**action.fields, "subType": "", "description": ""})
         label = renamed.get(i)
         if kind == ("Free Throw", "Free Throw Clear Path 1 of 1"):
-            label = "Free Throw Flagrant 1 of 1"
+            # The text still says "1 of 1". Read as a flagrant, its point would leave the possession.
+            label = "Free Throw Clear Path 2 of 2"
+        elif label is not None:
+            text = text.replace("Free Throw", label)
         if label is not None:
-            old = kind[1] or "Free Throw"
-            fields = {**action.fields, "subType": label, "description": text.replace(old, label)}
+            repairs.append(f"{number} is {label}")
+            fields = {**action.fields, "subType": label, "description": text}
             action = Action(action.line, fields)
         out.append(action)
-    return out
+    return out, repairs
 
 
 class Evidence(Hints):
@@ -211,6 +209,8 @@ class Evidence(Hints):
         self.rotation, self.forms, self.roster = rotation, forms, roster
         self.ordered = ordered
         self.used: set[str] = set()
+        # What each hint decided, for the build's manifest.
+        self.found: list[str] = []
         self.entered: set[tuple[int, int]] = set()
 
     def _fits(self, name: str, player: int) -> bool:
@@ -238,37 +238,53 @@ class Evidence(Hints):
             found = {(p, start) for p, start in found if self.roster[p] == gained}
             if len(found) == 1:
                 self.used.add("v3_jump_name_next_play")
-        # Substitutes who came in together may be paired with either outgoing player.
-        if not found or (len(found) > 1 and name and len(found) != self._entering(action, name)):
+        if role == "in" and not name:
+            found -= {(p, t) for p, t in found if self._named(action, p)}
+        # Substitutes who came in together may be paired with either outgoing player: the lineup
+        # after all of these rows is the same.
+        if not found or (len(found) > 1 and len(found) != self._entering(action, name)):
             return None
         player, start = min(found)
         if role == "in":
             self.entered.add((player, start))
         self.used.add("v3_rotation_name")
+        self.found.append(f"{action.fields['actionNumber']} names {player}")
         return player
 
+    def _incoming(self, action: Action, after: int) -> list[str]:
+        """Who the text sends in with ``action``, "" where unreadable, from row ``after`` on."""
+        out = []
+        for a in self.ordered:
+            same = all(a.fields[f] == action.fields[f] for f in ("period", "clock", "teamId"))
+            if _kind(a)[0] == "Substitution" and same and a.number("actionId") >= after:
+                match = SUB_NAMES.fullmatch(a.fields["description"].strip())
+                out.append(match[1] if match else "")
+        return out
+
+    def _named(self, action: Action, player: int) -> bool:
+        """Whether another row of the same moment names ``player``."""
+        return any(name and self._fits(name, player) for name in self._incoming(action, 0))
+
     def _entering(self, action: Action, name: str) -> int:
-        """How many of ``name`` the text sends in at this moment, from this row on."""
-        rows = [
-            a
-            for a in self.ordered
-            if _kind(a)[0] == "Substitution"
-            and all(a.fields[f] == action.fields[f] for f in ("period", "clock", "teamId"))
-            and a.number("actionId") >= action.number("actionId")
-        ]
-        return sum(
-            (match := SUB_NAMES.fullmatch(a.fields["description"].strip())) is not None
-            and fold(match[1]) == fold(name)
-            for a in rows
-        )
+        """How many of ``name`` the text still sends in at this moment."""
+        rows = self._incoming(action, action.number("actionId"))
+        return sum(fold(other) == fold(name) for other in rows)
 
     def gained(self, ordered: Sequence[Action], index: int, teams: Sequence[int]) -> int | None:
         team = next_play_shows(ordered, index, teams)
         if team is not None:
             self.used.add("v3_blank_jump_next_play")
+            self.found.append(f"{ordered[index].fields['actionNumber']} gained by {team}")
         return team
 
     def pair(self, ordered: Sequence[Action], index: int) -> list[int] | None:
+        found = self._pair(ordered, index)
+        if found is not None:
+            names = " and ".join(map(str, found))
+            self.found.append(f"{ordered[index].fields['actionNumber']} is on {names}")
+        return found
+
+    def _pair(self, ordered: Sequence[Action], index: int) -> list[int] | None:
         action = ordered[index]
         kind, person = _kind(action), action.number("personId")
         text = REFEREE.sub("", action.fields["description"].strip())
@@ -326,8 +342,12 @@ def r5_games(
     tables: Path,
     offers: MutableMapping[str, ClockOffer] | None = None,
     labels: MutableMapping[str, tuple[str, ...]] | None = None,
+    repairs: MutableMapping[str, list[str]] | None = None,
 ) -> Iterator[tuple[str, list[RawEvent] | GameIssue]]:
-    """Each box game's rebuilt V2 rows, or the GameIssue that stopped it. See ``r4_games``."""
+    """Each box game's rebuilt V2 rows, or the GameIssue that stopped it. See ``r4_games``.
+
+    ``repairs`` receives what was changed or decided in a game's rows, by V3 action number.
+    """
     # Read through r4's names: a live season replaces them there (sdv_live.admit), so that a game's
     # names come only from what was known on its day.
     r4 = vars(pilot_v3_r4)
@@ -339,7 +359,7 @@ def r5_games(
     for game_id in chosen:
         teams, home, roster = boxes[game_id]
         known = forms.of(game_id) if hasattr(forms, "of") else forms
-        cleaned = clean_labels(actions[game_id])
+        cleaned, changed = clean_labels(actions[game_id])
         hints = Evidence(rotations.get(game_id, {}), known, roster, cleaned)
         try:
             mapped = map_bench(map_heaves(cleaned, teams))
@@ -353,17 +373,13 @@ def r5_games(
             yield game_id, issue
             continue
         if labels is not None:
-            before = {
-                a.line: a.fields["subType"]
-                for a in actions[game_id]
-                if _kind(a)[0] != "Instant Replay"
-            }
-            relabeled = before != {a.line: a.fields["subType"] for a in cleaned}
             labels[game_id] = (
                 *provenance(actions[game_id], fallback=game_id not in live),
-                *(("v3_label_repair",) if relabeled else ()),
+                *(("v3_label_repair",) if changed else ()),
                 *sorted(hints.used),
             )
+        if repairs is not None and (changed or hints.found):
+            repairs[game_id] = [*changed, *hints.found]
         if offers is not None and game_id in live:
             reclocked, changes = livedata_clocks(mapped, secondary)
             if changes:

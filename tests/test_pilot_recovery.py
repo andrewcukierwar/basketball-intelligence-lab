@@ -15,6 +15,7 @@ from bil.data import pilot_recovery as pr
 from bil.data.pilot_inputs import GameBox, PlayerBox, RawEvent, V3Game
 from bil.data.pilot_normalize import Rows
 from bil.data.pilot_recovery import Evidence, Inputs
+from bil.data.pilot_sources import sha256_file
 
 HOME, AWAY = 1610612738, 1610612766
 GAME = GameBox("0029600001", date(1996, 11, 1), HOME, AWAY, 100, 90)
@@ -282,20 +283,21 @@ def test_take_foul_with_one_throw_is_a_transition_take() -> None:
 
 def test_tellings_agree_unless_the_ball_plays_or_players_differ() -> None:
     def telling(offense: str = "a", plays: str = "12", **played: int) -> pr.Telling:
-        return pr.Telling(
-            1, offense, "accepted", frozenset(plays), {(k, "w"): v for k, v in played.items()}
-        )
+        fives = {(k, "w"): v for k, v in played.items()}
+        return pr.Telling(1, offense, "accepted", frozenset(plays), fives, {})
 
     both, known = telling(x=9000, y=8000), set("12")
-    # The clock of a substitution decides only which of the two lineups played longer.
+    # A substitution's clock may be moved by a second or two.
     assert both.agrees(telling(x=8000, y=9000), known)
     assert not both.agrees(telling(z=17_000), known)
-    assert not both.agrees(telling(y=17_000), known)
+    assert not both.agrees(telling(x=17_000), known)
     assert both.agrees(telling(), known)  # no time passed, so no one played it
-    assert not both.agrees(telling("b", x=17_000), known)
+    one = telling(x=17_000)
+    assert one.agrees(telling(x=12_000), known)  # the same players throughout
+    assert not one.agrees(telling("b", x=17_000), known)
     # A play that only one reconstruction has decides nothing.
-    assert both.agrees(telling(plays="123", x=17_000), known)
-    assert not both.agrees(telling(plays="1", x=17_000), known)
+    assert one.agrees(telling(plays="123", x=17_000), known)
+    assert not one.agrees(telling(plays="1", x=17_000), known)
 
 
 def test_shot_clock_violation_shows_who_kept_the_ball() -> None:
@@ -346,11 +348,11 @@ def built(accepted: bool, statuses: tuple[str, ...] = (), offense: str = "a") ->
             for n, s in enumerate(statuses, 1)
         ],
         "event": [
-            {"seq": n, "kind": "shot", "source_event_id": str(n), "elapsed_ms": 1000 * n}
+            {"seq": n, "kind": "shot", "source_event_id": str(n), "elapsed_ms": 10_000 * n}
             for n in range(1, len(statuses) + 2)
         ],
         "stint": [
-            {"period": 1, "start_seq": 1, "home_lineup_id": "h", "away_lineup_id": "w",
+            {"period": 1, "stint_seq": 1, "start_seq": 1, "home_lineup_id": "h", "away_lineup_id": "w",
              "start_elapsed_ms": 0, "end_elapsed_ms": 720_000}
         ],
         "lineup": [
@@ -358,7 +360,8 @@ def built(accepted: bool, statuses: tuple[str, ...] = (), offense: str = "a") ->
             {"lineup_id": "w", "team_id": str(AWAY), "player_ids": ["21", "22", "23", "24", "25"]},
         ],
         "score_allocation": [
-            {"possession_seq": n, "possession_reason": "control_possession"}
+            {"possession_seq": n, "possession_reason": "control_possession", "seq": n,
+             "credited_stint_seq": 1}
             for n in range(1, len(statuses) + 1)
         ],
     }  # fmt: skip
@@ -413,6 +416,8 @@ def test_orders_that_pass_equally_leave_their_differences_unresolved() -> None:
     assert rows["score_allocation"][0] == {
         "possession_seq": None,
         "possession_reason": "unresolved",
+        "seq": 1,
+        "credited_stint_seq": 1,
     }
     assert "event_order_disputed" in rows["game_review"][0]["strata"]
 
@@ -445,6 +450,51 @@ def test_a_contradiction_elsewhere_settles_nothing() -> None:
     rows = pr.recover(tied, Evidence(order={3: 1, 4: 2, 2: 3}), 2017, build)
     assert [p["status"] for p in rows["possession"]] == ["unresolved", "accepted"]
     assert "event_order_disputed" in rows["game_review"][0]["strata"]
+
+
+def test_an_unresolved_neighbour_hides_no_resolved_contradiction() -> None:
+    def told(contradictions: int, *possessions: tuple[int, int, str, str]) -> pr.Candidate:
+        rows = built(True, ("accepted", "accepted", "accepted"))
+        rows["possession"] = [
+            {"possession_seq": n, "period": 1, "start_seq": a, "end_seq": b,
+             "offense_team_id": team, "status": status}
+            for n, (a, b, team, status) in enumerate(possessions, 1)
+        ]  # fmt: skip
+        rows["score_allocation"] = []
+        return pr.Candidate(contradictions, 0, rows, OUT_OF_ORDER)
+
+    chosen = told(0, (1, 3, "a", "accepted"))
+    # Event 1 is said to be the other team's: a dispute, though event 2 is unresolved there.
+    assert pr._disputed(chosen, told(1, (1, 2, "b", "accepted"), (2, 3, "a", "unresolved")), {})
+    # Where all it resolves agrees, its unresolved rest is no claim.
+    same = told(1, (1, 2, "a", "accepted"), (2, 3, "a", "unresolved"))
+    assert not pr._disputed(chosen, same, {})
+    # A resolved possession that reaches past the chosen one is a claim.
+    wide = told(1, (1, 2, "a", "unresolved"), (2, 4, "a", "accepted"))
+    assert pr._disputed(chosen, wide, {})
+
+
+def test_tellings_must_agree_on_lineups_and_credit() -> None:
+    plays = frozenset({"1"})
+
+    def told(first: int, second: int, credited: str = "x") -> pr.Telling:
+        played = {("h", "w"): first, ("i", "w"): second}
+        return pr.Telling(1, "a", "accepted", plays, played, {"1": credited})
+
+    assert told(19_000, 1_000).agrees(told(18_000, 2_000), plays)
+    assert not told(19_000, 1_000).agrees(told(1_000, 19_000), plays)
+    assert not told(19_000, 1_000).agrees(told(19_000, 1_000, "y"), plays)
+
+
+def test_line_score_repair_keeps_what_v3_said() -> None:
+    # 0022600101: V3's fourth period ends 106-111, the game 108-111.
+    filed = V3Game({1: (54, 60), 2: (106, 111)}, Counter())
+    used = V3Game({1: (54, 60), 2: (108, 111)}, Counter())
+    rows = pr._annotate(built(True), [("official_line_score", "")], filed, used)
+    review = rows["game_review"][0]
+    assert review["v3_box_final_match"] is False
+    assert review["v3_periods_match"] is False
+    assert review["v3_periods_reconciled"] == 1
 
 
 def test_orders_report_the_clock_change_they_make() -> None:
@@ -499,8 +549,10 @@ def test_check_verifies_box_corrections_without_touching_the_snapshot(
 
     def manifest(*details: str) -> None:
         games = [{"game_id": "0029600001", "code": pr.BOX_CORRECTED, "detail": d} for d in details]
-        (output / "manifest.json").write_text(json.dumps({"recovery": {"games": games}}))
+        recovery = {"games": games, "evidence": {"box": sha256_file(tmp_path / "box.parquet")}}
+        (output / "manifest.json").write_text(json.dumps({"recovery": recovery}))
 
+    (tmp_path / "box.parquet").write_bytes(b"first")
     manifest()
     with pr.corrected_snapshot(output, snapshot) as same:
         assert same == snapshot
@@ -520,4 +572,9 @@ def test_check_verifies_box_corrections_without_touching_the_snapshot(
         pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()
     box[2] = 7
     with pytest.raises(ValueError, match="not justified"):
+        pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()
+
+    # Other tables than the build's are refused.
+    (tmp_path / "box.parquet").write_bytes(b"rebuilt")
+    with pytest.raises(ValueError, match="not the ones"):
         pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()

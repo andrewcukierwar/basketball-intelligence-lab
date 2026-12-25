@@ -47,7 +47,7 @@ from bil.data.pilot_normalize import Row, Rows
 from bil.data.pilot_sources import sha256_file
 from bil.data.pilot_v3_native import SUFFIX, fold
 
-VERSION = "recovery-m15-2"
+VERSION = "recovery-m15-3"
 CHARLOTTE, NEW_ORLEANS = "1610612766", "1610612740"
 CHARLOTTE_YEARS = range(1996, 2002)
 ID_COLUMNS = tuple(f"PLAYER{n}{end}" for n in (1, 2, 3) for end in ("_ID", "_TEAM_ID"))
@@ -59,7 +59,10 @@ SMALL_SHIFT = 3
 BOX_LOG, BOX_CORRECTED = "player_game_logs.parquet", "box_plus_minus_corrected"
 # One entry of a box correction's detail: player, logged value, corrected value.
 CORRECTION = re.compile(r"(\d+) (-?\d+)->(-?\d+)")
+# What the event source itself repaired (pilot_v3_r5).
+SOURCE_REPAIR = "v3_source_repair"
 CODES = (
+    SOURCE_REPAIR,
     "franchise_id_alias",
     "player_id_alias",
     "event_label_repair",
@@ -99,6 +102,8 @@ HELD_BALL_S, HELD_BY_BOTH_S, HELD_BALL_TURNOVERS = 6, 10, frozenset({"1", "2"})
 SHOT_CLOCK_S = 5
 # Rows that can stand between a miss and its rebound.
 BETWEEN = frozenset({"6", "7", "8", "9", "10", "11", "18"})
+# Reconstructions of a possession agree on its lineups within this many milliseconds.
+LINEUP_MS = 2_000
 # Rows that say nothing about who has the ball, ignored when two reconstructions are compared.
 SILENT = frozenset({"substitution", "timeout", "replay", "other", "period_start", "period_end"})
 
@@ -1020,23 +1025,36 @@ class Telling:
     plays: frozenset[object]
     # Milliseconds of the possession each pair of lineups played.
     played: Mapping[tuple[object, object], int]
+    # The lineups credited with each score, by its source event.
+    credited: Mapping[object, object]
 
     def agrees(self, other: Telling, known: Set[object]) -> bool:
         """Whether both say the same, judging only plays that both reconstructions have.
 
-        A team rebound of a dead ball may be missing from one. The lineups agree when those
-        that played most of the possession in either were on court in the other. So it is no
-        difference whether a substitution comes before or after a play at its own clock.
+        A team rebound of a dead ball may be missing from one. Lineups may differ for as long as
+        a clock is moved by a second or so, but every score must be credited to the same ones.
         """
         if (self.period, self.offense, self.status) != (other.period, other.offense, other.status):
             return False
         if self.plays & known != other.plays & known:
             return False
+        if any(
+            self.credited[e] != other.credited[e] for e in self.credited.keys() & other.credited
+        ):
+            return False
         if not self.played or not other.played:
             return True
-        return all(
-            max(one.played, key=lambda five: one.played[five]) in two.played
-            for one, two in ((self, other), (other, self))
+        fives = self.played.keys() | other.played.keys()
+        if len(fives) == 1:
+            return True
+        apart = sum(abs(self.played.get(f, 0) - other.played.get(f, 0)) for f in fives)
+        return apart <= 2 * LINEUP_MS
+
+    def contradicts(self, other: Telling, known: Set[object]) -> bool:
+        """Whether ``other`` gives a play of this possession to another one or another team."""
+        mine, theirs = self.plays & known, other.plays & known
+        return bool(mine & theirs) and (
+            (self.period, self.offense) != (other.period, other.offense) or not theirs <= mine
         )
 
 
@@ -1047,6 +1065,11 @@ def _possessions(rows: Rows) -> dict[int, Telling]:
          (s["home_lineup_id"], s["away_lineup_id"]))
         for s in rows["stint"]
     ]  # fmt: skip
+    fives = {s["stint_seq"]: (s["home_lineup_id"], s["away_lineup_id"]) for s in rows["stint"]}
+    credited: dict[object, dict[object, object]] = defaultdict(dict)
+    for score in rows["score_allocation"]:
+        source = events[int(str(score["seq"]))]["source_event_id"]
+        credited[score["possession_seq"]][source] = fives.get(score["credited_stint_seq"])
     out: dict[int, Telling] = {}
     for possession in rows["possession"]:
         first, stop = int(str(possession["start_seq"])), int(str(possession["end_seq"]))
@@ -1062,6 +1085,7 @@ def _possessions(rows: Rows) -> dict[int, Telling]:
             possession["status"],
             frozenset(e["source_event_id"] for e in inside if e["kind"] not in SILENT),
             +played,
+            credited[possession["possession_seq"]],
         )
     return out
 
@@ -1098,8 +1122,8 @@ def _disputed(chosen: Candidate, other: Candidate, order: Mapping[int, int]) -> 
     """The possessions of ``chosen`` that ``other`` tells differently, with as good a claim.
 
     ``other`` has none in a period where it runs against data.nba.com's sequence more often. Nor,
-    if it has more contradictions, where its own telling is one of them. Elsewhere its
-    contradictions prove nothing.
+    if it has more contradictions, where its own telling is one of them, unless what it does
+    resolve there contradicts ``chosen``. Elsewhere its contradictions prove nothing.
     """
     mine, theirs = _possessions(chosen.rows), _possessions(other.rows)
     known = {e["source_event_id"] for e in chosen.rows["event"]} & {
@@ -1112,8 +1136,14 @@ def _disputed(chosen: Candidate, other: Candidate, order: Mapping[int, int]) -> 
             continue
         if any(said.agrees(told, known) for told in theirs.values()):
             continue
-        if other.contradictions > chosen.contradictions and any(
-            told.status == "unresolved" and said.plays & told.plays for told in theirs.values()
+        unsure = any(t.status == "unresolved" and said.plays & t.plays for t in theirs.values())
+        if (
+            unsure
+            and other.contradictions > chosen.contradictions
+            and not any(
+                told.status != "unresolved" and said.contradicts(told, known)
+                for told in theirs.values()
+            )
         ):
             continue
         out.add(number)
@@ -1149,6 +1179,7 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
     data.nba.com's sequence, which that feed numbers independently, then the one that moves clocks
     least. What the other orders dispute with as good a claim is left unresolved.
     """
+    filed = inputs.reference
     inputs = franchise_ids(inputs, year)
     first = build(inputs)
     if _accepted(first) and not _unresolved(first):
@@ -1203,10 +1234,16 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
     count = leave_unresolved(rows["possession"], rows["score_allocation"], set(disputed))
     if count:
         notes = (*notes, ("event_order_disputed", f"{count} possessions left unresolved"))
-    return _annotate(rows, notes)
+    return _annotate(rows, notes, filed, chosen.inputs.reference)
 
 
-def recovery_log(db: duckdb.DuckDBPyConnection, output: Path, tables: Path) -> dict[str, object]:
+def _table_hashes(tables: Path, names: Iterable[str]) -> dict[str, str]:
+    return {name: sha256_file(tables / f"{name}.parquet") for name in names}
+
+
+def recovery_log(
+    db: duckdb.DuckDBPyConnection, output: Path, tables: Path, event_source: str = "v2"
+) -> dict[str, object]:
     """What a build's manifest says about its repairs, by game."""
     found = db.execute(
         "SELECT i.game_id, i.code, i.detail FROM read_parquet(?) i JOIN read_parquet(?) r "
@@ -1214,11 +1251,20 @@ def recovery_log(db: duckdb.DuckDBPyConnection, output: Path, tables: Path) -> d
         "ORDER BY i.game_id, i.issue_seq",
         [str(output / "quality_issue.parquet"), str(output / "game_review.parquet"), list(CODES)],
     ).fetchall()
+    # Only v3r5 reads the rotations.
+    names = (
+        "line_score",
+        "period_start",
+        "box",
+        *(("rotation",) if event_source == "v3r5" else ()),
+    )
     return {
         "version": VERSION,
-        "evidence": {
-            name: sha256_file(tables / f"{name}.parquet")
-            for name in ("line_score", "period_start", "box")
+        "evidence": _table_hashes(tables, names),
+        "mirror": {
+            name: {key: about[key] for key in ("repository", "commit", "tree_sha")}
+            for name in names
+            for about in [json.loads((tables / f"{name}.manifest.json").read_text("utf-8"))]
         },
         "games": [{"game_id": game, "code": code, "detail": text} for game, code, text in found],
     }
@@ -1245,6 +1291,8 @@ def corrected_snapshot(output: Path, snapshot: Path, tables: Path | None = None)
         return
     if tables is None:
         raise ValueError("This build corrected box plus-minus; checking it needs the mirror tables")
+    if _table_hashes(tables, ["box"])["box"] != recovery["evidence"]["box"]:
+        raise ValueError("These mirror tables are not the ones this build read")
     games = {claim[0] for claim in claims}
     evidence = load_evidence(tables, games)
     with TemporaryDirectory() as temp, duckdb.connect() as db:
@@ -1295,8 +1343,18 @@ def corrected_snapshot(output: Path, snapshot: Path, tables: Path | None = None)
         yield overlay
 
 
-def _annotate(rows: Rows, notes: Sequence[tuple[str, str]]) -> Rows:
-    """Record each repair as a warning and as a stratum of the game."""
+def _annotate(
+    rows: Rows,
+    notes: Sequence[tuple[str, str]],
+    filed: V3Game | None = None,
+    used: V3Game | None = None,
+) -> Rows:
+    """Record each repair as a warning and as a stratum of the game.
+
+    ``filed`` is the archive's V3 game and ``used`` the reference this build matched. Where the
+    official line score replaced V3's period scores, the review's V3 fields must still say how
+    V3's own scores compare.
+    """
     if not notes:
         return rows
     review = rows["game_review"][0]
@@ -1304,7 +1362,11 @@ def _annotate(rows: Rows, notes: Sequence[tuple[str, str]]) -> Rows:
     assert isinstance(labels, list)
     refs = [{"artifact_id": VERSION, "locator": f"game_id={review['game_id']}"}]
     if any(code == "official_line_score" for code, _ in notes):
-        review["v3_periods_match"] = False  # the line score matched, V3's own markers did not
+        own = filed.periods if filed is not None else {}
+        true = used.periods if used is not None else {}
+        review["v3_periods_match"] = False if own else None
+        review["v3_periods_reconciled"] = sum(true.get(p) == own[p] for p in own)
+        review["v3_box_final_match"] = own[max(own)] == true[max(true)] if own and true else None
     for code, detail in notes:
         labels.append(code)
         rows["quality_issue"].append(
