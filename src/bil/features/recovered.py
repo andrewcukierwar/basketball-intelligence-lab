@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import numpy as np
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
@@ -104,7 +105,8 @@ def build_counts(data: Path, panel: Path, output: Path, years: list[int]) -> dic
         _checked_tables(build, inputs["pilot_manifest_sha256"])
         path = output / f"{label}.parquet"
         found = four.table_counts(build)
-        pq.write_table(pa.table({k: pa.array(v) for k, v in found.items()}), path)
+        order = np.lexsort((found["possession"], found["game"]))
+        pq.write_table(pa.table({k: pa.array(v[order]) for k, v in found.items()}), path)
         with duckdb.connect() as db:
             rows, shots, thrown, scored = db.execute(
                 "SELECT count(*), sum(shots), sum(free_throws), sum(free_throws_made) "
@@ -139,7 +141,7 @@ def main() -> None:
     counts = commands.add_parser("counts")
     counts.add_argument("--output", type=Path, required=True)
     counts.add_argument("--panel", type=Path, required=True)
-    counts.add_argument("--years", type=int, nargs="+", default=[2011, 2013, 2017])
+    counts.add_argument("--years", type=int, nargs="+", default=[2003, 2011, 2013, 2017])
     args = cli.parse_args()
     if args.command == "features":
         build_features(args.data, args.output, args.cutoff)

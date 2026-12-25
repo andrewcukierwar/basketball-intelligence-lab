@@ -74,7 +74,7 @@ def _q(path: Path) -> str:
 def overlay(main: Path, data: Path) -> None:
     """Mirror ``main`` as symlinks, with real folders wherever this season adds a file."""
     data.mkdir(parents=True)
-    ours = {SNAPSHOT, PILOT, SPLITS, FEATURES, MATCHUPS, CONTEXT, ROSTER, AGES}
+    ours = {SNAPSHOT, PILOT, SPLITS, FEATURES, MATCHUPS, CONTEXT, ROSTER, AGES, FIELDS}
     real = {Path(p).parent for p in (*COPIES.values(), SNAPSHOT, PILOT)}
     real |= {Path(p) for p in ours - {SNAPSHOT, PILOT}}
     real |= {parent for p in real for parent in p.parents}
@@ -228,11 +228,10 @@ def _fields(data: Path, capture: Path, through: date) -> dict[str, Any]:
             f"CREATE TABLE drawn AS SELECT game_id, player_id, team_id, pfd::INTEGER AS fouls_drawn,"
             f" pf::INTEGER AS fouls_committed FROM {logs} ORDER BY game_id, team_id, player_id"
         )
+        # A new headline must not stop the nightly build: no forecast reads these flags.
         unnamed = db.sql(
-            "SELECT count(*) FROM flags WHERE event LIKE 'NBA Cup%' AND cup_stage IS NULL"
-        ).fetchall()[0][0]
-        if unnamed:
-            raise ExtensionError(f"{unnamed} NBA Cup games have an unknown stage")
+            "SELECT game_id FROM flags WHERE event LIKE 'NBA Cup%' AND cup_stage IS NULL ORDER BY 1"
+        ).fetchall()
         db.execute(f"COPY flags TO {_q(flags)}")
         db.execute(f"COPY drawn TO {_q(drawn)}")
         games, unknown, neutral, cup = db.sql(
@@ -245,6 +244,7 @@ def _fields(data: Path, capture: Path, through: date) -> dict[str, Any]:
         ).fetchall()[0]
     return {
         "games": games, "games_without_flags": unknown, "neutral": neutral, "cup": cup,
+        "cup_games_with_unknown_stage": [g for (g,) in unnamed],
         "player_games": rows, "without_fouls_drawn": blank, "fouls_drawn": int(total or 0),
         "fouls_committed": int(committed or 0),
     }  # fmt: skip

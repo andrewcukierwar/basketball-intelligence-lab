@@ -142,7 +142,7 @@ def main(tmp_path: Path) -> Path:
     root = tmp_path / "main"
     for relative in (
         f"{ext.SPLITS}/2025-26/x", f"{ext.CONTEXT}/manifest.json", f"{ext.DRAFT}/manifest.json",
-        "raw/2025-26/issue/x", "processed/other/x", f"{ext.SDV}/espn/nba_schedule_2026.parquet",
+        f"{ext.FIELDS}/game_flags.parquet", "raw/2025-26/issue/x", "processed/other/x", f"{ext.SDV}/espn/nba_schedule_2026.parquet",
         ext.COPIES["espn_schedule"],
     ):  # fmt: skip
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +159,8 @@ def test_overlay_shows_the_old_files_and_never_writes_through_them(
     assert (data / "processed/other").is_symlink()
     assert not (data / ext.SPLITS).is_symlink()
     assert not (data / ext.DRAFT / "manifest.json").is_symlink()
-    for relative in (f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"]):
+    for relative in (f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"],
+                     f"{ext.FIELDS}/game_flags.parquet"):  # fmt: skip
         assert (data / relative).is_symlink()
         ext._place(data, relative).write_text("new")
         assert (data / relative).read_text() == "new"
@@ -170,6 +171,7 @@ def test_overlay_shows_the_old_files_and_never_writes_through_them(
             ext._place(data, relative)
     assert set(ext._files(data)) == {
         f"{ext.CONTEXT}/manifest.json", ext.COPIES["espn_schedule"], f"{ext.DRAFT}/manifest.json",
+        f"{ext.FIELDS}/game_flags.parquet",
     }  # fmt: skip
 
 
@@ -202,11 +204,12 @@ def test_fields_name_neutral_sites_cup_stages_and_fouls_drawn(tmp_path: Path) ->
     assert rows[0][2:] == (True, "NBA Mexico City Game", None)
     assert rows[1][2:] == (True, "NBA Cup Championship", "final")
     assert rows[2][2:] == (None, None, None)
+    # A stage nobody has named yet is reported, and the build goes on.
     write(capture / "espn_schedule.parquet", espn.format("Something New"))
     for name in ("game_flags", "fouls_drawn"):
         (data / ext.FIELDS / f"{name}.parquet").unlink()
-    with pytest.raises(ext.ExtensionError, match="unknown stage"):
-        ext._fields(data, capture, date(2026, 12, 24))
+    made = ext._fields(data, capture, date(2026, 12, 24))
+    assert made["cup_games_with_unknown_stage"] == ["0062600001"] and made["cup"] == 0
 
 
 def test_a_changed_file_or_record_is_refused(tmp_path: Path) -> None:
