@@ -174,7 +174,10 @@ def projected(t: Table, guess: FloatArray, out: Mapping[Key, set[int]]) -> dict[
 
 
 def before(season: Season, today: str) -> Season:
-    """The season as it was known on the morning of ``today``."""
+    """The season as it was known on the morning of ``today``. An undated game is refused."""
+    held = [g for kind in (season.regular, season.preseason) for v in kind.values() for g, _ in v]
+    if missing := sorted({g for g in held if g not in season.day}):
+        raise ValueError(f"games without a date: {missing[:3]}")
     kept = Season(day={g: d for g, d in season.day.items() if d < today})
     for now, was in ((kept.regular, season.regular), (kept.preseason, season.preseason)):
         now.update({t: [g for g in games if g[0] in kept.day] for t, games in was.items()})

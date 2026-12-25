@@ -13,9 +13,9 @@ games improve by about 1%. Both tests pass, and both hold on the later seasons. 
 | 1996-97 to 2002-03 | 396 | Players are listed, but with no minutes or stats |
 | 2003-04 | 95 | Minutes in a few games only |
 | 2004-05 | 48 | Points, but about a quarter of the minutes |
-| **2005-06 to 2018-19** | 1,398 | Every game listed. 27 of 2,793 team games lack minutes and are left out |
+| **2005-06 to 2018-19** | 1,398 | 45 played games have no box score, 43 of them before 2007-08. 27 of 2,793 team games lack minutes and are left out |
 | 2019-20 | 0 | **Missing** |
-| **2020-21 to 2025-26** | 402 | Every game listed, none short of minutes |
+| **2020-21 to 2025-26** | 402 | Every played game is there, none short of minutes |
 | 2026-27 | 0 | **Missing** |
 
 These come from `hoopR-nba-stats-raw` (CC-BY-4.0) and are in `stats-mirror-936-v2/box.parquet` with NBA player and game ids. The issue knew of 2014-15 onward.
@@ -52,7 +52,7 @@ Half the sum of absolute errors over everyone projected or playing, per team gam
 | Against | Choosing (600 team games) | Later (448) |
 | --- | --- | --- |
 | v10 | −6.2 [−7.6, −4.7] | −4.5 [−6.0, −3.0] |
-| `trees` | −5.7 [−7.1, −4.4] | −3.2 [−4.6, −1.8] |
+| `trees` | −5.7 [−7.1, −4.3] | −3.2 [−4.6, −1.8] |
 | `plain` | −9.7 [−10.9, −8.5] | −8.4 [−9.8, −7.1] |
 
 Every 99% interval is below zero too. `plain` is the same learner without the preseason, so the gain comes from the preseason and not from the learner. **Without a
@@ -66,7 +66,7 @@ CRPS on #792's rows for these games, given that the player appears, against #837
 | --- | --- | --- |
 | All eight stats | −1.4% [−1.9, −1.0] | −0.8% [−1.2, −0.4] |
 | Points | −2.0% | −2.1% |
-| Rebounds | −2.7% | −1.5% |
+| Rebounds | −2.7% | −1.4% |
 | Assists | −1.7% | −0.9% |
 | Minutes, mean absolute error | 5.10 to 4.71 | 4.78 to 4.56 |
 
@@ -75,7 +75,7 @@ No stat got worse in either period.
 ## Use
 
 - **Opening night only:** `preseason_938.opening_night` gives a team's minutes for its first game. It drops every game dated on or after the day of the forecast and
-  refuses a team without a preseason game, and a team that has played already. From the second game on, use #835's minutes. This switch was
+  refuses undated games, a team without a preseason game, and a team that has played already. From the second game on, use #835's minutes. This switch was
   read off the table above, not set in advance. It is supported by both periods.
 - For stat lines the preseason model can serve all five games.
 - **First live use is October 2027.** It needs that preseason's box scores by opening night, which the mirror did not have for 2026-27.

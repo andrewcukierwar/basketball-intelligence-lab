@@ -119,6 +119,10 @@ def test_opening_night_reads_nothing_from_the_day_itself(monkeypatch: pytest.Mon
     assert first[10].get(5, 0.0) == 0.0
     with pytest.raises(ValueError, match="has played already"):
         pre.opening_night({2006: past, 2007: now(five)}, 2007, "2020-01-21", {10: set()})
+    undated = now(five)
+    del undated.day["001100"]
+    with pytest.raises(ValueError, match="without a date"):
+        pre.opening_night({2006: past, 2007: undated}, 2007, "2020-01-20", {10: set()})
 
 
 def test_a_preseason_game_after_the_forecast_is_not_read() -> None:
