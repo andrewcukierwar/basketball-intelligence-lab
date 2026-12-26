@@ -9,7 +9,7 @@ At T−30 the model guesses who starts. Teams announce it 15–30 minutes before
 ## What was built
 
 1. `python -m bil.data.tipoff_lineups --config FILE --lineups FOLDER` asks cdn.nba.com for the box score of each of today's games that tips within an hour. It writes `FOLDER/<day>.json` and keeps every raw answer that came before tip. Each look replaces the last, so a withdrawn five is not carried over. **Only the maintainer runs it** (ADR-0051).
-2. `python -m bil.live.tipoff --config FILE --lineups FOLDER` asks no web site for anything. It puts the fives on the newest finished pass and writes `OUTPUT/tipoff/<day>/<game>-<time>-<digest>.json` with the T−30 and tip-off forecasts side by side. The digest covers the model, the pass and the fives, and a game gets another receipt whenever they differ from its newest one. **Score only the last receipt before tip**, by `made_utc`.
+2. `python -m bil.live.tipoff --config FILE --lineups FOLDER` asks no web site for anything. It puts the fives (and any saved inactive lists) on the newest finished pass and writes `OUTPUT/tipoff/<day>/<game>-<time>-<digest>.json` with the T−30 and tip-off forecasts side by side. The digest covers the model, the pass, the fives and the inactive list, and a game gets another receipt whenever they differ from its newest one. **Score only the last receipt before tip**, by `made_utc`.
 
 The T−30 forecast stays the official one, and its files are never touched. A game gets a tip-off forecast only if:
 
@@ -33,7 +33,16 @@ The minutes rule is `bil.models.starting_fives`. The odds that a regular starter
 
 ## The job (#932)
 
-`scripts/tipoff_job.py` looks every five minutes, but asks nobody unless a game tips within the hour. Since 2026-12-25 it reads the NBA's daily lineups file (ADR-0138), because cdn.nba.com refused it. It takes a game's fives once both teams' lineups are "Confirmed", and keeps the inactive players beside them. The forecast does not use the inactive list yet. Each new receipt's SHA-256 is signed by an outside service before tip (`.tsr` beside the receipt). A receipt without a signature from before tip must not be scored. It uses the live runner's own code and environment, so reinstalling the runner updates it too.
+`scripts/tipoff_job.py` looks every five minutes, but asks nobody unless a game tips within the hour. Since 2026-12-25 it reads the NBA's daily lineups file (ADR-0138), because cdn.nba.com refused it. It takes a game's fives once both teams' lineups are "Confirmed", and keeps the inactive players beside them. Each new receipt's SHA-256 is signed by an outside service before tip (`.tsr` beside the receipt). A receipt without a signature from before tip must not be scored. It uses the live runner's own code and environment, so reinstalling the runner updates it too.
+
+### Pre-tip official inactive lists (#932, Experimental / Inferred live)
+
+Conditioning `Fives.minutes` to set officially inactive non-starters to 0 minutes before renormalizing to 240 team minutes (zero tuned parameters) was evaluated in a one-off local run on JALEN v1 (`joint_context`) using `#670`'s `inactive_list` records as a **retrospective postgame stand-in** (like box-score starters for `Fives`; `#670` is postgame evidence and must never be treated as a pregame capture, late pre-tip status changes would differ, and `2024-25` and `2025-26` have known missing inactive captures — so live gain remains **Inferred**):
+
+- **Design seasons (`2018-19`–`2024-25`, N = 8,284, one-off local run):** team minutes L1/2 error fell from `34.646` to `33.659` min (`-0.987` min; `1.955` min of projected minutes on inactive players removed); margin RMSE improved by `-0.00768` (`95% CI [-0.01458, -0.00122]`, from `13.19066` to `13.18298`), MAE by `-0.00396`, win log-loss by `-0.00050`, and Brier by `-0.00020`.
+- **Previously exposed `2025-26` (already opened in `jalen-v2.md`, N = 1,225, one-off local run):** team minutes L1/2 error fell from `33.719` to `33.139` min (`-0.580` min; `1.051` min of inactive mass removed), margin MAE fell by `-0.00669`, win log-loss by `-0.00018`, and Brier by `-0.00009`, while margin RMSE did **not** improve (`+0.00078`, `95% CI [-0.01206, +0.01559]`, spanning zero).
+
+`bil.models.starting_fives.Fives.minutes` and `bil.live.tipoff` now apply the saved `inactive` list alongside confirmed starting fives, record `inactive` in each tip-off receipt, and include it in the receipt digest so late inactive updates trigger a new signed pre-tip receipt. Live production picks this up once the maintainer reinstalls the live runner.
 
 Requests go through `bil.data.local_capture.PoliteClient` using the repository's shared headers (ADR-0051). A missing or failed answer clears stale fives for that look and is retried on the next five-minute tick rather than locking out the job.
 
