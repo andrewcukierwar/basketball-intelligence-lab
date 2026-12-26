@@ -730,6 +730,43 @@ def test_dead_ball_presub_same_clock_states_and_score_and_events() -> None:
     )
     assert [s.lineups for s in choices[0].options] == [at_shot, post_shot]
     assert [s.lineups for s in exempt_choices[0].options] == [pre_sub, at_shot]
+    assert choices[0].shooter == 6 and exempt_choices[0].shooter == 6
+
+
+def test_foul_triggered_ft_keeps_same_clock_box_credit_label() -> None:
+    """When current is a foul event (fouler on the other team), label stays same_clock_box_credit."""
+    from bil.data.pilot_normalize import normalize_game
+
+    game, roster, events, possessions = synthetic_game()
+    events[1].player1_id = 21  # fouler on the away team
+    events[3].is_technical_ft = False  # ordinary control-possession FT
+    # Box credits post-substitution lineup (26 gets -3, 21 gets 0 instead of -1)
+    roster = dict(roster)
+    roster[21] = PlayerBox(game.away_id, roster[21].minutes_ms, 0)
+    roster[26] = PlayerBox(game.away_id, roster[26].minutes_ms, -3)
+    raw = {
+        e.event_num: RawEvent(
+            {
+                "GAME_ID": game.game_id,
+                "EVENTNUM": str(e.event_num),
+                "PERIOD": str(e.period),
+                "PCTIMESTRING": f"{int(e.seconds_remaining) // 60}:{int(e.seconds_remaining) % 60:02d}",
+                "PLAYER1_ID": str(e.player1_id or 0),
+                "PLAYER1_TEAM_ID": str(e.team_id or ""),
+                "PLAYER2_ID": "26" if e.event_type == 8 else "0",
+                "PLAYER2_TEAM_ID": str(game.away_id) if e.event_type == 8 else "",
+                "PLAYER3_ID": "0",
+                "PLAYER3_TEAM_ID": "",
+            },
+            [e.event_num],
+        )
+        for e in events
+    }
+    for flag in (False, True):
+        rows = normalize_game(
+            game, roster, raw, events, possessions, "art", dead_ball_box_credit=flag
+        )  # type: ignore[arg-type]
+        assert rows["score_allocation"][0]["attribution_rule"] == "same_clock_box_credit"
 
 
 def test_minutes_tolerance_grows_with_truncated_substitution_clocks() -> None:

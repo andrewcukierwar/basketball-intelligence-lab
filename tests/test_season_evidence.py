@@ -198,7 +198,34 @@ def test_the_build_takes_v3r5_only_with_evidence(
     monkeypatch.setattr(extension.sdv_live, "admit", lambda *_: None)
     monkeypatch.setattr(extension.pilot, "build_pilot", build)
     monkeypatch.setattr(extension.rapm_rows, "build_rows", lambda *_, **__: None)
-    monkeypatch.setattr(extension.pilot_check, "check_build", lambda *_, **__: {"fine": 0})
+    monkeypatch.setattr(extension, "check_recovered_build", lambda *_, **__: {"fine": 0})
     made = extension._possessions(tmp_path, "0" * 40, evidence)
     assert (made["event_source"], asked["event_source"]) == (source, source)
     assert asked["recovery"] == evidence
+
+
+def test_possessions_checks_use_recovered_build_verifier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[Path, Path, Path | None, bool]] = []
+    out = tmp_path / extension.PILOT
+    out.mkdir(parents=True)
+    (out / "manifest.json").write_text("{}")
+
+    def fake_check(
+        output: Path, snapshot: Path, tables: Path | None = None, *, conditional: bool = False
+    ) -> dict[str, int]:
+        seen.append((output, snapshot, tables, conditional))
+        return {"fine": 0}
+
+    monkeypatch.setattr(extension.sdv_live, "admit", lambda *_: None)
+    monkeypatch.setattr(
+        extension.pilot,
+        "build_pilot",
+        lambda *_, **__: {"coverage": {}, "quarantine_reasons": {}},
+    )
+    monkeypatch.setattr(extension.rapm_rows, "build_rows", lambda *_, **__: None)
+    monkeypatch.setattr(extension, "check_recovered_build", fake_check)
+    ev = tmp_path / "evidence"
+    extension._possessions(tmp_path, "0" * 40, ev)
+    assert seen == [(out, tmp_path / extension.SNAPSHOT, ev, True)]

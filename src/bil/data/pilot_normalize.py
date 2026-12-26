@@ -373,6 +373,7 @@ class CreditChoice:
     delta: int
     current: TimedEvent
     options: tuple[TimedEvent, ...]
+    shooter: int | None = None
 
 
 def same_clock_states(
@@ -618,7 +619,7 @@ def score_and_events(
             )
             options = same_clock_states(events, index, side, shooter, require_shooter=True)
             if len(options) > 1 and credit.lineups in {option.lineups for option in options}:
-                choice = CreditChoice(len(allocations) - 1, side, delta, credit, options)
+                choice = CreditChoice(len(allocations) - 1, side, delta, credit, options, shooter)
                 choices.append(choice)
                 if not exempt:
                     exempt_choices.append(choice)
@@ -628,7 +629,9 @@ def score_and_events(
                     option.lineups for option in all_options
                 }:
                     exempt_choices.append(
-                        CreditChoice(len(allocations) - 1, side, delta, credit, all_options)
+                        CreditChoice(
+                            len(allocations) - 1, side, delta, credit, all_options, shooter
+                        )
                     )
             for player in credit.lineups[side]:
                 pm[player] += delta
@@ -841,8 +844,11 @@ def normalize_game(
     for choice, option in choose_box_credits(pm, roster, choices, fallback):
         allocation = allocations[choice.allocation]
         allocation["credited_stint_seq"] = by_stint[option.seq]
-        shooter = getattr(choice.current.source, "player1_id", None)
-        if shooter not in option.lineups[choice.side]:
+        if (
+            dead_ball_box_credit
+            and allocation["possession_reason"] == "unassigned_dead_ball"
+            and choice.shooter not in option.lineups[choice.side]
+        ):
             allocation["attribution_rule"] = "dead_ball_presub_box_credit"
         else:
             allocation["attribution_rule"] = "same_clock_box_credit"
