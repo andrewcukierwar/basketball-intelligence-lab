@@ -56,7 +56,10 @@ def blocks(year: int, z: Mapping[str, Any], players: role_982.Ints) -> list[pure
         ids = z[key]
         if (ids <= 0).any() or not np.isin(np.unique(ids), players).all():
             raise ValueError("lineup player missing from index")
-    if not np.allclose(
+    ten = np.column_stack([z["seg_offense"], z["seg_defense"]])
+    if ten.shape[1] != 10 or (np.diff(np.sort(ten, axis=1), axis=1) == 0).any():
+        raise ValueError("expected ten distinct players")
+    if (z["seg_share"] < 0).any() or not np.allclose(
         np.bincount(z["seg_possession"], z["seg_share"], minlength=len(z["known_ord"])),
         1,
         rtol=0,

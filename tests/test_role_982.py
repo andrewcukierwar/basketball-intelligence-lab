@@ -61,7 +61,7 @@ def simulate(at=None, extra=False):
             late = z["known_ord"] >= at
             for col in ("y_pp100", "y_luck_pp100", "context"):
                 z[col][late] += 5
-            z["seg_offense"][late] = np.roll(z["seg_offense"][late], 1, axis=0)
+            z["seg_offense"][late] = np.roll(z["seg_offense"][late], 1, axis=1)
             if extra:
                 z["seg_offense"][late, 0] = 99
         wanted = {d for d in days if d > START + 365}
@@ -186,3 +186,29 @@ def test_bad_lineups_and_broken_pins_fail_closed(tmp_path):
     path.write_bytes(b"not a trusted local box cache")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         fit.trusted(path)
+
+
+def test_extra_empty_date_is_a_read_only_query():
+    days = [START, START + 7, START + 10]
+    b = fit.blocks(2010, panel(days), IDS)
+    logs = box([*days[:1], START + 2, *days[1:]])
+    standard = model.Estimator(IDS, logs).season(2010, b, set(days[1:]))
+    extra = model.Estimator(IDS, logs).season(2010, b, {START + 4, *days[1:]})
+    assert extra[START + 4].box_through == START + 2
+    assert extra[START + 4].panel_through == START
+    for d in standard:
+        for key, value in vars(standard[d]).items():
+            np.testing.assert_array_equal(value, getattr(extra[d], key))
+
+
+def test_negative_shares_and_duplicate_players_are_rejected():
+    z = panel([START])
+    for key in ("seg_possession", "seg_offense", "seg_defense", "seg_share"):
+        z[key] = np.concatenate([z[key], z[key][:1]])
+    z["seg_share"][0], z["seg_share"][-1] = 1.1, -0.1
+    with pytest.raises(ValueError, match="shares"):
+        fit.blocks(2010, z, IDS)
+    z = panel([START])
+    z["seg_defense"][0, 0] = z["seg_offense"][0, 0]
+    with pytest.raises(ValueError, match="ten distinct"):
+        fit.blocks(2010, z, IDS)

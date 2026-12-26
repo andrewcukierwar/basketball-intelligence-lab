@@ -7,6 +7,7 @@ change daily. A positive defensive rating means fewer points allowed.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from itertools import groupby
 
@@ -82,6 +83,13 @@ class History:
         self.career = np.zeros(players.size)
         self.last = np.zeros(players.size, dtype=np.int64)
         self.total = [np.zeros((players.size, logs.values.shape[1])) for _ in range(3)]
+
+    def preview(self, day: int) -> Form:
+        """Read another date without changing the path of later updates."""
+        h = copy(self)  # share immutable logs and index
+        h.career, h.last = self.career.copy(), self.last.copy()
+        h.total = [t.copy() for t in self.total]
+        return h.before(day)
 
     def before(self, day: int) -> Form:
         if day <= self.day:
@@ -302,16 +310,20 @@ class Estimator:
         beta, reduced = self.coefficients[year] = self.prior.start(year)
         out = {}
         for day in sorted(grouped.keys() | wanted):
-            form = self.history.before(day)
             today = grouped.get(day, [])
+            form = self.history.before(day) if today else self.history.preview(day)
             if year >= FILTER_START:
                 rich = RULES.shrink * (form.x @ beta)
                 plain = RULES.shrink * (form.x[:, :BASE] @ reduced)
-                filters = ((self.adaptive, rich), (self.fixed, rich), (self.basic, plain))
+                adaptive, fixed, basic = self.adaptive, self.fixed, self.basic
+                if not today:
+                    # A requested date without observations must be a read-only query.
+                    adaptive, fixed, basic = deepcopy((adaptive, fixed, basic))
+                filters = ((adaptive, rich), (fixed, rich), (basic, plain))
                 for arm, _ in filters:
                     arm.advance(year, day, form.speed)
                 if day in wanted:
-                    active = self.adaptive.state.players
+                    active = adaptive.state.players
                     if not active.size or max(form.through, self.through) >= day:
                         raise ValueError("missing or late evidence")
                     order = np.argsort(active)
@@ -324,10 +336,10 @@ class Estimator:
                         form.career[ids],
                         form.speed[ids],
                         _center(rich[ids]),
-                        _center(self.adaptive.effects(order)),
-                        _center(rich[ids] + self.fixed.effects(order)),
-                        _center(plain[ids] + self.basic.effects(order)),
-                        self.adaptive.spread(order),
+                        _center(adaptive.effects(order)),
+                        _center(rich[ids] + fixed.effects(order)),
+                        _center(plain[ids] + basic.effects(order)),
+                        adaptive.spread(order),
                     )
                 for b in today:
                     for arm, prior in filters:
