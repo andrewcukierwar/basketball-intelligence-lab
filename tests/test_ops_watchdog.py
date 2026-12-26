@@ -200,6 +200,24 @@ def test_damaged_input_stops_no_other_check(tmp_path: Path) -> None:
     assert "free_gb" in result
 
 
+def test_unreadable_live_runs_surfaces_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+
+    def denied(_: Path) -> list[str]:
+        raise PermissionError(1, "Operation not permitted", str(runs))
+
+    monkeypatch.setattr(watchdog.os, "listdir", denied)
+    (tmp_path / "agents").mkdir()
+    result, alert = watchdog.run(
+        tmp_path / "state", tmp_path / "agents", "PID\tStatus\tLabel\n", NOW, runs, tmp_path
+    )
+    assert alert is not None and "PermissionError" in alert
+    assert all("has no finished night" not in p for p in result["problems"])
+
+
 def test_a_missing_disk_is_itself_an_alert(tmp_path: Path) -> None:
     (tmp_path / "agents").mkdir()
     gone = tmp_path / "unmounted"
