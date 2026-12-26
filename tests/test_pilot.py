@@ -662,6 +662,16 @@ def test_box_credit_search_moves_only_same_clock_credit(monkeypatch: pytest.Monk
     with pytest.raises(GameIssue, match="2 players"):
         choose_box_credits(pm, roster, [choice])
 
+    # Strict shooter-on-court choices are tried first, so an extra dead-ball fallback
+    # option never makes a strictly solvable game ambiguous; when strict finds no match,
+    # fallback resolves an exempt dead-ball free throw credited to the pre-sub lineup.
+    roster.update({player: PlayerBox(100, 0, 1) for player in (1, 2, 3, 4, 6)})
+    fallback_extra = CreditChoice(1, 0, 1, later[0], tuple(later))
+    assert choose_box_credits(pm, roster, [choice], [choice, fallback_extra]) == [
+        (choice, events[1])
+    ]
+    assert choose_box_credits(pm, roster, [], [choice]) == [(choice, events[1])]
+
 
 def test_minutes_tolerance_grows_with_truncated_substitution_clocks() -> None:
     from bil.data.pilot_normalize import reconcile_minutes
@@ -775,6 +785,23 @@ def test_check_build_passes_synthetic_output_and_catches_defects(tmp_path: Path)
     assert moved["credited_lineup_contains_shooter"] == 1
     assert moved["shooters_on_court"] == 1
     assert "control_events_match_possession_offense" not in moved
+
+    # Exempt dead-ball FTs (technical/flagrant) credited via same_clock_box_credit may credit
+    # the pre-substitution lineup without containing the newly subbed-in shooter, while
+    # shooters_on_court still holds and non-dead-ball or scoring_event_lineup rows still fail.
+    dead_alloc = dict(rows["score_allocation"][1])
+    dead_alloc["possession_seq"] = None
+    dead_alloc["possession_reason"] = "unassigned_dead_ball"
+    dead_alloc["attribution_rule"] = "same_clock_box_credit"
+    saved_alloc = rows["score_allocation"][1]
+    rows["score_allocation"][1] = dead_alloc
+    exempt_credit = check_build(build(roster, "exempt-credit"), tmp_path / "exempt-credit-snapshot")
+    assert exempt_credit["credited_lineup_contains_shooter"] == 0
+    assert exempt_credit["shooters_on_court"] == 1
+    dead_alloc["attribution_rule"] = "scoring_event_lineup"
+    non_fallback = check_build(build(roster, "non-fallback"), tmp_path / "non-fallback-snapshot")
+    assert non_fallback["credited_lineup_contains_shooter"] == 1
+    rows["score_allocation"][1] = saved_alloc
 
     # #138: an away field-goal attempt inside the accepted home Q2 possession is a violation
     # for a build made with the rule, and is reported without failing an older build.
