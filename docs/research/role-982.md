@@ -52,8 +52,9 @@ Each possession gets equal weight. For this test only, use the **realized**
 players on each side, weighting segments by their share of each possession.
 Predict actual points times 100 with the pregame ratings, an intercept and
 eight pre-possession controls. Each arm's slopes use earlier seasons only.
-A single basket counts as 200 on this scale. This tests lineup information
-conditional on who played. It cannot establish individual causal effects.
+Scoring two points on one possession counts as 200 on this scale. This tests
+lineup information conditional on who played. It cannot establish individual
+causal effects.
 
 | Sample | Games | Possessions | v1 players | Adaptive | Difference [95% interval] |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -118,20 +119,28 @@ and short second season limit how well these findings may generalize.
   1,333 pregame dates. Only earlier dates can enter a snapshot. Revised history
   assumes earlier games were available and cannot establish actual receipt times.
 - Both tests use the same daily player pool. Missing players get the 15th
-  percentile for that side and arm. The [#974 replay](pressure-974.md)
-  supplies the shared calendar, rotations and v1 comparisons. Of 452 current
-  regular-season finals, 451 had forecasts and 442 had panel data. The panel
-  includes 194 possessions from game 0022600189 with no forecast, leaving 441
-  paired games. Ten forecast games have no panel, including 0022600432. Use
+  percentile for that side and arm. At least one player needed this fallback
+  on 4,799 possessions in 2025–26 and 2,605 in 2026–27 (2.25% combined).
+  Projected rotations needed it for only 0.40 of 804,480 player-minutes,
+  all in one 2026–27 game. Realized and projected lineups differ.
+- The [#974 replay](pressure-974.md) supplies the shared calendar, rotations
+  and v1 comparisons. Of 452 current regular-season finals, 451 had forecasts
+  and 442 had panel data. The panel includes 194 possessions from game
+  0022600189 with no forecast, leaving 441 paired games.
+  Ten forecast games have no panel, including 0022600432. Use
   its schedule-confirmed −8 margin in place of −11. In 2025–26 nine forecast
   games lack panel data. All such games still count for margins.
 - The design was committed at `151887c2` before fitting. The final settings and
   [source](https://github.com/andrewcukierwar/basketball-intelligence-lab/tree/0351fc110f05a6f91adfc227ff4262f28c452655)
   were locked at `0351fc11` before later scoring. The longer run reproduced all
   seven development snapshot files and ten prediction files byte for byte.
-  A separate calculation from saved snapshots reproduced all 7,671 adaptive
-  game predictions to within 1e−9 points. A second computation from saved
-  errors agreed on all RMSEs, paired differences and interval endpoints within 1e−9.
+- Additional private checks used the saved player estimates. Sparse matrices
+  of lineup shares and a QR factorization of the earlier-season regressions
+  reproduced every later calibrated possession prediction across all five
+  arms. An augmented least-squares calculation agreed on all 7,671 adaptive
+  margins and all four player controls in both later seasons. Discrepancies
+  were below 1e−9. Resampling weekly error totals by draw counts agreed on
+  all RMSEs, paired differences and interval endpoints within 1e−9.
 
 For a private replay, use a clean checkout of the locked commit. Set `W` to the
 pinned #974 copies of `shared.pkl`, `schedule.parquet`, `ratings.parquet` and
