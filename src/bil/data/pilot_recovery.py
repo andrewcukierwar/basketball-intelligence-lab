@@ -47,7 +47,7 @@ from bil.data.pilot_normalize import Row, Rows
 from bil.data.pilot_sources import sha256_file
 from bil.data.pilot_v3_native import SUFFIX, fold
 
-VERSION = "recovery-m15-4"
+VERSION = "recovery-m15-5"
 CHARLOTTE, NEW_ORLEANS = "1610612766", "1610612740"
 CHARLOTTE_YEARS = range(1996, 2002)
 ID_COLUMNS = tuple(f"PLAYER{n}{end}" for n in (1, 2, 3) for end in ("_ID", "_TEAM_ID"))
@@ -61,6 +61,7 @@ BOX_LOG, BOX_CORRECTED = "player_game_logs.parquet", "box_plus_minus_corrected"
 CORRECTION = re.compile(r"(\d+) (-?\d+)->(-?\d+)")
 # What the event source itself repaired (pilot_v3_r5).
 SOURCE_REPAIR = "v3_source_repair"
+DEAD_BALL_PRESUB = "dead_ball_presub_credit"
 CODES = (
     SOURCE_REPAIR,
     "franchise_id_alias",
@@ -71,6 +72,7 @@ CODES = (
     BOX_CORRECTED,
     "event_order_repair",
     "event_order_disputed",
+    DEAD_BALL_PRESUB,
 )
 # Team IDs are above every player ID.
 TEAM_IDS = 1_610_000_000
@@ -131,6 +133,7 @@ class Inputs:
     events: list[RawEvent]
     reference: V3Game | None
     notes: tuple[tuple[str, str], ...] = ()
+    dead_ball_box_credit: bool = False
 
     def noted(self, code: str, detail: str, **changes: object) -> Inputs:
         return replace(self, notes=(*self.notes, (code, detail)), **changes)  # type: ignore[arg-type]
@@ -1211,6 +1214,41 @@ def recover(inputs: Inputs, evidence: Evidence, year: int, build: Build) -> Rows
                 break
         attempt(candidate, change)
     if not passed:
+        # Last-resort recovery (#941): allow exempt dead-ball FTs (technical/flagrant) to
+        # match box plus-minus against an earlier pre-substitution same-clock lineup state.
+        # Runs only when every strict build/repair attempt failed, so no previously accepted
+        # game can change.
+        repaired_db = replace(repaired, dead_ball_box_credit=True)
+        attempt(repaired_db, -1)
+        if not passed:
+            for change, candidate in orders(repaired_db, sequence=evidence.order):
+                if passed:
+                    best = min(passed, key=lambda c: c.rank)
+                    if change > (best.change if not best.contradictions
+                                 else max(SMALL_SHIFT, passed[0].change)):  # fmt: skip
+                        break
+                attempt(candidate, change)
+        if passed:
+            passed = [
+                Candidate(
+                    c.contradictions,
+                    c.change,
+                    c.rows,
+                    c.inputs.noted(
+                        DEAD_BALL_PRESUB,
+                        f"{presub} dead-ball free throw(s) credited to earlier same-clock lineup",
+                    )
+                    if (
+                        presub := sum(
+                            row["attribution_rule"] == "dead_ball_presub_box_credit"
+                            for row in c.rows["score_allocation"]
+                        )
+                    )
+                    else c.inputs,
+                )
+                for c in passed
+            ]
+    if not passed:
         return _annotate(first, inputs.notes)
     best = min(passed, key=lambda c: c.rank)
     for period in sorted(_doubtful(best.rows)):
@@ -1345,6 +1383,79 @@ def corrected_snapshot(output: Path, snapshot: Path, tables: Path | None = None)
             [str(overlay / BOX_LOG)],
         )
         yield overlay
+
+
+def check_recovered_build(
+    output: Path,
+    snapshot: Path,
+    tables: Path | None = None,
+    *,
+    conditional: bool = False,
+) -> dict[str, int]:
+    """Run ``pilot_check.check_build`` with recovery overlays and dead-ball credit verification.
+
+    ``pilot_check.py`` stays byte-identical to its frozen governance hash (ADR-0074). For a
+    recovery build that used ``dead_ball_presub_credit`` (#941), this verifies every row counted
+    by ``credited_lineup_contains_shooter`` belongs to a manifest-listed recovery game, is an
+    ``unassigned_dead_ball`` allocation with ``attribution_rule = 'dead_ball_presub_box_credit'``,
+    and credits a stint strictly preceding the scoring event's own stint at the same clock.
+    """
+    from bil.data.pilot_check import check_build
+
+    with corrected_snapshot(output, snapshot, tables) as checked:
+        results = check_build(output, checked, conditional=conditional)
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    recovery = manifest.get("recovery") or {}
+    listed = sorted(
+        {row["game_id"] for row in recovery.get("games", []) if row.get("code") == DEAD_BALL_PRESUB}
+    )
+    if not listed:
+        return results
+    raw_count = results.get("credited_lineup_contains_shooter", 0)
+    with duckdb.connect() as db:
+        verified = db.execute(
+            """
+            with sides as (
+              select s.game_id, s.stint_seq, s.start_seq, s.end_seq,
+                     g.home_team_id as home_team, g.away_team_id as away_team,
+                     lh.player_ids as home_ids, la.player_ids as away_ids
+              from read_parquet(?) s
+              join read_parquet(?) g using (game_id)
+              join read_parquet(?) lh
+                on lh.game_id = s.game_id and lh.lineup_id = s.home_lineup_id
+              join read_parquet(?) la
+                on la.game_id = s.game_id and la.lineup_id = s.away_lineup_id
+            )
+            select count(*) from read_parquet(?) a
+            join read_parquet(?) x
+              on x.game_id = a.game_id and x.seq = a.seq and x.role = 'shooter'
+            join sides credited
+              on credited.game_id = a.game_id and credited.stint_seq = a.credited_stint_seq
+            join sides own
+              on own.game_id = a.game_id and a.seq >= own.start_seq and a.seq < own.end_seq
+            where not ((a.scoring_team_id = credited.home_team
+                        and list_contains(credited.home_ids, x.player_id))
+                    or (a.scoring_team_id = credited.away_team
+                        and list_contains(credited.away_ids, x.player_id)))
+              and a.game_id in (select unnest(?))
+              and a.possession_reason = 'unassigned_dead_ball'
+              and a.attribution_rule = 'dead_ball_presub_box_credit'
+              and credited.stint_seq < own.stint_seq
+            """,
+            [
+                str(output / "stint.parquet"),
+                str(output / "game.parquet"),
+                str(output / "lineup.parquet"),
+                str(output / "lineup.parquet"),
+                str(output / "score_allocation.parquet"),
+                str(output / "event_actor.parquet"),
+                listed,
+            ],
+        ).fetchone()
+    verified_count = int(verified[0]) if verified is not None else 0
+    results["credited_lineup_contains_shooter"] = raw_count - verified_count
+    results["dead_ball_presub_credits_valid"] = max(0, raw_count - verified_count)
+    return results
 
 
 def _annotate(

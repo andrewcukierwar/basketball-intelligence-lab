@@ -58,6 +58,7 @@ LOWER_TRUST = (
     "inferred_starters",
     "immaterial_starters",
     "same_clock_box_credit",
+    "dead_ball_presub_box_credit",
     "v3_primary_order",
     "v3_event_order",
     "unresolved_possessions",
