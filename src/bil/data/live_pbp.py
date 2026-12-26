@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -40,7 +41,7 @@ from bil.data.local_capture import (
     PoliteClient,
     urllib_fetch,
 )
-from bil.live import watch
+from bil.live import feed, watch
 from bil.live.tipoff import ET
 from bil.site.source import Edition
 
@@ -125,7 +126,8 @@ def league(summary: Mapping[str, Any], game_id: str, home: int, away: int) -> di
     """ESPN's summary of a game as the league's live play-by-play file.
 
     ESPN sends no line for the start of a period, so each gets one, and none for a correction: a
-    changed line keeps its time. Until the next play the watcher therefore holds its forecast.
+    changed line keeps its wallclock. ``Collector`` stamps ``edited`` on the last action whenever
+    ESPN delivers genuinely new content without a newer wallclock.
     """
     [game] = summary["header"]["competitions"]
     teams = {
@@ -174,6 +176,12 @@ def polite() -> PoliteClient:
     return PoliteClient(fetcher=packed, timeout=TIMEOUT, max_retries=1)
 
 
+def _actions_digest(actions: Sequence[Mapping[str, Any]]) -> str:
+    """Stable hash of ESPN actions ignoring any synthetic ``edited`` stamp."""
+    stripped = [{k: v for k, v in a.items() if k != "edited"} for a in actions]
+    return hashlib.sha256(json.dumps(stripped, sort_keys=True).encode()).hexdigest()[:16]
+
+
 @dataclass
 class Game:
     id: str
@@ -183,6 +191,11 @@ class Game:
     names: tuple[str, str]  # home, away
     asked: float = float("-inf")
     ended: datetime | None = None
+    last_raw_digest: str | None = None
+    last_raw_version: datetime | None = None
+    last_version: datetime | None = None
+    last_sent: dict[str, Any] | None = None
+    seen_raw_digests: set[str] = field(default_factory=set)
 
     def due(self, now: datetime) -> bool:
         end = self.ended + AFTER if self.ended else self.tip + LONGEST
@@ -220,6 +233,10 @@ class Collector:
             old = self.games.get(g.id)
             if old:
                 g.asked, g.ended = old.asked, old.ended
+                g.last_raw_digest = old.last_raw_digest
+                g.last_raw_version = old.last_raw_version
+                g.last_version = old.last_version
+                g.last_sent, g.seen_raw_digests = old.last_sent, old.seen_raw_digests
             held[g.id] = g
         self.games, self.pointer = held, text
 
@@ -256,6 +273,65 @@ class Collector:
             raise FeedError("ESPN has another home team")
         return league(summary, g.id, g.home, g.away)
 
+    def _seed_from_disk(self, g: Game) -> None:
+        """Recover the last saved version and digest after a collector restart."""
+        if g.last_raw_digest is not None:
+            return
+        path = self.feed / f"{g.id}.json"
+        if not path.exists():
+            return
+        try:
+            existing: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+            game_obj = existing["game"]
+            if str(game_obj["gameId"]) != g.id:
+                return
+            actions = game_obj["actions"]
+            if not actions:
+                return
+            g.last_version = feed.version(actions)
+            g.last_raw_version = feed.happened(actions)
+            g.last_raw_digest = _actions_digest(actions)
+            g.seen_raw_digests.add(g.last_raw_digest)
+            g.last_sent = existing
+        except PROBLEMS:
+            return
+
+    def _reconcile_espn(self, g: Game, sent: dict[str, Any]) -> dict[str, Any]:
+        """Stamp ``edited`` when ESPN modifies or ends a game without advancing wallclock.
+
+        Raw ``timeActual`` timestamps (``feed.happened``) are tracked separately from stamped
+        versions so unseen older snapshots and post-restart rollbacks are rejected instead of
+        being stamped over newer state. Note: an unseen older snapshot sharing the exact same
+        newest ``timeActual``, or a genuine A -> B -> A revert at the same wallclock, remains
+        ambiguous and is held until new content arrives.
+        """
+        self._seed_from_disk(g)
+        actions: list[dict[str, Any]] = sent["game"]["actions"]
+        if not actions:
+            if g.last_raw_digest is not None:
+                raise FeedError("ESPN lost its plays")
+            return sent
+        raw_digest = _actions_digest(actions)
+        if raw_digest == g.last_raw_digest and g.last_sent is not None:
+            return g.last_sent
+        raw_ver = feed.happened(actions)
+        if g.last_raw_version is not None and (raw_ver is None or raw_ver < g.last_raw_version):
+            raise FeedError("ESPN sent an older snapshot")
+        if raw_digest in g.seen_raw_digests:
+            raise FeedError("ESPN sent an older snapshot")
+        ver = feed.version(actions)
+        if g.last_version is not None and ver <= g.last_version:
+            bumped = max(self.clock().astimezone(UTC), g.last_version + timedelta(milliseconds=1))
+            actions[-1]["edited"] = bumped.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            ver = feed.version(actions)
+        g.last_raw_digest = raw_digest
+        g.seen_raw_digests.add(raw_digest)
+        g.last_sent = sent
+        g.last_version = ver
+        if raw_ver is not None:
+            g.last_raw_version = max(g.last_raw_version, raw_ver) if g.last_raw_version else raw_ver
+        return sent
+
     def look(self) -> int:
         """Ask about each game that is due. Returns how many files were saved."""
         self.slate()
@@ -267,6 +343,8 @@ class Collector:
             g.asked = now
             try:
                 sent = self._ask(g)
+                if self.source == "espn":
+                    sent = self._reconcile_espn(g, sent)
                 actions = sent["game"]["actions"]
                 self._save(g.id, sent)
             except PROBLEMS as error:

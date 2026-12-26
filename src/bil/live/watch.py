@@ -135,10 +135,12 @@ class Game:
             raise inplay.Broken("a new score does not follow from the one before it")
         digest = self.digest(events)
         if self.row:
-            # A correction carries a new time. Without one, a file may only add lines at the end.
+            # A correction carries a new time. Without one, a file may only add lines at the end
+            # or transition an unfinished game to ended at the final play's clock.
             seen = datetime.fromisoformat(self.row["version"])
             grown = self.digest(events[: self.row["events"]]) == self.row["revision"]
-            if version < seen or (version == seen and not grown):
+            finished = not self.row["over"] and last["over"]
+            if version < seen or (version == seen and not grown and not finished):
                 raise ValueError("the feed sent an older file")
             if last["played"] < self.row["played"] - BACK or (self.row["over"] and not last["over"]):  # noqa: E501  # fmt: skip
                 raise ValueError("the game went back")

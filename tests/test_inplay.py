@@ -402,6 +402,50 @@ def test_a_correction_with_the_same_number_counts(rig: Rig) -> None:
     assert rig.send(last[:-1], 7300)["over"]  # an ended game stays ended
 
 
+def test_same_version_final_with_earlier_edit_finishes_game(rig: Rig) -> None:
+    """ESPN can edit an earlier play and append End Game at the same wallclock (#940)."""
+    starts = [
+        action(100 + p, "PT12M00.00S", "period", subType="start", period=p) for p in (2, 3, 4)
+    ]
+    near_end = [
+        *game(),
+        *starts,
+        action(
+            699,
+            "PT00M00.00S",
+            "other",
+            subType="End Period",
+            period=4,
+            scoreHome="3",
+            scoreAway="1",
+        ),
+    ]
+    before = rig.send(near_end, 7000)
+    assert not before["over"] and before["problem"] is None
+
+    # Edit an earlier play and append game/end with the EXACT SAME timeActual (no edited field).
+    final_same_ver = [dict(a) for a in near_end]
+    final_same_ver[6] = {**final_same_ver[6], "subType": "offensive"}  # earlier edit
+    end_act = {
+        **action(700, "PT00M00.00S", "game", subType="end", period=4, scoreHome="3", scoreAway="1"),
+        "timeActual": near_end[-1]["timeActual"],
+    }
+    final_same_ver.append(end_act)
+    done = rig.send(final_same_ver, 7015)
+    assert done["over"] and done["problem"] is None and (done["home"], done["away"]) == (3, 1)
+
+    # A strictly older version must still be rejected even if it carries game/end.
+    older_end = {
+        **end_act,
+        "timeActual": near_end[-2]["timeActual"],
+    }
+    # Send on a fresh game where seen > older version
+    rig.export(START.date(), [GAME, OTHER])
+    assert not rig.send(near_end, 7020, OTHER)["over"]
+    stale = rig.send([*near_end[:-1], older_end], 7030, OTHER)
+    assert not stale["over"] and stale["problem"] and "older file" in stale["problem"]
+
+
 def test_a_restarted_watcher_goes_on(rig: Rig) -> None:
     first = rig.send(game()[:5], 100)
     line = json.loads(rig.log().read_text())
