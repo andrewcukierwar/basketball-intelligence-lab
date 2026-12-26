@@ -47,10 +47,49 @@ ROLE = (
     "minutes_rebounds",
     "new_minutes",
     "new_usage",
-    "usage_change",
-    "scoring_change",
+    "change_usage_interaction",
+    "change_scoring_interaction",
 )
-WIDTH = BASE + len(ROLE)
+# Fast deviations per box possession, centered on fixed rough basketball rates.
+# Smoothing pulls a small or old sample toward zero. The ridge learns the signs.
+FAST = {
+    "pts": (0.225, 10),
+    "ast": (0.05, 20),
+    "tov": (0.028, 30),
+    "stl": (0.015, 50),
+    "blk": (0.01, 50),
+    "oreb": (0.02, 30),
+    "dreb": (0.065, 20),
+    "pf": (0.04, 30),
+    "fga": (0.18, 10),
+    "fg3a": (0.066, 20),
+    "fta": (0.05, 20),
+    "pie": (0.08, 10),
+}
+GAPS = ((2, 7), (10, 20), (45, 60), (150, 90), (300, 150))
+ACTIVITY = (
+    "tenure",
+    "past_eight",
+    "past_twelve",
+    "first_three",
+    "first_500",
+    "long_career",
+    "mileage",
+    "days_since",
+    "long_load",
+    "short_load",
+    "long_games",
+    "short_games",
+    "medium_games",
+    "short_possessions",
+    "short_assists",
+    "short_usage",
+    "short_plus_minus",
+    *("short_" + name for name in FAST),
+    "short_shooting",
+    *(f"gap_{d}" for d, _ in GAPS),
+)
+WIDTH = BASE + len(ROLE) + len(ACTIVITY)
 
 
 @dataclass(frozen=True)
@@ -81,13 +120,14 @@ class History:
         self.logs = logs
         self.used = self.day = 0
         self.career = np.zeros(players.size)
+        self.first = np.full(players.size, np.iinfo(np.int32).max, dtype=np.int64)
         self.last = np.zeros(players.size, dtype=np.int64)
         self.total = [np.zeros((players.size, logs.values.shape[1])) for _ in range(3)]
 
     def preview(self, day: int) -> Form:
         """Read another date without changing the path of later updates."""
         h = copy(self)  # share immutable logs and index
-        h.career, h.last = self.career.copy(), self.last.copy()
+        h.career, h.first, h.last = self.career.copy(), self.first.copy(), self.last.copy()
         h.total = [t.copy() for t in self.total]
         return h.before(day)
 
@@ -103,6 +143,7 @@ class History:
                 totals *= 2.0 ** (-(day - self.day) / life)
             np.add.at(totals, who, values * (2.0 ** ((dates - day) / life))[:, None])
         np.add.at(self.career, who, values[:, pure._C["poss"]])
+        np.minimum.at(self.first, who, dates)
         np.maximum.at(self.last, who, dates)
         self.used, self.day = end, day
 
@@ -137,11 +178,52 @@ class History:
                 new * long[12],
                 change * long[12],
                 change * long[0],
+                self._activity(day, seen),
             ]
         )
         # Variance multiplier, not a direct multiplier on a rating.
         speed = 0.65 + 1.9 * new + np.minimum(np.abs(change), 1.5)
         return Form(x, self.career.copy(), speed, int(logs.day[end - 1]) if end else 0)
+
+    def _activity(self, day: int, seen: NDArray[np.bool_]) -> Float:
+        """Tenure, appearance frequency, recent production and gaps. No ages or DNP labels."""
+        long, medium, fast = self.total
+        c = pure._C
+        years = np.clip((day - self.first) / 365.25, 0, 20)
+        away = day - self.last
+        games = long[:, c["games"]]
+        recent = fast[:, c["games"]]
+        poss = fast[:, c["poss"]]
+        shots = fast[:, c["fga"]] + 0.44 * fast[:, c["fta"]]
+        x = np.column_stack(
+            [
+                years / 5,
+                np.maximum(years - 8, 0) / 3,
+                np.maximum(years - 12, 0) / 2,
+                np.maximum(3 - years, 0) / 3,
+                1 / (1 + self.career / 500),
+                np.log1p(self.career / 20000),
+                np.sqrt(self.career + 1) / 200,
+                np.minimum(away / 25, 2),
+                (long[:, c["min"]] - 20 * games) / (games + 5) / 10,
+                (fast[:, c["min"]] - 20 * recent) / (recent + 3) / 10,
+                np.log1p(games / 10),
+                np.log1p(recent / 3),
+                np.log1p(medium[:, c["games"]] / 4),
+                (poss - 40 * recent) / (recent + 3) / 20,
+                (fast[:, c["assists"]] - 0.12 * poss) / (poss + 200) * 5,
+                (fast[:, c["usage"]] - 0.2 * poss) / (poss + 200) * 5,
+                fast[:, c["plus_minus"]] / (poss + 500) * 10,
+                *(
+                    (fast[:, c[name]] - rate * poss) / (poss + 200) * scale
+                    for name, (rate, scale) in FAST.items()
+                ),
+                (fast[:, c["pts"]] - 1.1 * shots) / (shots + 80) * 5,
+                *(np.clip((away - delay) / span, 0, 1) for delay, span in GAPS),
+            ]
+        )
+        x[~seen] = 0
+        return x
 
 
 class Prior:

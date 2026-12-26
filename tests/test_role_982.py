@@ -217,3 +217,21 @@ def test_negative_shares_and_duplicate_players_are_rejected():
     z["seg_defense"] = z["seg_defense"][:, 1:]
     with pytest.raises(ValueError, match="five players per side"):
         fit.blocks(2010, z, IDS)
+
+
+def test_tenure_recent_production_and_gaps_use_only_observed_appearances():
+    logs = box([START, START + 10])
+    h = model.History(IDS, logs)
+    initial = h.before(START).x[:, -len(model.ACTIVITY) :]
+    assert not initial.any()
+    first = h.before(START + 10).x[:, -len(model.ACTIVITY) :]
+    col = model.ACTIVITY.index
+    np.testing.assert_allclose(first[:, col("tenure")], 10 / 365.25 / 5)
+    np.testing.assert_allclose(first[:, col("gap_2")], 1)
+    np.testing.assert_allclose(first[:, col("gap_10")], 0)
+    w = 0.5 ** (10 / 21)
+    pts = logs.values[:12, pure._C["pts"]] * w
+    poss = logs.values[:12, pure._C["poss"]] * w
+    np.testing.assert_allclose(first[:, col("short_pts")], 10 * (pts - 0.225 * poss) / (poss + 200))
+    next_day = h.before(START + 11).x[:, -len(model.ACTIVITY) :]
+    np.testing.assert_allclose(next_day[:, col("gap_2")], 0)
