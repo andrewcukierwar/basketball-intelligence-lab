@@ -156,11 +156,17 @@ def test_later_run_must_reproduce_snapshots_and_both_forecasts(tmp_path):
     }
     ratings = {f"{y}.parquet": "B" for y in range(2018, 2025)}
     (tmp_path / "report.json").write_text(
-        json.dumps({"fit": {"end": 2024, "files": ratings}, "predictions": predictions})
+        json.dumps(
+            {"fit": {"end": 2024, "files": ratings, "src": "version"}, "predictions": predictions}
+        )
     )
-    score.check_development(predictions, ratings, tmp_path)
+    score.check_development(predictions, ratings, tmp_path, "version")
     with pytest.raises(ValueError, match="ratings"):
-        score.check_development(predictions, ratings | {"2018.parquet": "X"}, tmp_path)
+        score.check_development(predictions, ratings | {"2018.parquet": "X"}, tmp_path, "version")
     for k in ("margins", "possessions"):
         with pytest.raises(ValueError, match="forecasts"):
-            score.check_development(predictions | {f"{k}-2021.npz": "X"}, ratings, tmp_path)
+            score.check_development(
+                predictions | {f"{k}-2021.npz": "X"}, ratings, tmp_path, "version"
+            )
+    with pytest.raises(ValueError, match="source changed"):
+        score.check_development(predictions, ratings, tmp_path, "different")

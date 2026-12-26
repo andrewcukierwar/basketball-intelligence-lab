@@ -293,8 +293,12 @@ def predict(
     return slopes
 
 
-def check_development(hashes: Mapping[str, str], snapshots: Mapping[str, str], dev: Path) -> None:
+def check_development(
+    hashes: Mapping[str, str], snapshots: Mapping[str, str], dev: Path, source: str
+) -> None:
     earlier = json.loads((dev / "report.json").read_text())
+    if earlier["fit"]["src"] != source:
+        raise ValueError("source changed since development")
     if earlier["fit"]["end"] != 2024:
         raise ValueError("expected a development report")
     for yr in range(2018, 2025):
@@ -316,6 +320,8 @@ def run(
         raise ValueError("commit before scoring")
     end = 2024 if dev is None else 2026
     receipt = json.loads((fitted / "fit.json").read_text())
+    if receipt["src"] != fit.source_tree(head):
+        raise ValueError("source changed between fitting and scoring")
     if receipt["end"] != end or receipt["inputs"] != {
         k: fit.PINS[k] for k in ("manifest.json", "logs.pkl", "shared.pkl", "schedule.parquet")
     }:
@@ -325,7 +331,7 @@ def run(
     hashes = {p.name: digest(p) for p in sorted(output.glob("*.npz"))}
     periods = {"development": list(range(2020, 2025))}
     if dev is not None:
-        check_development(hashes, receipt["files"], dev)
+        check_development(hashes, receipt["files"], dev, receipt["src"])
         periods.update({"2025": [2025], "2026": [2026], "later": [2025, 2026]})
     results = {period: grade(output, years) for period, years in periods.items()}
     report = {

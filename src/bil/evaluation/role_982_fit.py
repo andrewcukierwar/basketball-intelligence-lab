@@ -18,7 +18,7 @@ from bil.evaluation.sub13_development import digest
 from bil.evaluation.sub13_shotquality import _verify_sha256
 from bil.models import bil_joint, role_982
 from bil.models import bil_xrapm_pure as pure
-from bil.models.rapm.multiseason import _git_head
+from bil.models.rapm.multiseason import REPO_ROOT, _git_head, _run_git
 
 # One recovery run and #974's separately checked schedule. Pin before unpickling.
 PINS = {
@@ -29,6 +29,13 @@ PINS = {
     "ratings.parquet": "1dc86bca89a2f2c68409b49a675ef9539a4f2bc04ffac4653d67108bc39cf618",
     "joint.json": "78246a9ce22b177bd5400e5c8ed5bf835df987f5f4c67d0d91565e24785b869d",
 }
+
+
+def source_tree(head: str) -> str:
+    """Compare the whole source tree, allowing documentation-only commits."""
+    result = _run_git(REPO_ROOT, "rev-parse", f"{head}:src")
+    result.check_returncode()
+    return result.stdout.strip()
 
 
 def checked(path: Path) -> Path:
@@ -54,6 +61,8 @@ def panel(folder: Path, year: int) -> dict[str, Any]:
 def blocks(year: int, z: Mapping[str, Any], players: role_982.Ints) -> list[pure.Block]:
     for key in ("seg_offense", "seg_defense"):
         ids = z[key]
+        if ids.shape != (len(z["seg_share"]), 5):
+            raise ValueError("expected five players per side")
         if (ids <= 0).any() or not np.isin(np.unique(ids), players).all():
             raise ValueError("lineup player missing from index")
     ten = np.column_stack([z["seg_offense"], z["seg_defense"]])
@@ -130,6 +139,7 @@ def fit(replay: Path, panels: Path, logs: Path, output: Path, end: int) -> None:
     )
     receipt = {
         "commit": head,
+        "src": source_tree(head),
         "end": end,
         "coverage": coverage,
         "inputs": {

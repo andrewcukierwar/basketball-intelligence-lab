@@ -212,3 +212,8 @@ def test_negative_shares_and_duplicate_players_are_rejected():
     z["seg_defense"][0, 0] = z["seg_offense"][0, 0]
     with pytest.raises(ValueError, match="ten distinct"):
         fit.blocks(2010, z, IDS)
+    z = panel([START])
+    z["seg_offense"] = np.column_stack([z["seg_offense"], z["seg_defense"][:, 0]])
+    z["seg_defense"] = z["seg_defense"][:, 1:]
+    with pytest.raises(ValueError, match="five players per side"):
+        fit.blocks(2010, z, IDS)
