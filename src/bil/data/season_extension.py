@@ -25,9 +25,9 @@ from typing import Any
 
 import duckdb
 
-from bil.data import game_context, pilot, pilot_check, player_identity, rapm_rows, sdv_live
+from bil.data import game_context, pilot, player_identity, rapm_rows, sdv_live
 from bil.data import pilot_sources as ps
-from bil.data.pilot_recovery import corrected_snapshot
+from bil.data.pilot_recovery import check_recovered_build
 from bil.data.stint_split import build_season as build_splits
 from bil.features import defensive_tracking_v2, pbp
 from bil.models.lebron import luck
@@ -131,8 +131,7 @@ def _possessions(data: Path, commit: str, evidence: Path | None) -> dict[str, An
     rapm_rows.build_rows(
         out, data / ROWS, commit, ps.sha256_file(out / "manifest.json"), conditional=True
     )
-    with corrected_snapshot(out, snapshot, evidence) as checked:
-        checks = pilot_check.check_build(out, checked, conditional=True)
+    checks = check_recovered_build(out, snapshot, evidence, conditional=True)
     failed = {name: count for name, count in checks.items() if count}
     if failed:
         raise ExtensionError(f"accounting checks failed: {failed}")

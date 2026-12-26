@@ -662,6 +662,112 @@ def test_box_credit_search_moves_only_same_clock_credit(monkeypatch: pytest.Monk
     with pytest.raises(GameIssue, match="2 players"):
         choose_box_credits(pm, roster, [choice])
 
+    # Strict shooter-on-court choices are tried first, so an extra dead-ball fallback
+    # option never makes a strictly solvable game ambiguous; when strict finds no match,
+    # fallback resolves an exempt dead-ball free throw credited to the pre-sub lineup.
+    roster.update({player: PlayerBox(100, 0, 1) for player in (1, 2, 3, 4, 6)})
+    fallback_extra = CreditChoice(1, 0, 1, later[0], tuple(later))
+    assert choose_box_credits(pm, roster, [choice], [choice, fallback_extra]) == [
+        (choice, events[1])
+    ]
+    assert choose_box_credits(pm, roster, [], [choice]) == [(choice, events[1])]
+
+
+def test_dead_ball_presub_same_clock_states_and_score_and_events() -> None:
+    """Exempt dead-ball FTs admit only earlier pre-sub same-clock states, never post-shot ones."""
+    from bil.data.pilot_normalize import TimedEvent, same_clock_states, score_and_events
+
+    pre_sub = ((1, 2, 3, 4, 5), (21, 22, 23, 24, 25))
+    at_shot = ((1, 2, 3, 4, 6), (21, 22, 23, 24, 25))
+    post_shot = ((1, 2, 3, 7, 6), (21, 22, 23, 24, 25))
+    foul = Event(1, 6, 1, 600, {}, {})
+    shot = Event(2, 3, 1, 600, {}, {100: 1, 200: 0}, team_id=100, player1_id=6)
+    shot.is_technical_ft = True  # type: ignore[attr-defined]
+    after = Event(3, 8, 1, 600, {}, {100: 1, 200: 0})
+    timed = [
+        TimedEvent(foul, 1, 600_000, 120_000, pre_sub),  # type: ignore[arg-type]
+        TimedEvent(shot, 2, 600_000, 120_000, at_shot),  # type: ignore[arg-type]
+        TimedEvent(after, 3, 600_000, 120_000, post_shot),  # type: ignore[arg-type]
+    ]
+    # Strict requires shooter (6) on court -> includes at_shot and post_shot, excludes pre_sub.
+    strict = same_clock_states(timed, 1, 0, 6, require_shooter=True)
+    assert [s.lineups for s in strict] == [at_shot, post_shot]
+    # Exempt pre-sub mode admits pre_sub and at_shot, and strictly excludes post_shot.
+    presub = same_clock_states(timed, 1, 0, 6, require_shooter=False)
+    assert [s.lineups for s in presub] == [pre_sub, at_shot]
+
+    # score_and_events populates exempt_choices with pre_sub while strict choices omit it.
+    game = GameBox("0040200141", date(2003, 4, 19), 100, 200, 1, 0)
+    roster = {p: PlayerBox(100, 0, 0) for p in (1, 2, 3, 4, 5, 6, 7)}
+    roster.update({p: PlayerBox(200, 0, 0) for p in (21, 22, 23, 24, 25)})
+    raw = {
+        n: RawEvent(
+            {
+                "GAME_ID": game.game_id,
+                "EVENTNUM": str(n),
+                "PERIOD": "1",
+                "PCTIMESTRING": "10:00",
+                "PLAYER1_ID": "6" if n == 2 else "0",
+                "PLAYER1_TEAM_ID": "100" if n == 2 else "",
+                "PLAYER2_ID": "0",
+                "PLAYER2_TEAM_ID": "",
+                "PLAYER3_ID": "0",
+                "PLAYER3_TEAM_ID": "",
+            },
+            [n],
+        )
+        for n in (1, 2, 3)
+    }
+    _, _, _, _, _, choices, exempt_choices = score_and_events(
+        timed,
+        raw,
+        {"game_id": game.game_id, "stream_revision": 1},
+        game,
+        roster,
+        {1: 1, 2: 2, 3: 3},
+        {},
+        "art",
+    )
+    assert [s.lineups for s in choices[0].options] == [at_shot, post_shot]
+    assert [s.lineups for s in exempt_choices[0].options] == [pre_sub, at_shot]
+    assert choices[0].shooter == 6 and exempt_choices[0].shooter == 6
+
+
+def test_foul_triggered_ft_keeps_same_clock_box_credit_label() -> None:
+    """When current is a foul event (fouler on the other team), label stays same_clock_box_credit."""
+    from bil.data.pilot_normalize import normalize_game
+
+    game, roster, events, possessions = synthetic_game()
+    events[1].player1_id = 21  # fouler on the away team
+    events[3].is_technical_ft = False  # ordinary control-possession FT
+    # Box credits post-substitution lineup (26 gets -3, 21 gets 0 instead of -1)
+    roster = dict(roster)
+    roster[21] = PlayerBox(game.away_id, roster[21].minutes_ms, 0)
+    roster[26] = PlayerBox(game.away_id, roster[26].minutes_ms, -3)
+    raw = {
+        e.event_num: RawEvent(
+            {
+                "GAME_ID": game.game_id,
+                "EVENTNUM": str(e.event_num),
+                "PERIOD": str(e.period),
+                "PCTIMESTRING": f"{int(e.seconds_remaining) // 60}:{int(e.seconds_remaining) % 60:02d}",
+                "PLAYER1_ID": str(e.player1_id or 0),
+                "PLAYER1_TEAM_ID": str(e.team_id or ""),
+                "PLAYER2_ID": "26" if e.event_type == 8 else "0",
+                "PLAYER2_TEAM_ID": str(game.away_id) if e.event_type == 8 else "",
+                "PLAYER3_ID": "0",
+                "PLAYER3_TEAM_ID": "",
+            },
+            [e.event_num],
+        )
+        for e in events
+    }
+    for flag in (False, True):
+        rows = normalize_game(
+            game, roster, raw, events, possessions, "art", dead_ball_box_credit=flag
+        )  # type: ignore[arg-type]
+        assert rows["score_allocation"][0]["attribution_rule"] == "same_clock_box_credit"
+
 
 def test_minutes_tolerance_grows_with_truncated_substitution_clocks() -> None:
     from bil.data.pilot_normalize import reconcile_minutes
