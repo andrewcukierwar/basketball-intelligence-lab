@@ -202,6 +202,9 @@ def check_live(runs: Path, now: datetime) -> tuple[dict[str, Any], list[str]]:
 
     A night without games builds no season, so the last night with games is judged then.
     """
+    # List explicitly so PermissionError (e.g. macOS TCC on an external volume) is raised and
+    # reported instead of being swallowed silently by Path.glob() as "no finished night".
+    os.listdir(runs)
     nights = sorted(p.parent for p in runs.glob("*/nightly-*/done.json"))
     if not nights:
         return {}, ["the live season has no finished night"]
