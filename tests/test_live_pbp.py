@@ -256,3 +256,68 @@ def test_the_home_team_must_agree(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
 def test_requests_cannot_be_made_faster() -> None:
     with pytest.raises(SystemExit):
         c.main(["--live", "x", "--feed", "y", "--every", "2"])
+
+
+def test_espn_correction_without_new_wallclock_stamps_edited_and_blocks_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ESPN edits an earlier play without advancing wallclock; Collector stamps edited,
+    preserves that stamp on identical repeats, and rejects a stale bounce-back (#940)."""
+    rig = Rig(tmp_path, monkeypatch)
+    base = plays()
+    rig.sent = summary(base)
+    assert rig.look(30) == 1
+    first = json.loads(rig.path.read_text())["game"]["actions"]
+    assert "edited" not in first[-1]
+    v1 = feed.version(first)
+
+    # ESPN edits an earlier shot (3pt -> 2pt) and ends the game at the SAME wallclock as the last play.
+    edited = [dict(p) for p in base]
+    edited[1] = play(7, "11:44", "Pullup Jump Shot", "9", (2, 0), **shot(2))
+    for p in edited[2:]:
+        p["homeScore"] = 2
+    end_same_clock = play(32, "0.0", "End Period", None, (2, 1), 4)
+    end_same_clock["wallclock"] = edited[-1]["wallclock"]
+    rig.sent = summary([*edited, end_same_clock], over=True)
+    assert rig.look(1) == 1
+    second = json.loads(rig.path.read_text())["game"]["actions"]
+    assert second[-1]["actionType"] == "game"
+    assert "edited" in second[-1]
+    v2 = feed.version(second)
+    assert v2 > v1
+
+    # Identical repeat keeps the exact same edited timestamp (no version regression or bump).
+    assert rig.look(1) == 1
+    repeat = json.loads(rig.path.read_text())["game"]["actions"]
+    assert repeat[-1]["edited"] == second[-1]["edited"]
+
+    # Stale CDN bounce-back to the earlier snapshot is rejected and leaves the saved file intact.
+    before_bytes = rig.path.read_bytes()
+    rig.sent = summary(base)
+    assert rig.look(1) == 0 and "older snapshot" in rig.c.trouble[GAME]
+    assert rig.path.read_bytes() == before_bytes
+
+
+def test_espn_restart_preserves_version_from_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After restart, Collector seeds last_version from disk so a same-clock edit still advances."""
+    rig = Rig(tmp_path, monkeypatch)
+    base = plays()
+    rig.sent = summary(base)
+    assert rig.look(30) == 1
+    v1 = feed.version(json.loads(rig.path.read_text())["game"]["actions"])
+
+    # Restart Collector pointing at the same feed folder.
+    client = PoliteClient(fetcher=rig.fetch, max_retries=1, sleep_fn=lambda _: None)
+    rig.c = c.Collector(
+        tmp_path, rig.feed, client, "espn", clock=lambda: rig.now, monotonic=lambda: rig.seconds
+    )
+    edited = [dict(p) for p in base]
+    edited[1] = play(7, "11:44", "Pullup Jump Shot", "9", (2, 0), **shot(2))
+    for p in edited[2:]:
+        p["homeScore"] = 2
+    rig.sent = summary(edited)
+    assert rig.look(1) == 1
+    v2 = feed.version(json.loads(rig.path.read_text())["game"]["actions"])
+    assert v2 > v1
