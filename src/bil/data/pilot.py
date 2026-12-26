@@ -19,7 +19,6 @@ import duckdb
 
 from bil.data.pilot_check import (
     CONTROL_CHECK,
-    check_build,
     check_seasons,
     control_conflicts,
     ownership_coverage,
@@ -68,7 +67,7 @@ from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_g
 from bil.data.pilot_recovery import (
     SOURCE_REPAIR,
     Inputs,
-    corrected_snapshot,
+    check_recovered_build,
     load_evidence,
     recover,
     recovery_log,
@@ -305,6 +304,7 @@ def _build_game(
     conditional: bool = False,
     clock_offer: ClockOffer | None = None,
     extra_labels: tuple[str, ...] = (),
+    dead_ball_box_credit: bool = False,
 ) -> Rows:
     kind = GAME_PREFIXES[game.game_id[:3]]
     cross = cross or CrossFeed()
@@ -475,6 +475,7 @@ def _build_game(
                         report,
                         control_ownership,
                         HEAVE_VERSION in parser_version,  # team_heaves (#191)
+                        dead_ball_box_credit,
                     )
                 return Reconstruction(
                     result.events,
@@ -700,6 +701,18 @@ def _build_game(
                 "same_clock_box_credit",
                 f"{recredited} scores credited to another lineup state at the same clock "
                 "to match box plus-minus",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+        dead_ball_recredited = sum(
+            row["attribution_rule"] == "dead_ball_presub_box_credit"
+            for row in rows["score_allocation"]
+        )
+        if dead_ball_recredited:
+            labels.append("dead_ball_presub_box_credit")
+            warning = GameIssue(
+                "dead_ball_presub_box_credit",
+                f"{dead_ball_recredited} dead-ball free throw scores credited to an earlier "
+                "pre-substitution lineup state at the same clock to match box plus-minus",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         unresolved = sum(row["status"] == "unresolved" for row in rows["possession"])
@@ -1028,6 +1041,7 @@ def _season_games(
                         conditional=conditional,
                         clock_offer=offer,
                         extra_labels=extra_labels,
+                        dead_ball_box_credit=inputs.dead_ball_box_credit,
                     )
 
                 inputs = Inputs(
@@ -1370,8 +1384,9 @@ def main() -> None:
     )
     args = cli.parse_args()
     if args.action == "check":
-        with corrected_snapshot(args.output_dir, args.snapshot_dir, args.recovery) as snapshot_dir:
-            results = check_build(args.output_dir, snapshot_dir, conditional=args.conditional_v3)
+        results = check_recovered_build(
+            args.output_dir, args.snapshot_dir, args.recovery, conditional=args.conditional_v3
+        )
         failed = {name: count for name, count in results.items() if count}
         for name, count in results.items():
             print(f"{'FAIL' if count else 'ok  '} {name}: {count}")

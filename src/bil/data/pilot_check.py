@@ -143,9 +143,7 @@ CHECKS = {
         join event_actor x on x.game_id = a.game_id and x.seq = a.seq and x.role = 'shooter'
         join sides s on s.game_id = a.game_id and s.stint_seq = a.credited_stint_seq
         where not ((a.scoring_team_id = s.home_team and list_contains(s.home_ids, x.player_id))
-                or (a.scoring_team_id = s.away_team and list_contains(s.away_ids, x.player_id)))
-          and not (a.possession_reason = 'unassigned_dead_ball'
-                   and a.attribution_rule = 'same_clock_box_credit')""",
+                or (a.scoring_team_id = s.away_team and list_contains(s.away_ids, x.player_id)))""",
     "shooters_on_court": """
         select count(*) from event_actor x where x.role = 'shooter' and not exists (
           select 1 from sides s where s.game_id = x.game_id

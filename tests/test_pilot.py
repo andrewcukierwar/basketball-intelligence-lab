@@ -673,6 +673,65 @@ def test_box_credit_search_moves_only_same_clock_credit(monkeypatch: pytest.Monk
     assert choose_box_credits(pm, roster, [], [choice]) == [(choice, events[1])]
 
 
+def test_dead_ball_presub_same_clock_states_and_score_and_events() -> None:
+    """Exempt dead-ball FTs admit only earlier pre-sub same-clock states, never post-shot ones."""
+    from bil.data.pilot_normalize import TimedEvent, same_clock_states, score_and_events
+
+    pre_sub = ((1, 2, 3, 4, 5), (21, 22, 23, 24, 25))
+    at_shot = ((1, 2, 3, 4, 6), (21, 22, 23, 24, 25))
+    post_shot = ((1, 2, 3, 7, 6), (21, 22, 23, 24, 25))
+    foul = Event(1, 6, 1, 600, {}, {})
+    shot = Event(2, 3, 1, 600, {}, {100: 1, 200: 0}, team_id=100, player1_id=6)
+    shot.is_technical_ft = True  # type: ignore[attr-defined]
+    after = Event(3, 8, 1, 600, {}, {100: 1, 200: 0})
+    timed = [
+        TimedEvent(foul, 1, 600_000, 120_000, pre_sub),  # type: ignore[arg-type]
+        TimedEvent(shot, 2, 600_000, 120_000, at_shot),  # type: ignore[arg-type]
+        TimedEvent(after, 3, 600_000, 120_000, post_shot),  # type: ignore[arg-type]
+    ]
+    # Strict requires shooter (6) on court -> includes at_shot and post_shot, excludes pre_sub.
+    strict = same_clock_states(timed, 1, 0, 6, require_shooter=True)
+    assert [s.lineups for s in strict] == [at_shot, post_shot]
+    # Exempt pre-sub mode admits pre_sub and at_shot, and strictly excludes post_shot.
+    presub = same_clock_states(timed, 1, 0, 6, require_shooter=False)
+    assert [s.lineups for s in presub] == [pre_sub, at_shot]
+
+    # score_and_events populates exempt_choices with pre_sub while strict choices omit it.
+    game = GameBox("0040200141", date(2003, 4, 19), 100, 200, 1, 0)
+    roster = {p: PlayerBox(100, 0, 0) for p in (1, 2, 3, 4, 5, 6, 7)}
+    roster.update({p: PlayerBox(200, 0, 0) for p in (21, 22, 23, 24, 25)})
+    raw = {
+        n: RawEvent(
+            {
+                "GAME_ID": game.game_id,
+                "EVENTNUM": str(n),
+                "PERIOD": "1",
+                "PCTIMESTRING": "10:00",
+                "PLAYER1_ID": "6" if n == 2 else "0",
+                "PLAYER1_TEAM_ID": "100" if n == 2 else "",
+                "PLAYER2_ID": "0",
+                "PLAYER2_TEAM_ID": "",
+                "PLAYER3_ID": "0",
+                "PLAYER3_TEAM_ID": "",
+            },
+            [n],
+        )
+        for n in (1, 2, 3)
+    }
+    _, _, _, _, _, choices, exempt_choices = score_and_events(
+        timed,
+        raw,
+        {"game_id": game.game_id, "stream_revision": 1},
+        game,
+        roster,
+        {1: 1, 2: 2, 3: 3},
+        {},
+        "art",
+    )
+    assert [s.lineups for s in choices[0].options] == [at_shot, post_shot]
+    assert [s.lineups for s in exempt_choices[0].options] == [pre_sub, at_shot]
+
+
 def test_minutes_tolerance_grows_with_truncated_substitution_clocks() -> None:
     from bil.data.pilot_normalize import reconcile_minutes
 
@@ -785,23 +844,6 @@ def test_check_build_passes_synthetic_output_and_catches_defects(tmp_path: Path)
     assert moved["credited_lineup_contains_shooter"] == 1
     assert moved["shooters_on_court"] == 1
     assert "control_events_match_possession_offense" not in moved
-
-    # Exempt dead-ball FTs (technical/flagrant) credited via same_clock_box_credit may credit
-    # the pre-substitution lineup without containing the newly subbed-in shooter, while
-    # shooters_on_court still holds and non-dead-ball or scoring_event_lineup rows still fail.
-    dead_alloc = dict(rows["score_allocation"][1])
-    dead_alloc["possession_seq"] = None
-    dead_alloc["possession_reason"] = "unassigned_dead_ball"
-    dead_alloc["attribution_rule"] = "same_clock_box_credit"
-    saved_alloc = rows["score_allocation"][1]
-    rows["score_allocation"][1] = dead_alloc
-    exempt_credit = check_build(build(roster, "exempt-credit"), tmp_path / "exempt-credit-snapshot")
-    assert exempt_credit["credited_lineup_contains_shooter"] == 0
-    assert exempt_credit["shooters_on_court"] == 1
-    dead_alloc["attribution_rule"] = "scoring_event_lineup"
-    non_fallback = check_build(build(roster, "non-fallback"), tmp_path / "non-fallback-snapshot")
-    assert non_fallback["credited_lineup_contains_shooter"] == 1
-    rows["score_allocation"][1] = saved_alloc
 
     # #138: an away field-goal attempt inside the accepted home Q2 possession is a violation
     # for a build made with the rule, and is reported without failing an older build.

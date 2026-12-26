@@ -593,3 +593,106 @@ def test_check_verifies_box_corrections_without_touching_the_snapshot(
     (tmp_path / "box.parquet").write_bytes(b"rebuilt")
     with pytest.raises(ValueError, match="not the ones"):
         pr.corrected_snapshot(output, snapshot, tmp_path).__enter__()
+
+
+def test_dead_ball_presub_fallback_only_runs_when_strict_fails_and_is_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Recovery enables dead_ball_box_credit only after strict attempts fail, and verifies it."""
+    seen_flags: list[bool] = []
+
+    def build_fail_until_dead_ball(given: Inputs) -> Rows:
+        seen_flags.append(given.dead_ball_box_credit)
+        if not given.dead_ball_box_credit:
+            return built(False)
+        rows = built(True, ("accepted",))
+        rows["score_allocation"][0]["attribution_rule"] = "dead_ball_presub_box_credit"
+        return rows
+
+    rows = pr.recover(OUT_OF_ORDER, Evidence(), 2003, build_fail_until_dead_ball)
+    assert seen_flags[0] is False and True in seen_flags
+    assert pr.DEAD_BALL_PRESUB in rows["game_review"][0]["strata"]
+
+    # If a strict attempt already passes, dead_ball_box_credit is never tried.
+    strict_flags: list[bool] = []
+
+    def build_strict_passes(given: Inputs) -> Rows:
+        strict_flags.append(given.dead_ball_box_credit)
+        return built(True, ("accepted",)) if given is not OUT_OF_ORDER else built(False)
+
+    strict_rows = pr.recover(OUT_OF_ORDER, Evidence(), 2003, build_strict_passes)
+    assert strict_rows["game_review"][0]["accepted"] is True
+    assert strict_flags and all(flag is False for flag in strict_flags)
+
+    # check_recovered_build verifies every credited_lineup_contains_shooter row against
+    # manifest listing, unassigned_dead_ball, dead_ball_presub_box_credit, and earlier stint.
+    output = tmp_path / "out"
+    output.mkdir()
+    duckdb.sql(
+        "SELECT '0040200141' AS game_id, '100' AS home_team_id, '200' AS away_team_id"
+    ).write_parquet(str(output / "game.parquet"))
+    duckdb.sql(
+        "SELECT * FROM (VALUES "
+        "('0040200141', 'h1', '100', ['1','2','3','4','5']), "
+        "('0040200141', 'h2', '100', ['1','2','3','4','6']), "
+        "('0040200141', 'a1', '200', ['21','22','23','24','25'])"
+        ") AS t(game_id, lineup_id, team_id, player_ids)"
+    ).write_parquet(str(output / "lineup.parquet"))
+    duckdb.sql(
+        "SELECT * FROM (VALUES "
+        "('0040200141', 1, 1, 2, 'h1', 'a1'), "
+        "('0040200141', 2, 2, 4, 'h2', 'a1')"
+        ") AS t(game_id, stint_seq, start_seq, end_seq, home_lineup_id, away_lineup_id)"
+    ).write_parquet(str(output / "stint.parquet"))
+    duckdb.sql(
+        "SELECT '0040200141' AS game_id, 2 AS seq, 'shooter' AS role, '6' AS player_id"
+    ).write_parquet(str(output / "event_actor.parquet"))
+
+    def write_alloc(stint_seq: int, reason: str, rule: str, listed: bool = True) -> dict[str, int]:
+        duckdb.sql(
+            f"SELECT '0040200141' AS game_id, 2 AS seq, '100' AS scoring_team_id, "
+            f"{stint_seq} AS credited_stint_seq, '{reason}' AS possession_reason, "
+            f"'{rule}' AS attribution_rule"
+        ).write_parquet(str(output / "score_allocation.parquet"))
+        games = (
+            [{"game_id": "0040200141", "code": pr.DEAD_BALL_PRESUB, "detail": "1"}]
+            if listed
+            else []
+        )
+        (output / "manifest.json").write_text(json.dumps({"recovery": {"games": games}}))
+        monkeypatch.setattr(
+            "bil.data.pilot_check.check_build",
+            lambda *_, **__: {"credited_lineup_contains_shooter": 1, "shooters_on_court": 0},
+        )
+        return pr.check_recovered_build(output, tmp_path)
+
+    # Valid pre-sub dead-ball credit (stint 1 < own stint 2) passes cleanly.
+    ok = write_alloc(1, "unassigned_dead_ball", "dead_ball_presub_box_credit", listed=True)
+    assert ok["credited_lineup_contains_shooter"] == 0
+    assert ok["dead_ball_presub_credits_valid"] == 0
+
+    # Non-dead-ball, wrong rule, unlisted game, or non-earlier stint all remain flagged!
+    assert (
+        write_alloc(1, "control_possession", "dead_ball_presub_box_credit")[
+            "credited_lineup_contains_shooter"
+        ]
+        == 1
+    )
+    assert (
+        write_alloc(1, "unassigned_dead_ball", "same_clock_box_credit")[
+            "credited_lineup_contains_shooter"
+        ]
+        == 1
+    )
+    assert (
+        write_alloc(1, "unassigned_dead_ball", "dead_ball_presub_box_credit", listed=False)[
+            "credited_lineup_contains_shooter"
+        ]
+        == 1
+    )
+    assert (
+        write_alloc(2, "unassigned_dead_ball", "dead_ball_presub_box_credit")[
+            "credited_lineup_contains_shooter"
+        ]
+        == 1
+    )

@@ -387,9 +387,9 @@ def same_clock_states(
     The pool is every event at the same period and elapsed time, plus the next event, which
     carries the state after a substitution that ends the clock group. When ``require_shooter``
     is true (all non-exempt scoring events), only states with the shooter on court for the
-    scoring side qualify. Exempt dead-ball free throws (technical and flagrant) permit
-    substitutions before the shot while the official box score can still credit the lineup on
-    court when the foul occurred.
+    scoring side qualify. When ``require_shooter`` is false (opt-in recovery for exempt
+    technical and flagrant free throws), only earlier same-clock states (``other.seq < item.seq``)
+    plus ``item`` itself are admitted, never post-shot lineups.
     """
     item = events[index]
 
@@ -403,11 +403,18 @@ def same_clock_states(
     while high + 1 < len(events) and same(events[high + 1]):
         high += 1
     pool = events[low : high + 1]
-    if high + 1 < len(events) and events[high + 1].source.period == item.source.period:
+    if (
+        require_shooter
+        and high + 1 < len(events)
+        and events[high + 1].source.period == item.source.period
+    ):
         pool.append(events[high + 1])
     states: dict[Lineups, TimedEvent] = {}
     for other in pool:
-        if not require_shooter or shooter in other.lineups[side]:
+        if require_shooter:
+            if shooter in other.lineups[side]:
+                states.setdefault(other.lineups, other)
+        elif other.seq <= item.seq:
             states.setdefault(other.lineups, other)
     return tuple(states.values())
 
@@ -767,6 +774,7 @@ def normalize_game(
     report: dict[str, int] | None = None,
     control_ownership: bool = False,
     team_heaves: bool = False,
+    dead_ball_box_credit: bool = False,
 ) -> Rows:
     """Normalize one game's parsed stream into the canonical pilot tables.
 
@@ -774,6 +782,12 @@ def normalize_game(
     field-goal attempt or turnover by the other team is left unresolved, as one that a score
     contradicts is. ``report`` then counts as ``control_conflicts`` the possessions left
     unresolved by control evidence alone, not those a score also contradicts.
+
+    With ``dead_ball_box_credit`` (#941, opt-in recovery fallback only), if strict
+    shooter-on-court same-clock box-credit search finds no match, exempt technical and flagrant
+    free throws may also consider earlier same-clock lineup states before a pre-shot
+    substitution; any credit moved to a lineup without the shooter is labeled
+    ``dead_ball_presub_box_credit``.
     """
     scope: Row = {"game_id": game.game_id, "stream_revision": 1}
     teams = game.home_id, game.away_id
@@ -823,10 +837,15 @@ def normalize_game(
                 for seq in control_conflicts - score_conflicts
             )
     reconcile_minutes(minutes, roster, truncated_boundaries(events, raw))
-    for choice, option in choose_box_credits(pm, roster, choices, exempt_choices):
+    fallback = exempt_choices if dead_ball_box_credit else None
+    for choice, option in choose_box_credits(pm, roster, choices, fallback):
         allocation = allocations[choice.allocation]
         allocation["credited_stint_seq"] = by_stint[option.seq]
-        allocation["attribution_rule"] = "same_clock_box_credit"
+        shooter = getattr(choice.current.source, "player1_id", None)
+        if shooter not in option.lineups[choice.side]:
+            allocation["attribution_rule"] = "dead_ball_presub_box_credit"
+        else:
+            allocation["attribution_rule"] = "same_clock_box_credit"
     return {
         "event": canonical,
         "event_actor": actors,
