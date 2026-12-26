@@ -235,3 +235,17 @@ def test_tenure_recent_production_and_gaps_use_only_observed_appearances():
     np.testing.assert_allclose(first[:, col("short_pts")], 10 * (pts - 0.225 * poss) / (poss + 200))
     next_day = h.before(START + 11).x[:, -len(model.ACTIVITY) :]
     np.testing.assert_allclose(next_day[:, col("gap_2")], 0)
+
+
+def test_separate_prior_weights_precede_the_lineup_update():
+    logs = box([START, START + 3, START + 5])
+    m = model.Estimator(IDS, logs)
+    m.season(2009, fit.blocks(2009, panel([START + 3, START + 5]), IDS), set())
+    m.season(2010, fit.blocks(2010, panel([START + 365]), IDS), set())
+    day = START + 730
+    x = m.history.preview(day).x
+    snap = m.season(2011, fit.blocks(2011, panel([day]), IDS), {day})[day]
+    raw = x @ m.coefficients[2011][0]
+    expected = (raw - raw.mean(axis=0)) * np.array([1.02, 0.85])
+    np.testing.assert_allclose(snap.prior, expected, atol=1e-12)
+    assert not np.allclose(snap.prior, snap.adaptive)

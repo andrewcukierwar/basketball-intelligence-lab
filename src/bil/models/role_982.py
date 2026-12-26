@@ -19,6 +19,7 @@ from bil.models import bil_xrapm_pure as pure
 Float = NDArray[np.float64]
 Ints = NDArray[np.int64]
 FILTER_START = 2010
+BOX_WEIGHT = (1.02, 0.85)  # offense and defense, chosen on development seasons
 # Keep #859's context and exact Gaussian update. Zero all team variances so
 # no score is credited to a franchise (including in the posterior covariance).
 RULES = replace(
@@ -26,9 +27,11 @@ RULES = replace(
     entry_team=0.0,
     season_team=0.0,
     day_team=0.0,
-    entry_offense=0.6,
+    entry_offense=0.35,
     entry_defense=1.4,
-    shrink=0.90,
+    day_offense=1e-4,
+    season_offense=0.05,
+    trade_offense=0.00335,
 )
 TREND = (0, 1, 2, 9, 11, 12, 14, 18, 19, 21)
 BASE = 28 + len(TREND)
@@ -395,8 +398,8 @@ class Estimator:
             today = grouped.get(day, [])
             form = self.history.before(day) if today else self.history.preview(day)
             if year >= FILTER_START:
-                rich = RULES.shrink * (form.x @ beta)
-                plain = RULES.shrink * (form.x[:, :BASE] @ reduced)
+                rich = (form.x @ beta) * BOX_WEIGHT
+                plain = (form.x[:, :BASE] @ reduced) * BOX_WEIGHT
                 adaptive, fixed, basic = self.adaptive, self.fixed, self.basic
                 if not today:
                     # A requested date without observations must be a read-only query.
