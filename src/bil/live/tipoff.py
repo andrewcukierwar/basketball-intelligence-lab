@@ -24,7 +24,7 @@ import os
 import tempfile
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -68,6 +68,7 @@ class Lineups:
     source: str
     games: Mapping[str, Any]
     sha256: str
+    inactive: Mapping[str, Any] = field(default_factory=dict)
 
     @classmethod
     def read(cls, path: Path) -> Lineups:
@@ -77,8 +78,15 @@ class Lineups:
             observed = datetime.fromisoformat(sent["observed_utc"])
             if not isinstance(sent["games"], dict):
                 raise TypeError("games is not an object")
+            raw_inactive = {} if sent.get("inactive") is None else sent["inactive"]
+            if not isinstance(raw_inactive, dict):
+                raise TypeError("inactive is not an object")
             made = cls(
-                observed, str(sent["source"]), sent["games"], hashlib.sha256(raw).hexdigest()
+                observed,
+                str(sent["source"]),
+                sent["games"],
+                hashlib.sha256(raw).hexdigest(),
+                raw_inactive,
             )
         except (OSError, ValueError, KeyError, TypeError) as error:
             raise TipoffError(f"cannot read the lineups: {error}") from error
@@ -97,6 +105,27 @@ def fives(sent: Any, home: str, away: str) -> Five | None:
         return None
     found = {t: tuple(v) for t, v in sent.items()}
     return found if len({p for v in found.values() for p in v}) == 10 else None
+
+
+def inactives(sent: Any, home: str, away: str, both: Five) -> Five | None:
+    """Both teams' official inactive players, or None if malformed or conflicting with ``both``."""
+    if sent is None:
+        return {home: (), away: ()}
+    if not isinstance(sent, dict) or not set(sent).issubset({home, away}):
+        return None
+    starters = {p for v in both.values() for p in v}
+    found: dict[str, tuple[int, ...]] = {}
+    seen: set[int] = set()
+    for team in (home, away):
+        ids = sent.get(team, [])
+        if not isinstance(ids, list) or not all(type(p) is int and p > 0 for p in ids):
+            return None
+        unique = set(ids)
+        if unique & starters or unique & seen:
+            return None
+        seen.update(unique)
+        found[team] = tuple(sorted(unique))
+    return found
 
 
 def usable(slate: Sequence[Mapping[str, Any]], lineups: Lineups, now: datetime) -> tuple[dict[str, Five], dict[str, str]]:  # noqa: E501  # fmt: skip
@@ -169,11 +198,21 @@ _PANEL = (
 
 
 def forecast(
-    prepared: joint.Prepared, shared: Any, state: Fives, take: Mapping[str, Five], model: str
+    prepared: joint.Prepared,
+    shared: Any,
+    state: Fives,
+    take: Mapping[str, Five],
+    model: str,
+    inactive: Mapping[str, Five] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """The model's forecast before and after the fives. Only these games' minutes change."""
+    """The model's forecast before and after the fives (and optional inactive lists)."""
     changed = {
-        (int(game), team): state.minutes(team, shared.minutes[int(game), team], five)
+        (int(game), team): state.minutes(
+            team,
+            shared.minutes[int(game), team],
+            five,
+            (inactive or {}).get(game, {}).get(team),
+        )
         for game, both in take.items()
         for team, five in both.items()
     }
@@ -197,9 +236,12 @@ def keep(
 ) -> tuple[Path | None, str | None]:
     """Write one receipt, whole or not at all, unless it repeats the game's newest or is ``late``.
 
-    Fives that change and change back are written each time, so the newest receipt always stands.
+    Fives or inactive lists that change and change back are written each time, so the newest
+    receipt always stands.
     """
-    said = json.dumps([row["model"], row["pass"], row["fives"]], sort_keys=True)
+    said = json.dumps(
+        [row["model"], row["pass"], row["fives"], row.get("inactive") or {}], sort_keys=True
+    )
     digest = hashlib.sha256(said.encode()).hexdigest()[:12]
     earlier = sorted(folder.glob(f"{game}-*.json"))
     if earlier and earlier[-1].stem.endswith(digest):
@@ -248,13 +290,23 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
     slate = todays(last)
     sent = Lineups.read(lineups / f"{day.isoformat()}.json")
     take, skip = usable(slate, sent, now)
+    by_id = {g["game_id"]: g for g in slate}
+    ruled_out: dict[str, Five] = {}
+    for game in list(take):
+        g = by_id[game]
+        parsed = inactives(sent.inactive.get(game), g["home"], g["away"], take[game])
+        if parsed is None:
+            del take[game]
+            skip[game] = "malformed inactive list"
+        else:
+            ruled_out[game] = parsed
     made: list[str] = []
     if not take:
         return {"written": made, "skipped": skip}
     shared = live.load(last / "shared.pkl")
     panels = [p for p in sorted((last / PANELS).glob("*.npz")) if p.stem >= SINCE]
     state = taught(panels, shared.minutes, day)
-    rows = forecast(live.load(night / "prepared.pkl"), shared, state, take, c.model)
+    rows = forecast(live.load(night / "prepared.pkl"), shared, state, take, c.model, ruled_out)
     digest = sha256_file(last / "shared.pkl")
     tips = {g["game_id"]: datetime.fromisoformat(g["tip"]) for g in slate}
     for game, row in rows.items():
@@ -277,6 +329,7 @@ def run(c: Config, lineups: Path, now: datetime, clock: Any = None) -> dict[str,
             "lineups": {"observed_utc": sent.observed.isoformat(), "source": sent.source,
                         "sha256": sent.sha256},
             "fives": {t: sorted(v) for t, v in take[game].items()},
+            "inactive": {t: list(v) for t, v in ruled_out[game].items()},
             "odds_left_off": round(state.odds, 4), **row,
         }, late)  # fmt: skip
         if reason:

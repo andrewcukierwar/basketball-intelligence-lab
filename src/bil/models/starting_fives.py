@@ -38,15 +38,26 @@ class Fives:
         return len(recent) >= FEWEST and sum(recent) >= REGULAR * len(recent)
 
     def minutes(
-        self, team: str, projected: Mapping[int, float], five: Collection[int] | None
+        self,
+        team: str,
+        projected: Mapping[int, float],
+        five: Collection[int] | None,
+        inactive: Collection[int] | None = None,
     ) -> dict[int, float]:
-        """``projected`` given the official ``five``; unchanged unless it names exactly five."""
+        """``projected`` given the official ``five`` and optional ``inactive`` list.
+
+        Unchanged unless ``five`` names exactly five distinct players. Players on ``inactive``
+        who are not in ``five`` get zero minutes before renormalizing to ``TEAM``.
+        """
         if five is None or len(set(five)) != 5:
             return dict(projected)
+        ruled_out = set(inactive) - set(five) if inactive else set()
         out = {}
         for player, amount in projected.items():
             if player in five:
                 out[player] = max(amount, FLOOR)
+            elif player in ruled_out:
+                out[player] = 0.0
             else:
                 out[player] = amount * (self.odds if self.regular(team, player) else 1.0)
         for player in five:

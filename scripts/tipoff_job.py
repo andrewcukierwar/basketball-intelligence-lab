@@ -9,7 +9,7 @@ reads passes made by the same code. It saves the fives of the NBA's daily lineup
 One file on stats.nba.com has the lineups of all games of a day. A team's lineup is first
 "Expected", a guess that is not used, and later "Confirmed", then with every player marked active or
 inactive. ``DIR/<day>.json`` keeps the confirmed fives and the inactive players, and ``DIR/objects``
-every answer unchanged. The forecast uses the fives only.
+every answer unchanged. The forecast uses both the confirmed fives and the inactive list.
 
 Requests go through ``bil.data.local_capture.PoliteClient`` with the repository's shared headers
 (ADR-0051). A missing or failed answer clears stale fives for this look and is tried again on the

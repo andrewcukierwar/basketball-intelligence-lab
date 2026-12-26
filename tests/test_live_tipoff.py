@@ -23,12 +23,17 @@ FIVES = {HOME: [1, 2, 3, 4, 5], AWAY: [11, 12, 13, 14, 15]}
 SLATE = [{"game_id": GAME, "home": HOME, "away": AWAY, "tip": TIP.isoformat()}]
 
 
-def lineups(folder: Path, games: Any, observed: datetime = NOW) -> t.Lineups:
+def lineups(folder: Path, games: Any, observed: datetime = NOW, inactive: Any = None) -> t.Lineups:
     folder.mkdir(exist_ok=True)
     path = folder / "2026-12-23.json"
-    path.write_text(
-        json.dumps({"observed_utc": observed.isoformat(), "source": "test", "games": games})
-    )
+    body: dict[str, Any] = {
+        "observed_utc": observed.isoformat(),
+        "source": "test",
+        "games": games,
+    }
+    if inactive is not None:
+        body["inactive"] = inactive
+    path.write_text(json.dumps(body))
     return t.Lineups.read(path)
 
 
@@ -205,3 +210,48 @@ def test_a_forecast_known_to_be_late_writes_nothing(live: SimpleNamespace) -> No
 def test_the_two_commands_share_one_lock(tmp_path: Path) -> None:
     with t.alone(tmp_path), pytest.raises(t.TipoffError, match="running"), t.alone(tmp_path):
         pass
+
+
+@pytest.mark.parametrize(
+    "sent",
+    [
+        [9],
+        {"1610612739": [9]},
+        {HOME: "bad"},
+        {HOME: [0]},
+        {HOME: [True]},
+        {HOME: [1]},  # overlaps home starter
+        {HOME: [11]},  # overlaps away starter
+        {HOME: [9], AWAY: [9]},  # duplicate across teams
+    ],
+)
+def test_malformed_or_conflicting_inactives_are_refused(sent: Any) -> None:
+    both = {k: tuple(v) for k, v in FIVES.items()}
+    assert t.inactives(sent, HOME, AWAY, both) is None
+
+
+def test_inactive_players_are_zeroed_and_tracked_in_receipts(live: SimpleNamespace) -> None:
+    both = {**FIVES, HOME: [2, 3, 4, 5, 6]}
+    lineups(live.lineups, {GAME: both}, inactive={GAME: {HOME: [1], AWAY: [29]}})
+    found = t.run(live.config, live.lineups, NOW, lambda: NOW + timedelta(minutes=1))
+    (name,) = found["written"]
+    row = json.loads((live.config.output / "tipoff/2026-12-23" / name).read_text())
+    assert row["t30"]["margin"] == 40.0 and row["tipoff"]["margin"] == 0.0
+    assert row["minutes"][HOME]["1"] == 0.0
+    assert sum(row["minutes"][HOME].values()) == pytest.approx(240, abs=0.01)
+    assert row["inactive"] == {HOME: [1], AWAY: [29]}
+
+    # Repeating identical fives + inactive list writes no duplicate receipt.
+    assert (
+        t.run(live.config, live.lineups, NOW, lambda: NOW + timedelta(minutes=2))["written"] == []
+    )
+
+    # Changing only the inactive list writes a new receipt.
+    lineups(live.lineups, {GAME: both}, inactive={GAME: {HOME: [1, 7], AWAY: [29]}})
+    updated = t.run(live.config, live.lineups, NOW, lambda: NOW + timedelta(minutes=3))
+    assert len(updated["written"]) == 1
+
+    # A malformed inactive entry skips only that game instead of crashing.
+    lineups(live.lineups, {GAME: both}, inactive={GAME: {HOME: [2]}})
+    bad = t.run(live.config, live.lineups, NOW, lambda: NOW + timedelta(minutes=4))
+    assert bad["written"] == [] and "inactive" in bad["skipped"][GAME]

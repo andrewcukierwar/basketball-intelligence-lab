@@ -258,6 +258,18 @@ def test_low_and_unlisted_starters_get_a_starters_share() -> None:
     assert out[5] / out[1] == pytest.approx(18 / 40)
 
 
+def test_official_inactive_players_get_zero_minutes_without_touching_starters() -> None:
+    f = taught()
+    given = {1: 36.0, 2: 34.0, 3: 30.0, 4: 30.0, 5: 30.0, 6: 40.0, 7: 40.0}
+    baseline = f.minutes("1", given, {2, 3, 4, 5, 6})
+    assert f.minutes("1", given, {2, 3, 4, 5, 6}, inactive=()) == baseline
+    out = f.minutes("1", given, {2, 3, 4, 5, 6}, inactive={1, 7, 2})
+    assert sum(out.values()) == pytest.approx(240)
+    assert out[1] == 0.0 and out[7] == 0.0
+    assert out[2] > 0.0  # a confirmed starter is never zeroed even if defensively overlapping
+    assert out[6] > baseline[6]  # remaining active players absorb the inactive minutes
+
+
 def game(i: int, day: date, season: int = 2024) -> Any:
     return SimpleNamespace(
         game_id=i, day=day, season=season, home_team="1610612737", away_team="1610612738",
