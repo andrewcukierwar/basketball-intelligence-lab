@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 HINDSIGHT = "What happened in finished games. Not a rating and not a forecast: never use it as one."
 PRIVATE = "For private use only: the salary file has no license. Do not publish it or pass it on."
-WITHHELD = "Payrolls are not shared with assistants unless BILL_SHARE_PAYROLLS=1 is set."
+WITHHELD = "Payrolls are withheld because BILL_SHARE_PAYROLLS=0 is set."
 NAMED = ("id", "day", "as_of", "model", "version", "label", "synthetic")
 #: What every edition states; a made-up one has no export to name
 PROVEN = ("manifest_sha256", *NAMED)
@@ -204,14 +204,15 @@ def simulate_trade(
     ],
 ) -> dict[str, Any]:
     """What a trade does to each team's wins now and in the next five seasons, with 80% ranges, and
-    to payrolls if this computer's owner shares them. Every move of the trade must be listed. Past trades moved
-    only about three quarters of what ratings say, and less lately; the numbers allow for the first."""
+    to payrolls (set BILL_SHARE_PAYROLLS=0 to withhold payrolls). Every move of the trade must be
+    listed. Past trades moved only about three quarters of what ratings say, and less lately; the
+    numbers allow for the first."""
 
     def made(edition: str | None) -> dict[str, Any]:
         found = _dict(api.trade([f"{m.player}:{m.team}" for m in moves], [], edition))
         if not found["payrolls"]:
             return found
-        if os.environ.get("BILL_SHARE_PAYROLLS") != "1":
+        if os.environ.get("BILL_SHARE_PAYROLLS") == "0":
             return found | {"payrolls": [], "salaries": WITHHELD}
         return found | {"salaries": f"{found['salaries']}. {PRIVATE}"}
 

@@ -9,11 +9,11 @@ is retried and no redirect is followed. ``OUT/report.json`` gets the status, the
 times and a few harmless headers. Answers, error texts and other headers are not kept, since they can
 hold cookies or this machine's address.
 
-**When it stops.** Each host's robots.txt is read first, and an address that it closes is not asked
-for. If the file cannot be read, the host is not asked at all. If it is refused with 401 or 403, the
-maintainer can add ``--robots-refused-ok`` (RFC 9309 reads a refused file as no rules). After one 429, or two answers of
-401 or 403 over either protocol, the host is left alone. Two timeouts end one protocol only, because
-the difference between the protocols is what the check is for.
+**When it stops.** Each host's robots.txt is read first per RFC 9309: an explicit Disallow rule
+is respected, while a 4xx response (401, 403, 404, 410) means no disallow rules. After one 429
+(rate limit), the host is left alone. Individual 401/403 endpoint responses are recorded without
+aborting the rest of the diagnostic matrix. Two timeouts end one protocol only, because the
+difference between the protocols is what the check is for.
 """
 
 from __future__ import annotations
@@ -189,15 +189,13 @@ class Rules:
         return re.match(body + ("$" if rule.endswith("$") else ""), path) is not None
 
 
-def rules(result: Result, refused_ok: bool) -> tuple[Rules | None, str]:
-    """The host's rules, or None if they cannot be known, and what was found."""
+def rules(result: Result) -> tuple[Rules | None, str]:
+    """The host's rules per RFC 9309, or None if unavailable (5xx / transport error)."""
     text = result["body"].decode("utf-8", errors="replace").removeprefix("\ufeff")
     if result["curl_exit"]:
         return None, "not readable"
-    if result["status"] in (404, 410):
-        return Rules(""), "no such file"
-    if result["status"] in (401, 403) and refused_ok:
-        return Rules(""), "refused, asked anyway"
+    if result["status"] in (401, 403, 404, 410):
+        return Rules(""), "no such file" if result["status"] in (404, 410) else "no rules (refused)"
     page = "html" in result["headers"].get("content-type", "").lower() or text.lstrip()[:1] in (
         "<",
         "{",
@@ -217,10 +215,9 @@ def route() -> str:
 def matrix(
     asker: Callable[[str, str], Result] = ask,
     sleep: Callable[[float], None] = time.sleep,
-    robots_refused_ok: bool = False,
 ) -> list[Result]:
     rows: list[Result] = []
-    refusals: Counter[str] = Counter()
+    rate_limited: set[str] = set()
     timeouts: Counter[tuple[str, str]] = Counter()
     known: dict[str, Rules | None] = {}
 
@@ -233,19 +230,20 @@ def matrix(
 
     for host in dict.fromkeys(urlsplit(u).netloc for u, _, _ in ADDRESSES.values()):
         r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2")
-        known[host], r["verdict"] = rules(r, robots_refused_ok)
-        refusals[host] += r["status"] in REFUSED
+        known[host], r["verdict"] = rules(r)
+        if r["status"] == SLOW_DOWN:
+            rate_limited.add(host)
     for protocol in PROTOCOLS:
         for name, (url, part, sign) in ADDRESSES.items():
             host = urlsplit(url).netloc
             allowed = known[host]
             why = None
-            if allowed is None:
+            if host in rate_limited:
+                why = "not asked: rate limited"
+            elif allowed is None:
                 why = "not asked: robots.txt not readable"
             elif not allowed.allow(url):
                 why = "closed by robots.txt"
-            elif refusals[host] >= ENOUGH:
-                why = "not asked: host refuses"
             elif timeouts[host, protocol] >= ENOUGH:
                 why = "not asked: no answers"
             if why:
@@ -255,7 +253,8 @@ def matrix(
             r["verdict"] = judge(r, part, sign)
             if r["verdict"] == "works" and SPOKEN.get(str(r["spoke"])) != protocol:
                 r["verdict"] = "works, but over another protocol"
-            refusals[host] += ENOUGH if r["status"] == SLOW_DOWN else r["verdict"] == "refused"
+            if r["status"] == SLOW_DOWN:
+                rate_limited.add(host)
             timeouts[host, protocol] += r["verdict"] in ("timeout", "no whole answer")
     for r in rows:
         r.pop("body", None)
@@ -277,11 +276,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("out", type=Path, help="a new folder for the report")
     parser.add_argument("--confirm-maintainer-run", action="store_true")
-    parser.add_argument(
-        "--robots-refused-ok",
-        action="store_true",
-        help="also ask a host whose robots.txt is refused",
-    )  # noqa: E501
     a = parser.parse_args(argv)
     guard(os.environ, a.confirm_maintainer_run, what="address check")
     used = route()
@@ -291,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "HTTP2" not in curl:
         raise SystemExit("This machine's curl does not speak HTTP/2.")
     a.out.mkdir(parents=True)
-    rows = matrix(robots_refused_ok=a.robots_refused_ok)
+    rows = matrix()
     write_json(a.out / "report.json", {"system": platform.platform(), "interface": used, "curl": curl.splitlines()[:1], "rows": rows})  # noqa: E501  # fmt: skip
     print(show(rows))
 

@@ -61,15 +61,25 @@ def test_each_address_is_asked_once_per_protocol_and_spaced() -> None:
     assert not any("body" in r for r in rows) and "works" in n.show(rows)
 
 
-@pytest.mark.parametrize(("status", "times"), [(403, 2), (401, 2), (429, 1)])
-def test_a_host_that_refuses_is_left_alone_over_both_protocols(status: int, times: int) -> None:
+def test_a_429_stops_the_host_over_both_protocols() -> None:
+    def reply(url: str, protocol: str) -> dict[str, Any]:
+        return answer(429, b"Slow down") if "/liveData/" in url else good(url, protocol)
+
+    rows, asked, _ = run(reply)
+    assert (live(asked, "HTTP/2"), live(asked, "HTTP/1.1")) == (1, 0)
+    assert sum(r["verdict"] == "not asked: rate limited" for r in rows) == 5
+    assert sum(r["verdict"] == "works" for r in rows) == 12  # the other host goes on
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_401_and_403_are_recorded_without_aborting_the_matrix(status: int) -> None:
     def reply(url: str, protocol: str) -> dict[str, Any]:
         return answer(status, b"Access Denied") if "/liveData/" in url else good(url, protocol)
 
     rows, asked, _ = run(reply)
-    assert (live(asked, "HTTP/2"), live(asked, "HTTP/1.1")) == (times, 0)
-    assert sum(r["verdict"] == "not asked: host refuses" for r in rows) == 6 - times
-    assert sum(r["verdict"] == "works" for r in rows) == 12  # the other host goes on
+    assert (live(asked, "HTTP/2"), live(asked, "HTTP/1.1")) == (3, 3)
+    assert sum(r["verdict"] == "refused" for r in rows) == 6
+    assert sum(r["verdict"] == "works" for r in rows) == 12
 
 
 def test_timeouts_end_one_protocol_only() -> None:
@@ -82,24 +92,30 @@ def test_timeouts_end_one_protocol_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("bad", "asked_anyway"),
+    ("bad", "asked_count", "first_verdict"),
     [
-        (answer(403, b"Access Denied"), True), (answer(401), True), (answer(429), False), (answer(503), False),
-        (answer(0, b"", 28), False), (answer(200, ROBOTS, 28), False), (answer(403, b"", 28), False),
-        (answer(200, b"<title>Access Denied</title>"), False), (answer(302), False),
-        ({**answer(200, b"Access Denied"), "headers": {"content-type": "text/html"}}, False),
+        (answer(403, b"Access Denied"), 20, "no rules (refused)"),
+        (answer(401), 20, "no rules (refused)"),
+        (answer(404), 20, "no such file"),
+        (answer(429), 2, "not readable"),
+        (answer(503), 2, "not readable"),
+        (answer(0, b"", 28), 2, "not readable"),
+        (answer(200, ROBOTS, 28), 2, "not readable"),
+        (answer(403, b"", 28), 2, "not readable"),
+        (answer(200, b"<title>Access Denied</title>"), 2, "not readable"),
+        (answer(302), 2, "not readable"),
+        ({**answer(200, b"Access Denied"), "headers": {"content-type": "text/html"}}, 2, "not readable"),
     ],
 )  # fmt: skip
-def test_unknown_rules_mean_no_requests(bad: dict[str, Any], asked_anyway: bool) -> None:
+def test_robots_status_follows_rfc_9309(
+    bad: dict[str, Any], asked_count: int, first_verdict: str
+) -> None:
     def reply(url: str, protocol: str) -> dict[str, Any]:
         return dict(bad) if url.endswith("robots.txt") else good(url, protocol)
 
     rows, asked, _ = run(reply)
-    assert len(asked) == 2
-    assert {r["verdict"] for r in rows} == {"not readable", "not asked: robots.txt not readable"}
-    rows, asked, _ = run(reply, robots_refused_ok=True)
-    assert len(asked) == (20 if asked_anyway else 2)
-    assert rows[0]["verdict"] == ("refused, asked anyway" if asked_anyway else "not readable")
+    assert len(asked) == asked_count
+    assert rows[0]["verdict"] == first_verdict
 
 
 def test_missing_rules_and_closed_addresses() -> None:

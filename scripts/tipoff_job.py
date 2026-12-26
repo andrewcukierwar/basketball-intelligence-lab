@@ -11,9 +11,9 @@ One file on stats.nba.com has the lineups of all games of a day. A team's lineup
 inactive. ``DIR/<day>.json`` keeps the confirmed fives and the inactive players, and ``DIR/objects``
 every answer unchanged. The forecast uses the fives only.
 
-It says that it is a program: it never pretends to be a browser. The host may refuse that. After a refusal
-it waits ``WAIT``, stops for the day after ``DAILY`` and altogether after ``DAYS`` days on which every
-answer was a refusal. ``DIR/answers-stats.json`` counts the answers. Delete it to try again.
+Requests go through ``bil.data.local_capture.PoliteClient`` with the repository's shared headers
+(ADR-0051). A missing or failed answer clears stale fives for this look and is tried again on the
+next five-minute tick.
 """
 
 from __future__ import annotations
@@ -28,115 +28,16 @@ from datetime import UTC, date, datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError, URLError
 
 from bil.data import local_capture
 from bil.evaluation import rfc3161_receipts
 from bil.live import tipoff
 from bil.live.steps import Config
 
-HEADERS = {
-    "User-Agent": "lineup-reader/1.0 (automated; private research)",
-    "Accept": "application/json",
-}
-REFUSED = frozenset({401, 403, 429, 451})  # a file that is not there yet may also answer 403
-WAIT, DAILY, DAYS = timedelta(minutes=20), 3, 3
 DAILY_FILE = "https://stats.nba.com/js/data/leaders/00_daily_lineups_{day:%Y%m%d}.json"
 SOURCE = "stats.nba.com daily lineups"
 AHEAD = timedelta(minutes=60)
 Clock = Callable[[], datetime]
-
-
-class StateError(RuntimeError):
-    """The count of answers cannot be read or kept. Nobody is asked then."""
-
-
-def state(path: Path) -> dict[str, dict[str, Any]]:
-    """The answers and refusals of each day, checked in full."""
-    if not path.exists():
-        return {}
-    try:
-        held: dict[str, dict[str, Any]] = json.loads(path.read_text())
-        for day, d in held.items():
-            date.fromisoformat(day)
-            if type(d["answers"]) is not int or d["answers"] < 0 or type(d["refusals"]) is not list:
-                raise TypeError(f"{day} is malformed")
-            for r in d["refusals"]:
-                if datetime.fromisoformat(r["at"]).tzinfo is None:
-                    raise ValueError(f"{day} has a time without a zone")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        raise StateError(f"{path} is damaged: {error!r}") from error
-    return dict(sorted(held.items()))
-
-
-class Door:
-    """Sends the requests, and stops asking when the host refuses."""
-
-    def __init__(self, path: Path, day: date, clock: Clock, fetch: local_capture.Fetcher) -> None:
-        self.path, self.clock, self.fetch, self.held = path, clock, fetch, state(path)
-        self.today = self.held.setdefault(day.isoformat(), {"answers": 0, "refusals": []})
-
-    def over(self) -> bool:
-        days = [d for d in self.held.values() if d["answers"] or d["refusals"]][-DAYS:]
-        return len(days) == DAYS and not any(d["answers"] for d in days)
-
-    def shut(self) -> str | None:
-        if self.over():
-            return f"stopped: only refusals on the last {DAYS} days"
-        said = self.today["refusals"]
-        if len(said) >= DAILY:
-            return "stopped for today: refused"
-        if said and self.clock() - datetime.fromisoformat(said[-1]["at"]) < WAIT:
-            return "waiting after a refusal"
-        return None
-
-    def __call__(
-        self, url: str, headers: Mapping[str, str], timeout: int
-    ) -> local_capture.FetchResponse:
-        if reason := self.shut():
-            raise URLError(reason)
-        # Until the host has answered, the request counts as refused. So a crash, or a count that
-        # cannot be kept, makes the job ask less and never more.
-        row: dict[str, Any] = {"at": self.clock().isoformat(), "url": url, "status": None}
-        self.today["refusals"].append(row)
-        self.save()
-        try:
-            found = self.fetch(url, HEADERS, timeout)
-        except HTTPError as error:
-            if error.code not in REFUSED:
-                self.today["refusals"].remove(row)
-                self.save()
-                raise
-            row["status"] = error.code
-            row["server"] = error.headers.get("Server") if error.headers else None
-            self.save()  # before reading the page, which can hang
-            if self.over():  # the one refusal that needs the maintainer
-                print(
-                    f"the job has stopped: only refusals on {DAYS} days, last {url}",
-                    file=sys.stderr,
-                )
-            try:
-                row["body"] = error.read(600).decode("utf-8", "replace")
-            except (OSError, HTTPException) as broken:
-                row["body"] = f"not read: {broken}"
-            self.save()
-            raise
-        except (OSError, HTTPException):  # no connection: the host said nothing
-            self.today["refusals"].remove(row)
-            self.save()
-            raise
-        self.today["refusals"].remove(row)
-        self.today["answers"] += 1
-        self.save()
-        return found
-
-    def save(self) -> None:
-        new = self.path.with_suffix(".new")
-        try:
-            new.write_text(json.dumps(self.held, indent=1) + "\n")
-            os.replace(new, self.path)
-        except OSError as error:  # not an OSError: the collector takes those for a lost connection
-            raise StateError(f"{self.path} cannot be written: {error}") from error
 
 
 def confirmed(
@@ -248,8 +149,7 @@ def look(
     """What was seen, written and signed. Without a game near its tip it asks nobody."""
     day = clock().astimezone(tipoff.ET).date()
     slate = tipoff.todays(tipoff.newest_pass(c.output, day)[0])
-    door = Door(lineups / "answers-stats.json", day, clock, fetch)
-    client = local_capture.PoliteClient(fetcher=door, max_retries=1)
+    client = local_capture.PoliteClient(fetcher=fetch, max_retries=1)
     seen = collect(slate, day, lineups, client, clock)
     out: dict[str, Any] = {"at": clock().isoformat(timespec="seconds"), "seen": seen}
     if "both fives" in seen.values():
@@ -270,7 +170,7 @@ def main() -> int:
     try:
         with tipoff.alone(a.lineups):
             said = look(Config.load(a.config), a.lineups)
-    except (tipoff.TipoffError, StateError) as reason:
+    except tipoff.TipoffError as reason:
         if "no finished nightly build" in str(reason):  # every night until about 8:40
             return 0
         print(reason, file=sys.stderr)
