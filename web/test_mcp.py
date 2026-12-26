@@ -174,7 +174,7 @@ def test_refuses_an_edition_that_changed(monkeypatch: pytest.MonkeyPatch, tmp_pa
         seal(folder, **named)
 
 
-def test_payrolls_leave_only_when_the_owner_says_so(
+def test_payrolls_are_shared_by_default_and_can_be_withheld(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     file = tmp_path / "pay.csv"
@@ -189,11 +189,11 @@ def test_payrolls_leave_only_when_the_owner_says_so(
             monkeypatch.setenv("BILL_CONTRACTS", own)
         monkeypatch.delenv("BILL_SHARE_PAYROLLS", raising=False)
         found = call("simulate_trade", moves=moves)
-        assert (found["payrolls"], found["salaries"]) == ([], mcp_server.WITHHELD)
-        monkeypatch.setenv("BILL_SHARE_PAYROLLS", "1")
-        found = call("simulate_trade", moves=moves)
         assert found["payrolls"] and found["salaries"].startswith(source)
         assert "private use" in found["salaries"]
+        monkeypatch.setenv("BILL_SHARE_PAYROLLS", "0")
+        found = call("simulate_trade", moves=moves)
+        assert (found["payrolls"], found["salaries"]) == ([], mcp_server.WITHHELD)
 
 
 def test_http_answers_only_this_machine() -> None:

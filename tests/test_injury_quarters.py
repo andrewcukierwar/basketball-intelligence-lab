@@ -61,13 +61,21 @@ def test_a_run_saves_what_is_missing_newest_first_and_only_once(tmp_path: Path) 
     assert later.asked == ["0630PM"]
 
 
-def test_refusals_end_the_run_and_then_the_day(tmp_path: Path) -> None:
+def test_refusals_end_the_run_without_locking_out_the_rest_of_the_day(tmp_path: Path) -> None:
     host = Host(refuse=True)
     for _ in range(5):
         job.run(tmp_path, lambda: NIGHT, host)
-    assert len(host.asked) == job.DAILY
+    assert len(host.asked) == 5
     assert not (tmp_path / "2026-12-26").exists()
-    assert job.run(tmp_path, lambda: NIGHT + timedelta(days=1), Host())["asked"]["1830"] == "saved"
+    assert (
+        job.run(tmp_path, lambda: NIGHT + timedelta(minutes=15), Host())["asked"]["1830"] == "saved"
+    )
+
+
+def test_user_agent_matches_existing_injury_collector() -> None:
+    assert job.HEADERS["User-Agent"] == (
+        "basketball-intelligence-lab/1.0 (private noncommercial research; maintainer-run)"
+    )
 
 
 def test_it_waits_as_long_as_the_host_asks(tmp_path: Path) -> None:
@@ -90,22 +98,27 @@ def test_a_long_wait_goes_on_past_midnight(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("wait", "hours"),
-    [(None, 0), ("172800", 48), ("Sun, 27 Dec 2026 01:35:00 GMT", 2), ("soon", 24),
-     ("Fri, 25 Dec 2026 01:35:00 GMT", 0)],
+    ("wait", "delta"),
+    [
+        (None, timedelta(0)),
+        ("172800", timedelta(hours=48)),
+        ("Sun, 27 Dec 2026 01:35:00 GMT", timedelta(hours=2)),
+        ("soon", timedelta(minutes=5)),
+        ("Fri, 25 Dec 2026 01:35:00 GMT", timedelta(0)),
+    ],
 )  # fmt: skip
-def test_both_forms_of_retry_after_are_read(wait: str | None, hours: int) -> None:
-    assert job.until(wait, NIGHT) == NIGHT + timedelta(hours=hours)
+def test_both_forms_of_retry_after_are_read(wait: str | None, delta: timedelta) -> None:
+    assert job.until(wait, NIGHT) == NIGHT + delta
 
 
-def test_a_redirect_is_a_refusal_and_is_not_followed() -> None:
+def test_off_host_redirect_is_not_followed() -> None:
     asked = []
 
     class Site(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             asked.append(self.path)
             self.send_response(302 if self.path == "/report.pdf" else 404)
-            self.send_header("Location", "/denied")
+            self.send_header("Location", "https://evil.example/denied")
             self.end_headers()
 
         def log_message(self, *_: object) -> None:
@@ -169,7 +182,6 @@ class Answer:
     [
         ({}, None),
         ({"kind": "text/html"}, job.RefusedError),
-        ({"url": "https://example.org/denied"}, job.RefusedError),
         ({"body": b"<html>"}, job.RefusedError),
         ({"length": 999}, OSError),
         ({"body": b"%PDF-1.7 cut", "length": None}, OSError),
@@ -188,7 +200,7 @@ def test_only_a_whole_report_is_accepted(
             job.fetch(URL)
 
 
-def test_only_a_404_means_not_there_yet(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_http_status_classification(monkeypatch: pytest.MonkeyPatch) -> None:
     headers = Message()
     headers["Retry-After"] = "60"
 
@@ -200,6 +212,9 @@ def test_only_a_404_means_not_there_yet(monkeypatch: pytest.MonkeyPatch) -> None
 
     answer(404)
     with pytest.raises(HTTPError):
+        job.fetch(URL)
+    answer(503)
+    with pytest.raises(OSError, match="HTTP 503"):
         job.fetch(URL)
     answer(429)
     with pytest.raises(job.RefusedError) as refused:

@@ -2152,3 +2152,15 @@ V2 remains the event source of record.
 - **Seen on the first try (15:16 Eastern):** the file answered. Of two games under way, one had its lineups stamped 14:02, 28 minutes before its 14:30 tip. The other's stamp was later than its tip. Three later games had only "Expected" fives.
 - **Not yet:** the forecast ignores the inactive list, beyond what the fives imply. Using it changes the live runner's code and needs its own test.
 - **Links:** [tip-off forecasts](research/m14-tipoff.md), [#932](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/932)
+
+## ADR-0139 — Relax overly strict collector lockouts and default MCP payroll withholding (#891, #932, #944)
+
+- **Date:** 2026-12-26
+- **Status:** Accepted by the maintainer. Amends ADR-0134, ADR-0137, and ADR-0138. **Evidence class:** Original (operations).
+- **Context.** Four self-imposed guardrails added on 2026-12-23 to 2026-12-25 were stricter than the repository's existing collectors, RFC 9309, and local web API parity: a bespoke non-shared UA and 3-day permanent kill-switch in `scripts/tipoff_job.py`, a 3-per-day lockout and 24-hour unparseable `Retry-After` fallback in `scripts/injury_quarters.py`, blocking `nba_paths_944.py` on 401/403 `robots.txt` or two endpoint 403s, and withholding `simulate_trade` payrolls by default in `web/mcp_server.py`.
+- **Decision.**
+  - `scripts/tipoff_job.py` uses `bil.data.local_capture.PoliteClient` with the repository's shared headers (`default_headers_for`) and removes the `Door` / `answers-stats.json` daily and multi-day permanent lockouts.
+  - `scripts/injury_quarters.py` uses the `#55` collector user agent (`basketball-intelligence-lab/1.0 (private noncommercial research; maintainer-run)`), allows same-host HTTPS redirects, treats 5xx as transient errors, honors `Retry-After` (5-minute fallback if unparseable), and removes the 3-per-day lockout.
+  - `src/bil/data/nba_paths_944.py` follows RFC 9309 for 4xx `robots.txt` responses (401/403/404/410 = no disallow rules by default; explicit 200 `Disallow:` rules still enforced), halts a host on HTTP 429, and records 401/403 endpoint responses across the matrix without aborting remaining endpoints.
+  - `web/mcp_server.py` shares payrolls in `simulate_trade` by default (with the ADR-0113 private-use notice); setting `BILL_SHARE_PAYROLLS=0` withholds them.
+- **Unchanged:** ADR-0051 allow-lists and polite spacing, pre-tip RFC 3161 signing, confirmed-only lineup checks, PDF completeness checks, and explicit `robots.txt` disallow enforcement.

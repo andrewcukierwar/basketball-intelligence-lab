@@ -18,9 +18,10 @@ The second form needs Python 3.11 or later and makes no request. It checks the r
 the file its receipt describes, with the right time printed on its first page, fetched within
 ``ON_TIME``. It exits with 1 when any is missing, late or wrong.
 
-It says that it is a program. A 404 means that a report is not there yet. Any other answer that is
-not the report ends the run and counts as a refusal; after ``DAILY`` of them, or before a
-``Retry-After`` has passed, nothing more is asked.
+It uses the same user agent as the project's existing injury collector (#55). A 404 means that a
+report is not there yet, and transient 5xx or connection errors end only the current run so the next
+15-minute tick tries again. If the host sends a ``Retry-After`` header, nothing is asked until that
+time has passed.
 """
 
 from __future__ import annotations
@@ -39,19 +40,22 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError
+from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 EASTERN = ZoneInfo("America/New_York")
 CDN = "https://ak-static.cms.nba.com/referee/injury/"
+ALLOWED_HOSTS = frozenset({"ak-static.cms.nba.com"})
 HEADERS = {
-    "User-Agent": "injury-report-reader/1.0 (automated; private research)",
+    "User-Agent": "basketball-intelligence-lab/1.0 (private noncommercial research; maintainer-run)",
     "Accept": "application/pdf",
 }
 MAX_BYTES = 2 * 1024 * 1024
 LAST = date(2027, 6, 30)  # as the hourly job
 HOURS, QUARTERS = range(9, 23), (15, 30, 45)
-REACH, ON_TIME, DAILY = timedelta(hours=2), timedelta(minutes=15), 3
+REACH, ON_TIME = timedelta(hours=2), timedelta(minutes=15)
+FALLBACK_WAIT = timedelta(minutes=5)
 PRINTED = re.compile(
     r"\bInjury\s*Report\s*:\s*(\d{1,2}/\d{1,2}/\d{2})\s+(\d{1,2}:\d{2})\s*([AP]M)", re.I
 )
@@ -66,14 +70,19 @@ class RefusedError(Exception):
         self.wait = wait
 
 
-class NoRedirect(HTTPRedirectHandler):
-    """A redirect is an answer of its own (``HTTPError``): never ask the address it names."""
+class _HostGuard(HTTPRedirectHandler):
+    """Follow redirects only over HTTPS on ``ALLOWED_HOSTS``."""
 
-    def redirect_request(self, *_: Any) -> None:
-        return None
+    def redirect_request(
+        self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
+    ) -> Request | None:
+        parsed = urlparse(str(newurl))
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in ALLOWED_HOSTS:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-OPEN = build_opener(NoRedirect()).open
+OPEN = build_opener(_HostGuard()).open
 
 
 def until(wait: str | None, now: datetime) -> datetime:
@@ -86,7 +95,7 @@ def until(wait: str | None, now: datetime) -> datetime:
         named = parsedate_to_datetime(wait)
         return max(now, named if named.tzinfo else named.replace(tzinfo=now.tzinfo))
     except (TypeError, ValueError, OverflowError):
-        return now + timedelta(days=1)  # it asked for something: do not guess low
+        return now + FALLBACK_WAIT
 
 
 def address(published: datetime) -> str:
@@ -99,16 +108,18 @@ def reports(day: date) -> list[datetime]:
 
 
 def fetch(url: str) -> bytes:
-    """The report. A 404 stays an ``HTTPError``, and a broken connection is an ``OSError``."""
+    """The report. A 404 stays an ``HTTPError``, and 5xx or a broken connection is an ``OSError``."""
     try:
         answer = OPEN(Request(url, headers=HEADERS), timeout=12)
     except HTTPError as error:
         if error.code == 404:
             raise
+        if 500 <= error.code < 600:
+            raise OSError(f"HTTP {error.code}") from error
         raise RefusedError(f"HTTP {error.code}", error.headers.get("Retry-After")) from error
     with answer:
         kind = answer.headers.get_content_type()
-        if answer.status != 200 or answer.geturl() != url or kind != "application/pdf":
+        if answer.status != 200 or kind != "application/pdf":
             raise RefusedError(f"another answer: {answer.status} {kind}")
         length = answer.headers.get("Content-Length")
         body: bytes = answer.read(MAX_BYTES + 1)
@@ -162,12 +173,11 @@ def run(
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # another run is at work: fail
         missing = [p for p in reversed(due) if not folder(store, p).is_dir()]
         refusals = [
-            {**json.loads(line), "file": file.name}
+            json.loads(line)
             for file in sorted(marks.glob("*.jsonl"))
             for line in file.read_text().splitlines()
         ]
-        often = sum(r["file"] == today for r in refusals) >= DAILY
-        if often or any(now < datetime.fromisoformat(r["until"]) for r in refusals):
+        if any(now < datetime.fromisoformat(r["until"]) for r in refusals):
             return {**result, "waiting": "after a refusal"}
         for published in missing:
             slot, url = f"{published:%H%M}", address(published)
@@ -178,11 +188,12 @@ def run(
                 continue
             except RefusedError as error:
                 said[slot] = str(error)
-                at = clock()
-                mark = {"at": at.isoformat(), "slot": slot, "said": said[slot]}
-                mark["until"] = until(error.wait, at).isoformat()
-                with (marks / today).open("a") as out:
-                    out.write(json.dumps(mark) + "\n")
+                if error.wait is not None:
+                    at = clock()
+                    mark = {"at": at.isoformat(), "slot": slot, "said": said[slot]}
+                    mark["until"] = until(error.wait, at).isoformat()
+                    with (marks / today).open("a") as out:
+                        out.write(json.dumps(mark) + "\n")
                 break
             except OSError as error:
                 said[slot] = str(error)

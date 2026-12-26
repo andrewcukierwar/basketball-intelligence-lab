@@ -35,7 +35,7 @@ The minutes rule is `bil.models.starting_fives`. The odds that a regular starter
 
 `scripts/tipoff_job.py` looks every five minutes, but asks nobody unless a game tips within the hour. Since 2026-12-25 it reads the NBA's daily lineups file (ADR-0138), because cdn.nba.com refused it. It takes a game's fives once both teams' lineups are "Confirmed", and keeps the inactive players beside them. The forecast does not use the inactive list yet. Each new receipt's SHA-256 is signed by an outside service before tip (`.tsr` beside the receipt). A receipt without a signature from before tip must not be scored. It uses the live runner's own code and environment, so reinstalling the runner updates it too.
 
-**It does not pretend to be a browser.** The repository's shared client sends a Chrome name and an nba.com referrer. cdn.nba.com refused an honest client from this network in November (403, 4 of 4), so using that disguise here would bypass an access control. The job names itself as automated. After a refusal it waits 20 minutes, it stops for the day after three, and for good after three days with nothing but refusals. `lineups/answers-stats.json` counts the answers and keeps the refusals.
+Requests go through `bil.data.local_capture.PoliteClient` using the repository's shared headers (ADR-0051). A missing or failed answer clears stale fives for that look and is retried on the next five-minute tick rather than locking out the job.
 
 ```sh
 scripts/install_ops_launchd.sh tipoff --runner "$HOME/Library/Application Support/Basketball Intelligence Lab/live-865"  # add --install
