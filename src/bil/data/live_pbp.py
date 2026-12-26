@@ -192,6 +192,7 @@ class Game:
     asked: float = float("-inf")
     ended: datetime | None = None
     last_raw_digest: str | None = None
+    last_raw_version: datetime | None = None
     last_version: datetime | None = None
     last_sent: dict[str, Any] | None = None
     seen_raw_digests: set[str] = field(default_factory=set)
@@ -232,7 +233,9 @@ class Collector:
             old = self.games.get(g.id)
             if old:
                 g.asked, g.ended = old.asked, old.ended
-                g.last_raw_digest, g.last_version = old.last_raw_digest, old.last_version
+                g.last_raw_digest = old.last_raw_digest
+                g.last_raw_version = old.last_raw_version
+                g.last_version = old.last_version
                 g.last_sent, g.seen_raw_digests = old.last_sent, old.seen_raw_digests
             held[g.id] = g
         self.games, self.pointer = held, text
@@ -286,6 +289,7 @@ class Collector:
             if not actions:
                 return
             g.last_version = feed.version(actions)
+            g.last_raw_version = feed.happened(actions)
             g.last_raw_digest = _actions_digest(actions)
             g.seen_raw_digests.add(g.last_raw_digest)
             g.last_sent = existing
@@ -293,7 +297,14 @@ class Collector:
             return
 
     def _reconcile_espn(self, g: Game, sent: dict[str, Any]) -> dict[str, Any]:
-        """Stamp ``edited`` when ESPN modifies or ends a game without advancing wallclock."""
+        """Stamp ``edited`` when ESPN modifies or ends a game without advancing wallclock.
+
+        Raw ``timeActual`` timestamps (``feed.happened``) are tracked separately from stamped
+        versions so unseen older snapshots and post-restart rollbacks are rejected instead of
+        being stamped over newer state. Note: an unseen older snapshot sharing the exact same
+        newest ``timeActual``, or a genuine A -> B -> A revert at the same wallclock, remains
+        ambiguous and is held until new content arrives.
+        """
         self._seed_from_disk(g)
         actions: list[dict[str, Any]] = sent["game"]["actions"]
         if not actions:
@@ -303,6 +314,9 @@ class Collector:
         raw_digest = _actions_digest(actions)
         if raw_digest == g.last_raw_digest and g.last_sent is not None:
             return g.last_sent
+        raw_ver = feed.happened(actions)
+        if g.last_raw_version is not None and (raw_ver is None or raw_ver < g.last_raw_version):
+            raise FeedError("ESPN sent an older snapshot")
         if raw_digest in g.seen_raw_digests:
             raise FeedError("ESPN sent an older snapshot")
         ver = feed.version(actions)
@@ -314,6 +328,8 @@ class Collector:
         g.seen_raw_digests.add(raw_digest)
         g.last_sent = sent
         g.last_version = ver
+        if raw_ver is not None:
+            g.last_raw_version = max(g.last_raw_version, raw_ver) if g.last_raw_version else raw_ver
         return sent
 
     def look(self) -> int:

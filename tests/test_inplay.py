@@ -435,12 +435,10 @@ def test_same_version_final_with_earlier_edit_finishes_game(rig: Rig) -> None:
     assert done["over"] and done["problem"] is None and (done["home"], done["away"]) == (3, 1)
 
     # A strictly older version must still be rejected even if it carries game/end.
-    rig2_actions = [dict(a) for a in near_end]
     older_end = {
         **end_act,
         "timeActual": near_end[-2]["timeActual"],
     }
-    rig2_actions[-1] = older_end
     # Send on a fresh game where seen > older version
     rig.export(START.date(), [GAME, OTHER])
     assert not rig.send(near_end, 7020, OTHER)["over"]
