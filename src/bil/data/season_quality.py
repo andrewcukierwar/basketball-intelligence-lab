@@ -1078,11 +1078,9 @@ def run(
         if run_checks:
             if snapshot is None:
                 raise ValueError("Running the hard checks needs the snapshot")
-            from bil.data.pilot_check import check_build
-            from bil.data.pilot_recovery import corrected_snapshot
+            from bil.data.pilot_recovery import check_recovered_build
 
-            with corrected_snapshot(build, snapshot, recovery) as checked:
-                results = check_build(build, checked, conditional=conditional)
+            results = check_recovered_build(build, snapshot, recovery, conditional=conditional)
             failed = sum(1 for v in results.values() if v != 0)
         m1 = m1_classification(season, failed)
         if bronze:
