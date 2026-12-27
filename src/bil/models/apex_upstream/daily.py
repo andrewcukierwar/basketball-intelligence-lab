@@ -63,7 +63,7 @@ def check_refresh(refresh: Path, day: date) -> frozenset[str]:
         if db.execute(
             """
             SELECT game_id FROM teams GROUP BY game_id
-            HAVING count(*)<>2 OR count(DISTINCT team_id)<>2 OR countif(home)<>1
+            HAVING count(*)<>2 OR count(DISTINCT team_id)<>2
               OR count(game_date)<>2 OR count(DISTINCT game_date)<>1 OR max(game_date)::DATE>?
               OR (max(game_date)::DATE<? AND
                   (max(game_date)::DATE>? OR count(pts)<>2 OR min(pts)=max(pts)
@@ -94,6 +94,25 @@ def check_refresh(refresh: Path, day: date) -> frozenset[str]:
     return frozenset(gids)
 
 
+def check_context(cfg: BuildConfig) -> None:
+    """A neutral venue may lack box home flags. Context still designates both sides."""
+    with duckdb.connect() as db:
+        db.read_parquet(str(cfg.context)).create_view("ctx")
+        db.read_parquet(str(cfg.refresh / RAW / "team_game_logs.parquet")).create_view("teams")
+        mismatch = db.execute("""
+            WITH a AS (SELECT game_id,team_id,game_date::DATE d,designated_home,neutral_site
+                      FROM ctx WHERE season=2026),
+                 b AS (SELECT game_id,team_id::BIGINT team_id,game_date::DATE d,home
+                      FROM teams WHERE game_id LIKE '002%')
+            SELECT game_id FROM a FULL JOIN b USING(game_id,team_id,d)
+            WHERE a.game_id IS NULL OR b.game_id IS NULL OR a.designated_home IS NULL
+               OR CASE WHEN b.home IS NULL THEN a.neutral_site IS NOT TRUE
+                       ELSE a.designated_home<>b.home END
+        """).fetchone()
+        if mismatch:
+            raise ValueError(f"Live context disagrees with team logs for {mismatch[0]}")
+
+
 def validate_bundle(cfg: BuildConfig) -> dict[str, int]:
     """Check downstream join keys for every projected player, including both sides of the slate."""
     with duckdb.connect() as db:
@@ -105,14 +124,6 @@ def validate_bundle(cfg: BuildConfig) -> dict[str, int]:
         ):
             db.read_parquet(str(cfg.out / f"{name}_2027.parquet")).create_view(table)
         db.read_parquet(str(cfg.context)).create_view("ctx")
-        db.read_parquet(str(cfg.refresh / RAW / "team_game_logs.parquet")).create_view("teams")
-        if db.execute("""
-            WITH a AS (SELECT game_id,team_id,game_date::DATE d,designated_home h FROM ctx WHERE season=2026),
-                 b AS (SELECT game_id,team_id::BIGINT team_id,game_date::DATE d,home h FROM teams WHERE game_id LIKE '002%')
-            SELECT 1 FROM a FULL JOIN b USING(game_id,team_id,d,h)
-            WHERE a.game_id IS NULL OR b.game_id IS NULL
-        """).fetchone():
-            raise ValueError("Live context disagrees with team logs")
         if db.execute("""
             WITH sides AS (
               SELECT game_id,team_id,game_date::DATE d,season_end, sum(min_t30) mins,
@@ -170,6 +181,7 @@ def build(cfg: BuildConfig, cache: Path, *, offline: bool = False) -> None:
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=f".{target.name}-") as temp:
         cfg = replace(cfg, out=Path(temp))
         coaches = prepare_context(cfg, cache)
+        check_context(cfg)
         build_minutes(cfg)
         build_features(cfg)
         build_ratings(cfg)

@@ -48,6 +48,7 @@ def cfg(tmp_path: Path) -> BuildConfig:
             "game_id": "0022600001",
             "game_date": DAY - timedelta(days=2),
             "designated_home": [True, False],
+            "neutral_site": False,
             "head_coach_id": ["10", "11"],
         }
     )
@@ -196,3 +197,22 @@ def test_atomic_bundle(cfg: BuildConfig, monkeypatch: pytest.MonkeyPatch) -> Non
         assert sha256_path(cfg.out / relative) == digest
     with pytest.raises(FileExistsError):
         daily.build(cfg, cfg.root / "cache", offline=True)
+
+
+def test_neutral_box_can_omit_home_flags_only(cfg: BuildConfig) -> None:
+    coaches.prepare_context(cfg, cfg.root / "cache")
+    path = cfg.refresh / RAW / "team_game_logs.parquet"
+    logs = pd.read_parquet(path)
+    logs["home"] = logs.home.astype("boolean")
+    logs.loc[logs.game_id == "0022600001", "home"] = None
+    logs.to_parquet(path)
+    with pytest.raises(ValueError, match="0022600001"):
+        daily.check_context(cfg)
+    ctx = pd.read_parquet(cfg.context)
+    ctx.loc[ctx.game_id == "0022600001", "neutral_site"] = True
+    ctx.to_parquet(cfg.context)
+    daily.check_context(cfg)
+    logs.loc[logs.game_id == "0022600001", "home"] = [False, True]
+    logs.to_parquet(path)
+    with pytest.raises(ValueError, match="0022600001"):
+        daily.check_context(cfg)
