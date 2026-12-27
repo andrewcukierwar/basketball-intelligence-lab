@@ -19,13 +19,21 @@ HIST_FACTORS: tuple[str, ...] = tuple(
 
 
 def validate_historical_table(
-    df: pd.DataFrame, max_season_end: int = MAX_SEASON_END, tol: float = 1e-4
+    df: pd.DataFrame,
+    max_season_end: int = MAX_SEASON_END,
+    tol: float = 1e-4,
+    *,
+    allow_authorized_2027: bool = False,
 ) -> None:
-    """Validate 1946-2026 historical player-season ratings and exact Four-Factor closure."""
+    """Validate historical player-season ratings and exact Four-Factor closure."""
     if df.empty:
         raise ValueError("Historical table is empty")
     max_s = int(df["season_end"].max())
-    require_admissible_season(max_s, max_season_end=max_season_end)
+    require_admissible_season(
+        max_s,
+        max_season_end=max_season_end,
+        allow_authorized_2027=allow_authorized_2027,
+    )
     if df.duplicated(["season_end", "is_playoffs", "player_id"]).any():
         raise ValueError("Duplicate (season_end, is_playoffs, player_id) keys")
     o_err = float(
@@ -62,9 +70,16 @@ def format_historical_top15_markdown(
     df: pd.DataFrame,
     seasons: Sequence[int] = (1962, 1986, 1996, 2003, 2016, 2024, 2025, 2026),
     min_minutes: float = 1000.0,
+    *,
+    max_season_end: int = MAX_SEASON_END,
+    allow_authorized_2027: bool = False,
 ) -> str:
     """Format canonical regular-season Top-15 leaderboards across iconic NBA eras."""
-    validate_historical_table(df)
+    validate_historical_table(
+        df,
+        max_season_end=max_season_end,
+        allow_authorized_2027=allow_authorized_2027,
+    )
     lines = [
         "# APEX Historical Regular-Season Player Impact (1946-47 through 2025-26) | 1,000+ Minutes",
         "",
