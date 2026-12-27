@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from bil.data.local_capture import PoliteClient, object_path
+from bil.data.local_capture import PoliteClient, fetcher_for_transport, object_path
 from bil.data.maintainer_capture import (
     CaptureRequest,
     check_interval,
@@ -876,6 +876,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     g.add_argument("--pilot", action="store_true", help="only the last season's regular season")
     g.add_argument("--min-interval", type=float, default=2.5)
     g.add_argument("--max-requests", type=int, default=100)
+    g.add_argument("--transport", choices=("urllib", "urlsession"), default="urllib")
     g.add_argument("--confirm-maintainer-run", action="store_true")
 
     b = sub.add_parser("build", help="offline: tables and coverage")
@@ -899,7 +900,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         manifest = run_capture(
             args.store,
             gleague_requests(specs),
-            client=PoliteClient(min_interval=args.min_interval),
+            client=PoliteClient(
+                fetcher=fetcher_for_transport(args.transport), min_interval=args.min_interval
+            ),
             version=VERSION,
             attribution="NBA.com",
             max_requests=args.max_requests,

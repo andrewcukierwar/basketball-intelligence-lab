@@ -40,6 +40,7 @@ from bil.data.local_capture import (
     LocalCaptureError,
     PoliteClient,
     urllib_fetch,
+    urlsession_fetcher,
 )
 from bil.live import feed, watch
 from bil.live.tipoff import ET
@@ -171,9 +172,13 @@ def packed(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
     return r
 
 
-def polite() -> PoliteClient:
+def polite(transport: str = "urllib") -> PoliteClient:
     """The next look is the retry."""
-    return PoliteClient(fetcher=packed, timeout=TIMEOUT, max_retries=1)
+    if transport == "urlsession":
+        return PoliteClient(fetcher=urlsession_fetcher, timeout=TIMEOUT, max_retries=1)
+    if transport == "urllib":
+        return PoliteClient(fetcher=packed, timeout=TIMEOUT, max_retries=1)
+    raise ValueError(f"unknown transport: {transport!r}")
 
 
 def _actions_digest(actions: Sequence[Mapping[str, Any]]) -> str:
@@ -381,6 +386,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--live", type=Path, required=True, help="the nightly runner's output")
     parser.add_argument("--feed", type=Path, required=True, help="where to save the plays")
     parser.add_argument("--source", choices=("espn", "nba"), default="espn")
+    parser.add_argument("--transport", choices=("urllib", "urlsession"), default="urllib")
     parser.add_argument("--every", type=float, default=EVERY, help="seconds, at least 10")
     a = parser.parse_args(argv)
     if a.every < 10:
@@ -394,7 +400,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         except watch.PROBLEMS as error:
             print(f"forecast: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
 
-    c = Collector(a.live, a.feed, polite(), a.source, a.every, changed=forecast)
+    c = Collector(a.live, a.feed, polite(a.transport), a.source, a.every, changed=forecast)
     told: dict[str, str] = {}
     while True:
         try:

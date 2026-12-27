@@ -149,3 +149,50 @@ def test_real_urlsession_against_local_http_server(local_server: str, tmp_path: 
             cache_dir=tmp_path,
         )
     assert exc_info.value.error_code == 47
+
+
+def test_local_capture_urlsession_fetcher_status_and_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from urllib.error import HTTPError, URLError
+
+    from bil.data import live_pbp
+    from bil.data import local_capture as lc
+
+    assert lc.fetcher_for_transport("urllib") is lc.urllib_fetch
+    assert lc.fetcher_for_transport("urlsession") is lc.urlsession_fetcher
+    with pytest.raises(ValueError, match="unknown transport"):
+        lc.fetcher_for_transport("bogus")
+    assert live_pbp.polite("urlsession").fetcher is lc.urlsession_fetcher
+    assert live_pbp.polite("urllib").fetcher is live_pbp.packed
+
+    def fake_ok(url: str, **_kw: Any) -> mu.URLSessionResponse:
+        return mu.URLSessionResponse(
+            200, b'{"ok":1}', {"content-type": "application/json"}, url, 0.1
+        )
+
+    monkeypatch.setattr(mu, "urlsession_fetch", fake_ok)
+    resp = lc.urlsession_fetcher("https://stats.nba.com/stats/x", {}, 10)
+    assert resp.status == 200 and resp.body == b'{"ok":1}'
+
+    def fake_304(url: str, **_kw: Any) -> mu.URLSessionResponse:
+        return mu.URLSessionResponse(304, b"", {"etag": '"abc"'}, url, 0.05)
+
+    monkeypatch.setattr(mu, "urlsession_fetch", fake_304)
+    resp304 = lc.urlsession_fetcher("https://stats.nba.com/stats/x", {}, 10)
+    assert resp304.status == 304 and resp304.body == b""
+
+    def fake_403(url: str, **_kw: Any) -> mu.URLSessionResponse:
+        return mu.URLSessionResponse(403, b"no", {}, url, 0.05)
+
+    monkeypatch.setattr(mu, "urlsession_fetch", fake_403)
+    with pytest.raises(HTTPError) as http_exc:
+        lc.urlsession_fetcher("https://cdn.nba.com/static/x.json", {}, 10)
+    assert http_exc.value.code == 403
+
+    def fake_err(_url: str, **_kw: Any) -> mu.URLSessionResponse:
+        raise mu.URLSessionError("timed out", error_code=-1001)
+
+    monkeypatch.setattr(mu, "urlsession_fetch", fake_err)
+    with pytest.raises(URLError, match="timed out"):
+        lc.urlsession_fetcher("https://stats.nba.com/stats/x", {}, 10)

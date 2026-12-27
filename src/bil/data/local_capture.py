@@ -34,6 +34,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from email.message import Message
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -153,6 +154,46 @@ def urllib_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchRes
             exc.close()
             return FetchResponse(status=304, body=b"", headers=resp_headers, final_url=url)
         raise
+
+
+def urlsession_fetcher(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+    """Perform a single guarded HTTPS GET via macOS ``Foundation.URLSession`` (ADR-0141)."""
+    if not host_allowed(url):
+        raise LocalCaptureError(f"host not in ADR-0051 allow-list: {url}")
+    from bil.data.macos_urlsession import URLSessionError, urlsession_fetch
+
+    try:
+        resp = urlsession_fetch(
+            url,
+            headers=headers,
+            timeout=float(timeout),
+            follow_redirects=True,
+            enforce_allowlist=True,
+        )
+    except URLSessionError as exc:
+        raise URLError(str(exc)) from exc
+    if resp.status == 304:
+        return FetchResponse(status=304, body=b"", headers=resp.headers, final_url=resp.final_url)
+    if resp.status >= 400:
+        msg = Message()
+        for k, v in resp.headers.items():
+            msg[k] = v
+        raise HTTPError(resp.final_url, resp.status, f"HTTP {resp.status}", msg, None)
+    return FetchResponse(
+        status=resp.status,
+        body=resp.body,
+        headers=resp.headers,
+        final_url=resp.final_url,
+    )
+
+
+def fetcher_for_transport(transport: str) -> Fetcher:
+    """Resolve ``'urllib'`` or ``'urlsession'`` to a :class:`PoliteClient` fetcher."""
+    if transport == "urllib":
+        return urllib_fetch
+    if transport == "urlsession":
+        return urlsession_fetcher
+    raise ValueError(f"unknown transport: {transport!r}; expected 'urllib' or 'urlsession'")
 
 
 @dataclass
