@@ -46,7 +46,12 @@ FOUR_FACTOR_RULES = FourFactorRules()
 
 @dataclass(frozen=True)
 class H4RecursionConfig:
-    """Pre-registered H4 opponent-adjusted Kalman recursion constants (selected on DEV <= 2024)."""
+    """Tracked H4 opponent-adjusted Kalman recursion constants.
+
+    Restores the original DEV-checked (<= 2024) opponent-adjusted recursion equations;
+    ``env_halflife_games = 90.0`` is a pre-specified conservative halflife rather than a global
+    DEV grid optimum (held fixed without post-hoc retuning).
+    """
 
     # Initial league levels
     init_pace_lv: float = 97.5
@@ -85,7 +90,7 @@ class H4RecursionConfig:
     clip_ortg_err: float = 30.0
     clip_ftr_err: float = 20.0
     clip_r3_err: float = 20.0
-    # Rolling league scoring environment (selected on DEV <= 2024: hl=90 games)
+    # Rolling league scoring environment (conservative halflife held fixed at 90 games)
     env_init_total: float = 208.0
     env_init_weight: float = 100.0
     env_halflife_games: float = 90.0
@@ -216,7 +221,7 @@ def require_admissible_game_id(
     if max_season_end > ceiling:
         raise ValueError(f"max_season_end={max_season_end} exceeds hard ceiling {ceiling}")
     g_str = str(game_id).zfill(10)
-    if len(g_str) == 10 and g_str[:3] in ("001", "002", "004", "005"):
+    if len(g_str) == 10 and g_str[:3] in ("001", "002", "003", "004", "005", "006"):
         yy = int(g_str[3:5])
         start_year = 1900 + yy if yy >= 46 else 2000 + yy
         season_end = start_year + 1

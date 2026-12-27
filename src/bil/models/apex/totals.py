@@ -51,6 +51,7 @@ def build_h4_totals_features(
     *,
     max_season_end: int = MAX_SEASON_END,
     allow_authorized_2027: bool = False,
+    allow_missing_coaches: bool = False,
 ) -> tuple[FloatArray, FloatArray]:
     """Build strictly causal H4 physics baseline and 18-column feature matrix.
 
@@ -61,7 +62,9 @@ def build_h4_totals_features(
     ``h_coach``, ``a_coach``, ``pl_od_sum``, ``tm_od_sum``, plus ``{name}_sum`` for each name in
     ``H4_PLAYER_RATE_NAMES``.
 
-    Raises ``ValueError`` on inadmissible seasons/game IDs or missing/non-finite player rate rows.
+    Raises ``ValueError`` on inadmissible seasons/game IDs, missing/non-finite input columns,
+    zero-filled (one- or two-team) player rates, or missing coach IDs (unless
+    ``allow_missing_coaches=True``).
     """
     n = len(games_df)
     if n == 0:
@@ -80,6 +83,37 @@ def build_h4_totals_features(
             allow_authorized_2027=allow_authorized_2027,
         )
 
+    req_numeric_cols = (
+        "lg_pace_cal",
+        "pl_od_sum",
+        "tm_od_sum",
+        "b2b_sum",
+        "altitude",
+        "neutral",
+    )
+    for col in req_numeric_cols:
+        if col not in games_df.columns:
+            raise ValueError(f"Missing required H4 input column {col!r}")
+        arr = games_df[col].to_numpy(dtype=np.float64)
+        if not np.isfinite(arr).all():
+            bad = int((~np.isfinite(arr)).sum())
+            raise ValueError(f"Column {col!r} has {bad} non-finite values")
+
+    for col in ("h_coach", "a_coach"):
+        if col not in games_df.columns:
+            raise ValueError(f"Missing required coach column {col!r}")
+        if games_df[col].isna().any():
+            bad = int(games_df[col].isna().sum())
+            raise ValueError(f"Coach column {col!r} has {bad} null/NaN values")
+    hc_arr = games_df["h_coach"].to_numpy(dtype=np.int64)
+    ac_arr = games_df["a_coach"].to_numpy(dtype=np.int64)
+    valid_coach_frac = float(((hc_arr > 0) & (ac_arr > 0)).mean())
+    if not allow_missing_coaches and valid_coach_frac < 0.5:
+        raise ValueError(
+            f"Coach IDs are missing/non-positive on {100.0 * (1.0 - valid_coach_frac):.1f}% of games "
+            f"(valid_frac={valid_coach_frac:.3f}); pass allow_missing_coaches=True only if intentional"
+        )
+
     rate_cols = [f"{nm}_sum" for nm in H4_PLAYER_RATE_NAMES]
     for col in rate_cols:
         if col not in games_df.columns:
@@ -90,10 +124,17 @@ def build_h4_totals_features(
             raise ValueError(
                 f"Column {col!r} has {bad} non-finite values; zero-filling missing minutes is forbidden"
             )
-        if col == "pl_poss36_sum" and float(arr.min()) <= 10.0:
-            bad_zero = int((arr <= 10.0).sum())
+        if col == "pl_poss36_sum" and float(arr.min()) <= 100.0:
+            bad_zero = int((arr <= 100.0).sum())
             raise ValueError(
-                f"pl_poss36_sum has {bad_zero} near-zero rows (min={arr.min():.3f}); missing minutes detected"
+                f"pl_poss36_sum has {bad_zero} one- or two-team missing rows (min={arr.min():.3f}); "
+                "missing minutes detected"
+            )
+        if float(arr.min()) <= 0.0:
+            bad_nonpos = int((arr <= 0.0).sum())
+            raise ValueError(
+                f"Column {col!r} has {bad_nonpos} non-positive rows (min={arr.min():.3f}); "
+                "zero-filling missing player rates is forbidden"
             )
 
     df = games_df.reset_index(drop=True)
@@ -296,7 +337,7 @@ def build_h4_totals_features(
             r3_o -= r3_o.mean()
             r3_d -= r3_d.mean()
 
-    lg_pace = df["lg_pace_cal"].fillna(99.0).to_numpy(dtype=np.float64)
+    lg_pace = df["lg_pace_cal"].to_numpy(dtype=np.float64)
     phys_base = lg_env + po_drop_arr
     x_feats = np.column_stack(
         [
@@ -305,8 +346,8 @@ def build_h4_totals_features(
             (oa_h_or + oa_a_or) - 2.0 * (lg_env / (2.0 * lg_pace / 100.0)),
             oa_ftr,
             oa_r3,
-            df["pl_od_sum"].fillna(0.0).to_numpy(dtype=np.float64),
-            df["tm_od_sum"].fillna(0.0).to_numpy(dtype=np.float64),
+            df["pl_od_sum"].to_numpy(dtype=np.float64),
+            df["tm_od_sum"].to_numpy(dtype=np.float64),
             cp_sum,
             df["b2b_sum"].to_numpy(dtype=np.float64),
             df["altitude"].to_numpy(dtype=np.float64),

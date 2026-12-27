@@ -56,16 +56,28 @@ def test_rejects_2026_27_by_default_and_allows_only_explicit_authorization() -> 
 
     require_admissible_game_id("0022501230")
     require_admissible_game_id("0042500407")
+    require_admissible_game_id("0062500001")
     with pytest.raises(ValueError, match="Inadmissible game_id=0022600001"):
         require_admissible_game_id("0022600001")
     with pytest.raises(ValueError, match="Inadmissible game_id=0042600101"):
         require_admissible_game_id("0042600101")
+    with pytest.raises(ValueError, match="Inadmissible game_id=0062600001"):
+        require_admissible_game_id("0062600001")
+    with pytest.raises(ValueError, match="Inadmissible game_id=0032600001"):
+        require_admissible_game_id("0032600001")
     require_admissible_game_id(
         "0022600001", max_season_end=AUTHORIZED_LIVE_SEASON_END, allow_authorized_2027=True
+    )
+    require_admissible_game_id(
+        "0062600001", max_season_end=AUTHORIZED_LIVE_SEASON_END, allow_authorized_2027=True
     )
     with pytest.raises(ValueError, match="Inadmissible game_id=0022700001"):
         require_admissible_game_id(
             "0022700001", max_season_end=AUTHORIZED_LIVE_SEASON_END, allow_authorized_2027=True
+        )
+    with pytest.raises(ValueError, match="Inadmissible game_id=0062700001"):
+        require_admissible_game_id(
+            "0062700001", max_season_end=AUTHORIZED_LIVE_SEASON_END, allow_authorized_2027=True
         )
 
 
@@ -420,11 +432,37 @@ def test_h4_totals_online_recursion_and_head_strict_causality_and_guards() -> No
     assert np.isfinite(pred_trunc[mask_19]).all()
     assert np.allclose(pred_full[:cut][mask_19], pred_trunc[mask_19], atol=0.0)
 
-    # Zero-filled missing player minutes must be rejected loudly!
+    # Zero-filled (two-team or single-team) missing player minutes & rates must be rejected loudly!
     bad_zero = df_trunc.copy()
     bad_zero.loc[10, "pl_poss36_sum"] = 0.0
     with pytest.raises(ValueError, match="missing minutes detected"):
         build_h4_totals_features(bad_zero, box_map)
+
+    bad_one_side = df_trunc.copy()
+    bad_one_side.loc[10, "pl_poss36_sum"] = 75.0
+    with pytest.raises(ValueError, match="one- or two-team missing rows"):
+        build_h4_totals_features(bad_one_side, box_map)
+
+    bad_rate_zero = df_trunc.copy()
+    bad_rate_zero.loc[10, "pl_pts36_sum"] = 0.0
+    with pytest.raises(ValueError, match="non-positive rows"):
+        build_h4_totals_features(bad_rate_zero, box_map)
+
+    # Non-finite input columns must raise rather than silently fill
+    for col in ("pl_od_sum", "tm_od_sum", "lg_pace_cal"):
+        bad_col = df_trunc.copy()
+        bad_col.loc[5, col] = np.nan
+        with pytest.raises(ValueError, match="non-finite"):
+            build_h4_totals_features(bad_col, box_map)
+
+    # All-missing coach IDs must fail loudly unless allow_missing_coaches=True
+    bad_coach = df_trunc.copy()
+    bad_coach["h_coach"] = -1
+    bad_coach["a_coach"] = -1
+    with pytest.raises(ValueError, match="Coach IDs are missing"):
+        build_h4_totals_features(bad_coach, box_map)
+    pb_nc, xf_nc = build_h4_totals_features(bad_coach, box_map, allow_missing_coaches=True)
+    assert np.allclose(xf_nc[:, 7], 0.0) and pb_nc.shape == pb_trunc.shape
 
     # Non-finite x_feats rejected inside fit_h4_totals
     bad_xf = xf_trunc.copy()
