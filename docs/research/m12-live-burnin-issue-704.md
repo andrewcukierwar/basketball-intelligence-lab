@@ -219,9 +219,11 @@ in both modes; only enrollability differs.
   fallback without `--allow-candidate-digest`) in
   `/Volumes/Mini SSD/bil-m12v2-out/704/gating-test/20261215T164517Z/`.
 
-## Runbook — December 16–31, 2026
+## Runbook — December 21–31, 2026 (amended from December 16)
 
-Daily (Dec 16–30), after the morning sealer/capture/lean jobs:
+Daily (Dec 21–30; original Dec 16–20 outage misses are preserved in the
+burn-in store and feasibility record, not overwritten), after the morning
+sealer/capture/lean jobs:
 
 ```bash
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
@@ -243,9 +245,9 @@ recorded on #668); there is no overwrite path.
 
 Post the printed markdown table to #668. Investigate any day with
 missed/absent sealer games, unverified receipts, or a lean
-`blocked_*` verdict the same day — the gate is over the whole
-Dec 16–30 range, and late discovery cannot be repaired retroactively
-(sealed forecasts are never backfilled).
+`blocked_*` verdict the same day — the amended gate is over the whole
+Dec 21–30 range (ADR-0140), and late discovery cannot be repaired
+retroactively (sealed forecasts are never backfilled).
 
 Enrollment eve (**2026-12-31 ET**, hard deadline before the first
 enrolled tip **2027-01-01 17:00 ET**):
