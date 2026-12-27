@@ -7,8 +7,8 @@ Reuses the repository's existing confirmed-lineup primitives (``bil.models.start
 Strictly pre-tip and market-free:
   - Refuses any lineup whose ``observed_utc >= tip_utc``.
   - In live mode, refuses stale lineups older than ``FRESH`` (20 min) or games already tipped.
-  - Preserves exact ``< 1e-12`` algebraic player + context margin & total closure on re-scored
-    T-0 forecasts without overwriting T-30 receipts.
+  - Preserves exact algebraic player + context margin & total closure (enforced to ``< 1e-8``;
+    empirically ``< 1e-14``) on re-scored T-0 forecasts without overwriting T-30 receipts.
 """
 
 from __future__ import annotations
@@ -153,6 +153,8 @@ class TipoffReceipt:
     t0_ens_v1_prob: float | None
     t30_closure_err: float
     t0_closure_err: float
+    t30_closure_err_total: float
+    t0_closure_err_total: float
     fives: dict[str, list[int]]
     inactive: dict[str, list[int]]
     minutes_l1_shift: float
@@ -483,6 +485,8 @@ def rescore_game_tipoff(
         t0_ens_v1_prob=ens_p,
         t30_closure_err=t30_res.closure_err_margin,
         t0_closure_err=t0_res.closure_err_margin,
+        t30_closure_err_total=t30_res.closure_err_total,
+        t0_closure_err_total=t0_res.closure_err_total,
         fives={t: list(both[t]) for t in (home_s, away_s)},
         inactive={t: list(inact[t]) for t in (home_s, away_s)},
         minutes_l1_shift=float(l1_shift),
@@ -496,7 +500,12 @@ def write_tipoff_receipt(
     sign_rfc3161: bool = False,
     witness: Callable[..., Any] = rfc3161_receipts.timestamp_with_fallback,
 ) -> tuple[Path, dict[str, Any]]:
-    """Atomically write a standalone T-0 receipt JSON and optional pre-tip RFC 3161 signature."""
+    """Atomically write a standalone T-0 receipt JSON and optional pre-tip RFC 3161 signature.
+
+    When ``sign_rfc3161=True``, writes and signs inside a temporary directory and checks
+    ``signed_at < tip_utc`` BEFORE moving ``.json``, ``.tsq``, and ``.tsr`` into ``out_dir``,
+    so a late or failed signature never leaves an unsigned receipt behind.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
         "version": APEX_VERSION,
@@ -516,6 +525,7 @@ def write_tipoff_receipt(
             "h2_win_prob": receipt.t30_h2_win_prob,
             "h2_total": receipt.t30_h2_total,
             "closure_err": receipt.t30_closure_err,
+            "closure_err_total": receipt.t30_closure_err_total,
         },
         "t0": {
             "h2_margin": receipt.t0_h2_margin,
@@ -525,28 +535,33 @@ def write_tipoff_receipt(
             "ens_v1_margin": receipt.t0_ens_v1_margin,
             "ens_v1_prob": receipt.t0_ens_v1_prob,
             "closure_err": receipt.t0_closure_err,
+            "closure_err_total": receipt.t0_closure_err_total,
             "minutes_l1_shift": receipt.minutes_l1_shift,
         },
     }
     raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
-    path = out_dir / f"{receipt.game_id}-t0-{digest[:12]}.json"
-    tmp = out_dir / f".{path.name}.tmp"
-    tmp.write_bytes(raw)
-    os.replace(tmp, path)
+    filename = f"{receipt.game_id}-t0-{digest[:12]}.json"
+    path = out_dir / filename
 
     meta: dict[str, Any] = {"path": str(path), "sha256": digest, "signed": False}
-    if sign_rfc3161:
-        tip_dt = datetime.fromisoformat(receipt.tip_utc)
-        with tempfile.TemporaryDirectory(prefix=".apex-sign-", dir=out_dir) as name:
-            at, authority, _ = witness(Path(name), path)
+    with tempfile.TemporaryDirectory(prefix=".apex-sign-", dir=out_dir) as name:
+        tmp_dir = Path(name)
+        tmp_json = tmp_dir / filename
+        tmp_json.write_bytes(raw)
+        if sign_rfc3161:
+            tip_dt = datetime.fromisoformat(receipt.tip_utc)
+            at, authority, _ = witness(tmp_dir, tmp_json)
             if at >= tip_dt:
                 raise ValueError(
                     f"RFC 3161 signature arrived after tip: {at.isoformat()} >= {tip_dt.isoformat()}"
                 )
+            os.replace(tmp_json, path)
             for sfx in (".tsq", ".tsr"):
-                os.replace(Path(name) / f"{path.stem}{sfx}", path.with_suffix(sfx))
-        meta["signed"] = True
-        meta["tsa_authority"] = authority
-        meta["signed_at_utc"] = at.isoformat()
+                os.replace(tmp_dir / f"{path.stem}{sfx}", path.with_suffix(sfx))
+            meta["signed"] = True
+            meta["tsa_authority"] = authority
+            meta["signed_at_utc"] = at.isoformat()
+        else:
+            os.replace(tmp_json, path)
     return path, meta

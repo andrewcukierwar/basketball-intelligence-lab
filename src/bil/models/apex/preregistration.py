@@ -1,14 +1,20 @@
 """APEX 2027 prospective pre-registration manifest builder & offline verifier (2027-01-01..04-11).
 
 Additive, standalone prospective protocol for APEX (`apex-m16-v3`) running alongside M12 v2
-(ADR-0080) over the identical unexposed regular-season window:
+(ADR-0080) over the identical unexposed regular-season (``002``) window:
 
   - Window: 2027-01-01 (Fri) .. 2027-04-11 (Sun) ET (15 Monday–Sunday weeks, 725 regular-season
     ``002`` games pinned in ``data/processed/2026-27/schedule-denominator-v1/2026-12-14``).
   - First enrolled tip: 2027-01-01 17:00 ET (2027-01-01T22:00:00Z, game 0022600486).
+  - Re-pin rules imported directly from ``bil.evaluation.m12_preregistration_v2`` (read-only):
+    enrollment-eve re-pin must carry ``pin_kind == "enrollment_eve"``, ``pinned_at_utc`` in
+    ``[2026-12-29 ET, first tip)``, verified RFC 3161 receipt strictly after the baseline pin
+    and before first tip, and a distinct pin hash from the baseline.
+  - Scope disclosure: pins all 19 tracked APEX, live-CLI, JALEN v1 control, and signing modules;
+    records explicitly that upstream ``minutes_v2``, ``ratings_apex_daily``, ``team_apex_daily``,
+    and ``enrich_v2`` builders must be tracked/automated before live enrollment.
   - Strictly market-free: zero market fields enter any forecast arm; closing spreads/totals/ML
     are scored strictly post-window as an eval-only diagnostic under ADR-0084.
-  - Never modifies any frozen M12 v2 or PULSE files.
 """
 
 from __future__ import annotations
@@ -34,17 +40,20 @@ from bil.evaluation.m12_preregistration import (
     MAX_WIN_LOGLOSS_DEGRADATION,
     MIN_PAIRED_COVERAGE,
 )
+from bil.evaluation.m12_preregistration_v2 import (
+    REPIN_EARLIEST,
+    REPIN_PIN_KIND,
+    validate_repin_record,
+)
 from bil.models.apex.config import (
     APEX_VERSION,
     DIAG_CLIP_Z,
     DIAG_RIDGE,
-    ENSEMBLE_PO_WEIGHTS,
     ENSEMBLE_RS_WEIGHTS,
     FOUR_FACTOR_RULES,
     H4_PENALTIES,
     H4_PLAYER_RATE_NAMES,
     H4_RECURSION,
-    PLAYOFF_RAPM_CONFIG,
     PLAYOFF_WIN_LOGIT_SCALE,
     PRIOR_PENALTIES,
     RS_LOGIT_SHIFT,
@@ -65,10 +74,13 @@ APEX_PREREG_VERSION = "apex-preregistration-2027-v1"
 WINDOW_START_ET = "2027-01-01"
 WINDOW_END_ET = "2027-04-11"
 FIRST_ENROLLED_TIP_UTC = datetime(2027, 1, 1, 22, 0, 0, tzinfo=UTC)  # 2027-01-01 17:00 ET
+EXPECTED_BASELINE_GAMES = 725
+EXPECTED_BASELINE_WEEKS = 15
 MIN_NONEMPTY_WEEKS = 13
 MIN_PAIRED_GAMES = 500
-LAST_INSPECTED_GAME_DATE = "2026-12-26"
+DEFAULT_LAST_INSPECTED_GAME_DATE = "2026-12-26"
 
+# All 19 tracked modules & scripts participating in APEX forecasts, JALEN v1 control, T-0 & signing.
 PINNED_APEX_MODULES: tuple[str, ...] = (
     "src/bil/models/apex/__init__.py",
     "src/bil/models/apex/config.py",
@@ -80,6 +92,15 @@ PINNED_APEX_MODULES: tuple[str, ...] = (
     "src/bil/models/apex/runner.py",
     "src/bil/models/apex/tipoff.py",
     "src/bil/models/apex/totals.py",
+    "scripts/apex_daily_run.py",
+    "scripts/apex_enroll_freeze.sh",
+    "src/bil/models/starting_fives.py",
+    "src/bil/models/bil_joint.py",
+    "src/bil/models/bil_joint_context.py",
+    "src/bil/models/bil_xrapm_pure.py",
+    "src/bil/live/joint.py",
+    "src/bil/live/tipoff.py",
+    "src/bil/evaluation/rfc3161_receipts.py",
 )
 
 
@@ -109,7 +130,14 @@ def _git_provenance(repo_root: Path) -> dict[str, Any]:
     return {"commit": head, "clean": porcelain == "", "source": "git"}
 
 
-def _verify_denominator_pin(pin_dir: Path, *, require_tsa: bool = True) -> dict[str, Any]:
+def _verify_denominator_pin(
+    pin_dir: Path,
+    *,
+    require_tsa: bool = True,
+    enforce_window_gates: bool = True,
+    expected_games: int | None = None,
+    expected_weeks: int | None = None,
+) -> tuple[dict[str, Any], set[str], datetime | None]:
     """Verify schedule denominator directory (pin.json, schedule.parquet, optional RFC 3161)."""
     pin_path = pin_dir / "pin.json"
     sched_path = pin_dir / "schedule.parquet"
@@ -126,13 +154,14 @@ def _verify_denominator_pin(pin_dir: Path, *, require_tsa: bool = True) -> dict[
         )
 
     pin_tsa_info: dict[str, Any] = {"verified": False}
+    signed_at_dt: datetime | None = None
     tsr_path = pin_dir / "pin.tsr"
     if tsr_path.is_file():
-        signed_at, authority = rfc3161_receipts.verify_receipt(tsr_path, pin_path)
+        signed_at_dt, authority = rfc3161_receipts.verify_receipt(tsr_path, pin_path)
         pin_tsa_info = {
             "verified": True,
             "authority": authority,
-            "signed_at_utc": signed_at.isoformat(),
+            "signed_at_utc": signed_at_dt.isoformat(),
         }
     elif require_tsa:
         raise ValueError(f"Denominator pin missing RFC 3161 receipt: {tsr_path}")
@@ -150,8 +179,29 @@ def _verify_denominator_pin(pin_dir: Path, *, require_tsa: bool = True) -> dict[
     con.close()
     gids = [str(r[0]) for r in rows]
     weeks = len({(r[1].toordinal() - 1) // 7 for r in rows})
-    return {
+
+    if enforce_window_gates:
+        if len(gids) < MIN_PAIRED_GAMES:
+            raise ValueError(
+                f"Denominator window has only {len(gids)} games (< MIN_PAIRED_GAMES={MIN_PAIRED_GAMES})"
+            )
+        if weeks < MIN_NONEMPTY_WEEKS:
+            raise ValueError(
+                f"Denominator window has only {weeks} weeks (< MIN_NONEMPTY_WEEKS={MIN_NONEMPTY_WEEKS})"
+            )
+        if expected_games is not None and len(gids) != expected_games:
+            raise ValueError(
+                f"Baseline denominator game count mismatch: {len(gids)} != expected {expected_games}"
+            )
+        if expected_weeks is not None and weeks != expected_weeks:
+            raise ValueError(
+                f"Baseline denominator week count mismatch: {weeks} != expected {expected_weeks}"
+            )
+
+    info = {
         "dir": str(pin_dir),
+        "pin_kind": pin.get("pin_kind"),
+        "pinned_at_utc": pin.get("pinned_at_utc"),
         "pin_sha256": _sha256_file(pin_path),
         "schedule_sha256": sched_sha,
         "window_games": len(gids),
@@ -160,6 +210,58 @@ def _verify_denominator_pin(pin_dir: Path, *, require_tsa: bool = True) -> dict[
         "last_game_id": gids[-1] if gids else None,
         "tsa": pin_tsa_info,
     }
+    return info, set(gids), signed_at_dt
+
+
+def _validate_eve_repin(
+    repin_dir: Path,
+    base_dir: Path,
+    base_pin: dict[str, Any],
+    base_gids: set[str],
+    base_signed_at: datetime | None,
+    *,
+    require_tsa: bool,
+    enforce_window_gates: bool,
+) -> dict[str, Any]:
+    """Fail-closed enrollment-eve re-pin validation delegating to M12 v2's ``validate_repin_record``."""
+    if repin_dir.resolve() == base_dir.resolve():
+        raise ValueError("repin_dir must differ from baseline denominator_dir")
+    rp_info, rp_gids, rp_signed_at = _verify_denominator_pin(
+        repin_dir,
+        require_tsa=require_tsa,
+        enforce_window_gates=enforce_window_gates,
+    )
+    record = {
+        "pin_kind": rp_info["pin_kind"],
+        "pinned_at_utc": rp_info["pinned_at_utc"],
+        "signed_at": rp_signed_at.isoformat() if rp_signed_at is not None else None,
+        "tsa_id": rp_info["tsa"].get("authority"),
+        "receipt_verified": rp_info["tsa"].get("verified", False),
+        "pin_sha256": rp_info["pin_sha256"],
+        "schedule_sha256": rp_info["schedule_sha256"],
+        "window_count": rp_info["window_games"],
+        "nonempty_weeks": rp_info["window_weeks"],
+    }
+    try:
+        validate_repin_record(
+            record,
+            baseline_pin_sha256=str(base_pin["pin_sha256"]),
+            baseline_signed_at=base_signed_at,
+            first_tip=FIRST_ENROLLED_TIP_UTC,
+        )
+    except Exception as err:
+        raise ValueError(f"Invalid enrollment-eve re-pin: {err}") from err
+
+    rp_info["diff_vs_baseline"] = {
+        "added_games": sorted(rp_gids - base_gids),
+        "removed_games": sorted(base_gids - rp_gids),
+        "common_games": len(rp_gids & base_gids),
+    }
+    rp_info["repin_rules"] = {
+        "required_pin_kind": REPIN_PIN_KIND,
+        "repin_earliest_et": REPIN_EARLIEST.isoformat(),
+    }
+    return rp_info
 
 
 def _module_hashes(repo_root: Path) -> dict[str, str]:
@@ -167,7 +269,7 @@ def _module_hashes(repo_root: Path) -> dict[str, str]:
     for rel in PINNED_APEX_MODULES:
         p = repo_root / rel
         if not p.is_file():
-            raise FileNotFoundError(f"Required APEX module missing: {p}")
+            raise FileNotFoundError(f"Required pinned module missing: {p}")
         out[rel] = _sha256_file(p)
     return out
 
@@ -180,6 +282,8 @@ def build_manifest(
     dry_run: bool = False,
     now_utc: datetime | None = None,
     require_pin_tsa: bool = True,
+    enforce_window_gates: bool = True,
+    last_inspected_game_date: str = DEFAULT_LAST_INSPECTED_GAME_DATE,
 ) -> dict[str, Any]:
     """Build the canonical APEX 2027 prospective pre-registration manifest dictionary."""
     now = datetime.now(UTC) if now_utc is None else now_utc
@@ -197,9 +301,23 @@ def build_manifest(
             "Refusing non-dry prospective freeze on dirty git tree; commit all changes first"
         )
 
-    base_pin = _verify_denominator_pin(denominator_dir, require_tsa=require_pin_tsa)
+    base_pin, base_gids, base_signed_at = _verify_denominator_pin(
+        denominator_dir,
+        require_tsa=require_pin_tsa,
+        enforce_window_gates=enforce_window_gates,
+        expected_games=EXPECTED_BASELINE_GAMES if enforce_window_gates else None,
+        expected_weeks=EXPECTED_BASELINE_WEEKS if enforce_window_gates else None,
+    )
     repin_info = (
-        _verify_denominator_pin(repin_dir, require_tsa=require_pin_tsa)
+        _validate_eve_repin(
+            repin_dir,
+            denominator_dir,
+            base_pin,
+            base_gids,
+            base_signed_at,
+            require_tsa=require_pin_tsa,
+            enforce_window_gates=enforce_window_gates,
+        )
         if repin_dir is not None
         else None
     )
@@ -209,14 +327,14 @@ def build_manifest(
     elif repin_info is not None:
         status = "enrollable_prospective_frozen"
     else:
-        status = "baseline_frozen_awaiting_eve_repin"
+        status = "spec_frozen_awaiting_eve_repin"
 
     return {
         "protocol_version": APEX_PREREG_VERSION,
         "apex_version": APEX_VERSION,
         "status": status,
         "created_at_utc": now.isoformat(),
-        "last_inspected_game_date": LAST_INSPECTED_GAME_DATE,
+        "last_inspected_game_date": last_inspected_game_date,
         "window": {
             "start_et": WINDOW_START_ET,
             "end_et": WINDOW_END_ET,
@@ -265,13 +383,6 @@ def build_manifest(
                 "formula": "0.75 * h4_physics + 0.25 * h2_total",
                 "control": "m12_totals_full",
             },
-            "secondary_postseason_study": {
-                "primary_name": "apex_h2",
-                "diagnostic_ensemble_name": "apex_playoff_ensemble_v3",
-                "diagnostic_formula": "0.75 * apex_h2 + 0.25 * pure_pbp_3yr_ridge_rapm",
-                "game_id_prefix": "004",
-                "outside_rs_denominator": True,
-            },
             "closing_line_diagnostic": {
                 "policy": "ADR-0084 eval-only closing spread/total/moneyline",
                 "decision_weight": 0.0,
@@ -280,16 +391,31 @@ def build_manifest(
         },
         "retraining_policy": {
             "code_and_hyperparameters": "frozen_at_manifest_sha256",
-            "daily_state_updates": "strictly_causal_prior_dates_only",
-            "h4_weekly_refit": "strictly_prior_days_before_monday_cutoff",
-            "no_window_outcome_refits": True,
+            "no_human_or_spec_changes_from_window_outcomes": True,
+            "scheduled_causal_rolling_updates": {
+                "h2_daily_ratings": "strictly_prior_dates_only",
+                "h4_weekly_totals_head": "strictly_prior_days_before_monday_cutoff",
+                "fives_starter_history": "strictly_prior_dates_only",
+            },
+        },
+        "upstream_dependency_boundary": {
+            "tracked_in_manifest": "game heads (H2/H4), T-0 rescorer, daily sealer, JALEN v1 control, RFC 3161 signing (19 files)",
+            "external_upstream_tables": [
+                "minutes_v2",
+                "ratings_apex_daily",
+                "team_apex_daily",
+                "enrich_v2",
+            ],
+            "note": (
+                "Upstream minutes/ratings/enrichment builders currently run outside src/bil; "
+                "full live enrollment requires daily upstream updates and enrollment-eve re-pin."
+            ),
         },
         "frozen_hyperparameters": {
             "spread_multiplier": SPREAD_MULTIPLIER,
             "diag_ridge": DIAG_RIDGE,
             "diag_clip_z": DIAG_CLIP_Z,
             "ensemble_rs_weights": list(ENSEMBLE_RS_WEIGHTS),
-            "ensemble_po_weights": list(ENSEMBLE_PO_WEIGHTS),
             "totals_weights": list(TOTALS_WEIGHTS),
             "totals_hl_days": TOTALS_HL_DAYS,
             "totals_po_weight": TOTALS_PO_WEIGHT,
@@ -299,7 +425,6 @@ def build_manifest(
             "h4_recursion": asdict(H4_RECURSION),
             "h4_player_rate_names": list(H4_PLAYER_RATE_NAMES),
             "h4_penalties": list(H4_PENALTIES),
-            "playoff_rapm_config": asdict(PLAYOFF_RAPM_CONFIG),
             "prior_penalties": {k: list(v) for k, v in PRIOR_PENALTIES.items()},
         },
         "git": git_info,
@@ -318,12 +443,16 @@ def freeze(
     dry_run: bool = False,
     no_tsa: bool = False,
     now_utc: datetime | None = None,
+    enforce_window_gates: bool = True,
+    last_inspected_game_date: str = DEFAULT_LAST_INSPECTED_GAME_DATE,
 ) -> dict[str, Any]:
     """Write canonical freeze manifest outside ``repo_root`` with RFC 3161 timestamp."""
     if not dry_run and no_tsa:
         raise ValueError("--no-tsa is forbidden for non-dry freezes")
     if not dry_run and now_utc is not None:
         raise ValueError("--now override is allowed only in --dry-run / tests")
+    if not dry_run and not enforce_window_gates:
+        raise ValueError("enforce_window_gates=False is allowed only in --dry-run / tests")
 
     resolved_repo = repo_root.resolve()
     resolved_out = out_dir.resolve()
@@ -341,6 +470,8 @@ def freeze(
         dry_run=dry_run,
         now_utc=now_utc,
         require_pin_tsa=not no_tsa,
+        enforce_window_gates=enforce_window_gates,
+        last_inspected_game_date=last_inspected_game_date,
     )
 
     out_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -379,6 +510,7 @@ def verify(
     repo_root: Path,
     *,
     allow_no_tsa: bool = False,
+    enforce_window_gates: bool = True,
 ) -> dict[str, Any]:
     """Fail-closed offline verification of an APEX prospective pre-registration freeze."""
     m_path = freeze_dir / "manifest.json"
@@ -424,9 +556,14 @@ def verify(
     elif not allow_no_tsa:
         raise ValueError(f"Missing required RFC 3161 receipt: {tsr_path}")
 
-    # Re-verify pinned schedule denominator on disk
     base_dir = Path(manifest["denominator_baseline"]["dir"])
-    reloaded = _verify_denominator_pin(base_dir, require_tsa=not allow_no_tsa)
+    reloaded, base_gids, base_signed_at = _verify_denominator_pin(
+        base_dir,
+        require_tsa=not allow_no_tsa,
+        enforce_window_gates=enforce_window_gates,
+        expected_games=EXPECTED_BASELINE_GAMES if enforce_window_gates else None,
+        expected_weeks=EXPECTED_BASELINE_WEEKS if enforce_window_gates else None,
+    )
     if reloaded["schedule_sha256"] != manifest["denominator_baseline"]["schedule_sha256"]:
         raise ValueError("Baseline schedule denominator SHA-256 drifted")
     if reloaded["window_games"] != manifest["denominator_baseline"]["window_games"]:
@@ -434,15 +571,26 @@ def verify(
 
     if manifest.get("denominator_eve_repin") is not None:
         rp_dir = Path(manifest["denominator_eve_repin"]["dir"])
-        re_repin = _verify_denominator_pin(rp_dir, require_tsa=not allow_no_tsa)
+        re_repin = _validate_eve_repin(
+            rp_dir,
+            base_dir,
+            reloaded,
+            base_gids,
+            base_signed_at,
+            require_tsa=not allow_no_tsa,
+            enforce_window_gates=enforce_window_gates,
+        )
         if re_repin["schedule_sha256"] != manifest["denominator_eve_repin"]["schedule_sha256"]:
             raise ValueError("Enrollment-eve re-pin schedule SHA-256 drifted")
 
-    # Re-verify every pinned APEX source module hash against repo_root
     current_hashes = _module_hashes(repo_root)
+    if set(manifest["code_sha256"]) != set(current_hashes):
+        missing = sorted(set(current_hashes) - set(manifest["code_sha256"]))
+        extra = sorted(set(manifest["code_sha256"]) - set(current_hashes))
+        raise ValueError(f"Pinned code module set drifted: missing={missing}, extra={extra}")
     drifted = [k for k, v in manifest["code_sha256"].items() if current_hashes.get(k) != v]
     if drifted:
-        raise ValueError(f"APEX code modules drifted since freeze: {drifted}")
+        raise ValueError(f"Pinned code modules drifted since freeze: {drifted}")
 
     return {
         "ok": True,
@@ -470,6 +618,7 @@ def main(argv: list[str] | None = None) -> int:
     p_f.add_argument("--repin-dir", type=Path, default=None)
     p_f.add_argument("--dry-run", action="store_true")
     p_f.add_argument("--no-tsa", action="store_true")
+    p_f.add_argument("--last-inspected-date", default=DEFAULT_LAST_INSPECTED_GAME_DATE)
 
     p_v = sub.add_parser("verify")
     p_v.add_argument("--freeze-dir", type=Path, required=True)
@@ -485,6 +634,7 @@ def main(argv: list[str] | None = None) -> int:
             repin_dir=args.repin_dir,
             dry_run=args.dry_run,
             no_tsa=args.no_tsa,
+            last_inspected_game_date=args.last_inspected_date,
         )
     else:
         res = verify(

@@ -1,24 +1,30 @@
-# December 27, 2026 · APEX v3 (`apex-m16-v3`) Tracked Runner, Live T-0 Tipoff, Issue #996 Closure & 2027 Pre-Registration
+# December 27, 2026 · APEX v3 (`apex-m16-v3`) Tracked Downstream Runner, Live T-0 Tipoff & 2027 Pre-Registration
 
-**Complete (pending review & CI).** Branch `feat/apex-v3-runner-tipoff-prereg` ·
+**Remediated after Opus 5.6 adversarial review (pending focused re-review & CI).** Branch `feat/apex-v3-runner-tipoff-prereg` · PR #998 · `Relates to #996` ·
 [Issue #996](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/996) ·
 [APEX v3 report](../research/apex-m16-v3-runner-and-prereg.md) ·
-[ADR-0144](../DECISIONS.md#adr-0144--apex-m16-v3-tracked-runner-live-t-0-tipoff-rescoring-issue-996-closure-and-2027-prospective-pre-registration)
+[ADR-0144](../DECISIONS.md#adr-0144--apex-m16-v3-tracked-downstream-runner-live-t-0-tipoff-rescoring-totalsplayoffs-study-and-2027-prospective-pre-registration)
 
-## Work done
+## Work done & Opus 5.6 Blocker Remediation
 
-1. **Completed remaining Issue #996 items (`Closes #996`):**
-   - Restored `head_coach_id` from `game-context-v4-coach-two-column-r3` + causal forward-carry (`100%` `2016–27` coverage), tightened `totals.py` coach guard to `>= 90%`, and removed silent `pl_od`/`tm_od` fills in `runner.py`.
-   - Calibrated H4 Totals `env_halflife_games = 30.0` strictly on DEV (`2019–24` U-curve optimum: `18.5319` H4 / `18.4873` combined), improving `2024–26` RS Totals (`18.1897`) and `2026–27` RS Totals (`17.9597`, `−0.0425` vs. `v2`, bias halved `+1.25 -> +0.65`).
-   - Built strictly causal Playoff 3-year PBP Ridge RAPM (`playoffs.py`, `lam=3500`, `po_wt=2.0`, 75/25 blend): improved DEV Playoffs `2019–24` by `−0.0273` (`13.9010` vs. Close `13.9592`), trailed H2 by `+0.0565` on `2024–26` Playoffs (`16.2117` vs. `16.1552`) — kept `APEX H2` primary for Playoffs and retained `playoffs.py` as a tracked diagnostic.
-2. **Tracked runner, live T-0 confirmed lineups & 2027 prospective pre-registration:**
-   - Added `src/bil/models/apex/{playoffs,tipoff,runner,preregistration}.py`, `scripts/apex_daily_run.py`, and `scripts/apex_enroll_freeze.sh`.
-   - Verified `apex_daily_run.py tipoff-replay` end-to-end across all `14,593` games (`1.42e-14` margin / `1.42e-13` total closure) and `8/8` live `2026-12-26` confirmed-lineup receipts with causally trained `Fives` (`12.14` min mean L1 shift, `1.78e-15` max T-0 closure, `2.44e-15` T-30 parity).
-   - Verified `scripts/apex_enroll_freeze.sh --dry-run` with real FreeTSA RFC 3161 signing and offline verification (`725` games, `15` weeks, `10` pinned modules).
+1. **Stand-in slate protection & real-finals `2026–27` rescore (Blocker 1):**
+   - Added `runner.read_live_slate()` parsing `season/extension.json` (`slate.games`) so unplayed stand-in games are flagged `is_standin = True`, have copied outcomes nulled before rolling features/counters, and are excluded from box logs, H2 training (`np.isfinite(y)`), and H4 updates.
+   - Re-ran `apex_daily_run.py tipoff-replay` against `nightly-20261227T153806Z` (`--max-game-date 2026-12-26`, `standin_unplayed_games: 0`) fixing Dec 23 `0022600432` partial box (`82–93 -> 96–104`) and all 8 Dec 26 stand-ins (`0022600438`–`0022600445`), and added a real-finals Erratum to `apex-m16-v2-2026-27.md` and `ADR-0143`.
+   - Real-finals `2026–27` results: RS Totals (`n = 460`) `v3` `17.8100` vs. `v2` `17.8507` (`−0.0407`), Close `17.6858` (`+0.1242`), Open `18.3095` (`−0.4995 [−0.776, −0.241]`), bias `+0.61` vs. Close `+0.62`; RS Margins (`n = 459`) `APEX + JALEN v1` `14.2271` (`−0.0475` vs. `JALEN v1` `14.2746`), `APEX H2` `14.2293` vs. Close `14.1161` and Open `14.2850`.
+2. **M12 v2 re-pin validation & denominator window gates (Blocker 2):**
+   - Imported `validate_repin_record`, `REPIN_EARLIEST`, and `REPIN_PIN_KIND` read-only from `bil.evaluation.m12_preregistration_v2`; rejects baseline-as-repin, Dec 15 rehearsal pins, and short denominators (`window_games < 500`, `window_weeks < 13`, baseline `!= 725/15`).
+3. **Consistent pre-registration protocol & 19-file module pinning (Blocker 3):**
+   - Replaced contradicting `no_window_outcome_refits` with `no_human_or_spec_changes_from_window_outcomes: True` + `scheduled_causal_rolling_updates`, removed un-runnable 2027 `004` Playoff study, pinned all `19` tracked APEX/CLI/JALEN-v1/signing files, added `--last-inspected-date`, and explicitly documented `upstream_dependency_boundary`.
+4. **Live `seal-day` & `live-tipoff` CLI subcommands (Blocker 4):**
+   - Wired `seal-day` (`seal_daily_slate` with real `tip_utc`) and `live-tipoff` (`rescore_live_lineups_file` with strict `enforce_live_freshness=True`, `load_day_player_lookup()`, and optional `--jalen-t0-dir`), plus atomic temp-dir RFC 3161 signing (late signature leaves zero unsigned file) and `t30_closure_err_total`/`t0_closure_err_total` in receipts.
+5. **Issue #996 scope (`Relates to #996`, Blocker 5):**
+   - Kept Issue #996 open for rebuilding upstream `stage41a` `minutes_v2` with `v4` coaches and tracking upstream `stage41a`–`stage42` builders in `src/bil`.
+   - Reported observed vs. forward-carried coach coverage (`98.91%` observed, `318` forward-carried team-games) in `manifest.json`, fixed 4-season RAPM labeling + `FileNotFoundError` on missing panels, persisted `hl_days` (`600/365/240`) sweep in `dev_totals_and_playoffs_sweep.json`, and persisted real FreeTSA dry-run under `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T161342Z-dryrun`.
 
 ## Verification
 
-- `PYTHONPATH=src pytest -q tests/test_apex.py tests/test_market_eval_lineage.py` -> `14 passed`
-- `ruff check`, `ruff format --check`, `mypy src/bil/models/apex scripts/apex_daily_run.py`, `bash -n scripts/apex_enroll_freeze.sh` -> clean
-- `pulse-freeze-v2.json` -> `72/72` matched
-- Independent Opus 5.6 adversarial review + 5/5 green CI required prior to merge; post-merge RFC 3161 baseline prospective freeze on merged `main` commit immediately afterward.
+- `PYTHONPATH=src pytest -q tests/test_apex.py tests/test_market_eval_lineage.py` -> `14 passed` (including stand-in `read_live_slate`, atomic late-signature refusal, `rescore_live_lineups_file` strict freshness + `player_lookup`, M12 v2 re-pin rejections, window-count gates, 19-module drift detection, and missing-panel `FileNotFoundError`).
+- `ruff check`, `ruff format --check`, `mypy src/bil/models/apex scripts/apex_daily_run.py`, `bash -n scripts/apex_enroll_freeze.sh` -> clean.
+- `pulse-freeze-v2.json` -> `72/72` matched; zero M12 v2 frozen files modified.
+- `scripts/apex_enroll_freeze.sh --dry-run` -> FreeTSA-signed & verified offline (`pinned_modules_verified: 19`, `window_games: 725`, `window_weeks: 15`).
+- Pending: focused Opus 5.6 re-review (`b2cc4bf9-0b49-4497-b0a2-bdf54ee700d0`) and 5/5 green CI on the updated commit before merge and baseline `spec_frozen_awaiting_eve_repin` RFC 3161 freeze on `main`.

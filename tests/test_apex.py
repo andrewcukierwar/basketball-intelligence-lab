@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from bil.live import tipoff as live_tipoff
 from bil.models import bil_joint as bj
 from bil.models.apex import (
     AUTHORIZED_LIVE_SEASON_END,
@@ -33,6 +36,7 @@ from bil.models.apex import (
     fit_h2_head_with_states,
     fit_h4_totals,
     fit_playoff_rapm_head,
+    fit_pre_playoff_rapm,
     fit_pre_playoff_rapm_from_arrays,
     reconcile_four_factors,
     require_admissible_game_id,
@@ -46,7 +50,7 @@ from bil.models.apex import (
 from bil.models.apex import preregistration as prereg
 from bil.models.apex.history import format_historical_top15_markdown, validate_historical_table
 from bil.models.apex.ratings import FIXED, TEAMS, C
-from bil.models.apex.runner import seal_daily_slate
+from bil.models.apex.runner import read_live_slate, rescore_live_lineups_file, seal_daily_slate
 from bil.models.apex.tipoff import DEF_SK, FACTORS, OFF_SK, PRESS_SK
 from bil.models.starting_fives import Fives
 
@@ -564,7 +568,7 @@ def test_ensemble_totals_and_historical_validation() -> None:
     validate_historical_table(bad_hist, max_season_end=2027, allow_authorized_2027=True)
 
 
-def test_playoff_rapm_arm_strict_causality_guards_and_blending() -> None:
+def test_playoff_rapm_arm_strict_causality_guards_and_blending(tmp_path: Path) -> None:
     rng = np.random.default_rng(42)
     players = np.arange(100, 120, dtype=np.int64)
     n_poss = 160
@@ -605,6 +609,10 @@ def test_playoff_rapm_arm_strict_causality_guards_and_blending() -> None:
 
     with pytest.raises(ValueError, match="Inadmissible season_end=2027"):
         fit_pre_playoff_rapm_from_arrays([(2027, p_early)], players, 2027, po_start)
+
+    # Missing panel files must fail loudly rather than skip silently
+    with pytest.raises(FileNotFoundError, match="Required Playoff RAPM panel missing"):
+        fit_pre_playoff_rapm(tmp_path, players, 2023, po_start)
 
     # Expanding-season Playoff RAPM head strict truncation invariance + guard
     s_arr = np.repeat([2019, 2020, 2021, 2022], 20).astype(np.int64)
@@ -778,10 +786,107 @@ def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
     )
     assert rec.delta_h2_margin < -5.0  # losing +10 star drops home margin substantially
     assert rec.minutes_l1_shift > 20.0
-    assert rec.t0_closure_err < 1e-12 and rec.t0_ens_v1_margin is not None
+    assert rec.t0_closure_err < 1e-12 and rec.t0_closure_err_total < 1e-12
+    assert rec.t30_closure_err_total < 1e-12 and rec.t0_ens_v1_margin is not None
 
     out_p, meta = write_tipoff_receipt(rec, tmp_path / "tipoff")
     assert out_p.is_file() and len(meta["sha256"]) == 64
+    written_j = json.loads(out_p.read_text(encoding="utf-8"))
+    assert "closure_err_total" in written_j["t30"] and "closure_err_total" in written_j["t0"]
+
+    # Atomic late-signature refusal: neither receipt nor slate leaves unsigned JSON behind
+    def _late_witness(sign_dir: Path, payload_path: Path) -> tuple[dt.datetime, str, None]:
+        (sign_dir / f"{payload_path.stem}.tsq").write_bytes(b"q")
+        (sign_dir / f"{payload_path.stem}.tsr").write_bytes(b"r")
+        return tip + dt.timedelta(seconds=5), "mock-tsa", None
+
+    late_tip_dir = tmp_path / "tipoff-late"
+    with pytest.raises(ValueError, match="after tip"):
+        write_tipoff_receipt(rec, late_tip_dir, sign_rfc3161=True, witness=_late_witness)
+    assert list(late_tip_dir.glob("*.json")) == [] and list(late_tip_dir.glob("*.tsr")) == []
+
+    late_slate_dir = tmp_path / "slate-late"
+    with pytest.raises(ValueError, match="after earliest tip"):
+        seal_daily_slate(
+            "2026-12-26",
+            [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+            late_slate_dir,
+            now_utc=now_ok,
+            sign_rfc3161=True,
+            witness=_late_witness,
+        )
+    assert list((late_slate_dir / "2026-12-26").glob("*.json")) == []
+
+    # Live lineups file: strict freshness + player_lookup scores unlisted starter with real rating
+    live_lu_p = tmp_path / "2026-12-26.json"
+    live_lu_payload = {
+        "observed_utc": obs_ok.isoformat(),
+        "source": "stats.nba.com/daily_lineups",
+        "games": {"0022600438": {"10": [102, 103, 104, 105, 109], "20": [201, 202, 203, 204, 205]}},
+        "inactive": {"0022600438": {"10": [101], "20": []}},
+    }
+    live_lu_p.write_text(json.dumps(live_lu_payload), encoding="utf-8")
+    recs_unk, skip_unk = rescore_live_lineups_file(
+        live_lu_p, {"0022600438": frame}, state_obj, Fives(), tmp_path / "live-unk", now_utc=now_ok
+    )
+    recs_lu, skip_lu = rescore_live_lineups_file(
+        live_lu_p,
+        {"0022600438": frame},
+        state_obj,
+        Fives(),
+        tmp_path / "live-lu",
+        now_utc=now_ok,
+        player_lookup={
+            109: {
+                "o_rating": 5.0,
+                "d_rating": 3.0,
+                "o_shooting": 5.0,
+                "d_shooting": 3.0,
+                "net_sd": 1.5,
+            }
+        },
+    )
+    assert len(recs_unk) == 1 and skip_unk == {} and len(recs_lu) == 1 and skip_lu == {}
+    assert recs_lu[0].t0_h2_margin > recs_unk[0].t0_h2_margin + 3.0
+
+    # Stale lineup (> 20 min old) rejected fail-closed by live_tipoff.usable
+    stale_now = obs_ok + dt.timedelta(minutes=25)
+    with pytest.raises(live_tipoff.TipoffError):
+        rescore_live_lineups_file(
+            live_lu_p,
+            {"0022600438": frame},
+            state_obj,
+            Fives(),
+            tmp_path / "live-stale",
+            now_utc=stale_now,
+        )
+    # Already-tipped game with fresh observation is skipped cleanly
+    fresh_post_tip_p = tmp_path / "2026-12-26-post.json"
+    fresh_post_tip_p.write_text(
+        json.dumps(
+            {**live_lu_payload, "observed_utc": (tip - dt.timedelta(minutes=1)).isoformat()}
+        ),
+        encoding="utf-8",
+    )
+    recs_post, skip_post = rescore_live_lineups_file(
+        fresh_post_tip_p,
+        {"0022600438": frame},
+        state_obj,
+        Fives(),
+        tmp_path / "live-post",
+        now_utc=tip + dt.timedelta(minutes=2),
+    )
+    assert recs_post == [] and "0022600438" in skip_post
+
+    # read_live_slate extracts stand-in game IDs and tip timestamps from season/extension.json
+    ext_dir = tmp_path / "refresh" / "season"
+    ext_dir.mkdir(parents=True)
+    (ext_dir / "extension.json").write_text(
+        json.dumps({"slate": {"games": [{"game_id": "22600438", "tip": tip.isoformat()}]}}),
+        encoding="utf-8",
+    )
+    s_gids, s_tips = read_live_slate(tmp_path / "refresh")
+    assert s_gids == {"0022600438"} and s_tips["0022600438"] == tip.isoformat()
 
     # Post-tip lineup refused
     with pytest.raises(ValueError, match="post-tip"):
@@ -846,13 +951,67 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
     sched.to_parquet(sched_p, index=False)
     sched_sha = prereg._sha256_file(sched_p)
     (pin_dir / "pin.json").write_text(
-        '{"files": {"schedule.parquet": "' + sched_sha + '"}}\n', encoding="utf-8"
+        json.dumps(
+            {
+                "pin_kind": "baseline",
+                "pinned_at_utc": "2026-12-14T18:00:00+00:00",
+                "files": {"schedule.parquet": sched_sha},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
     )
 
     freeze_dir = tmp_path / "freeze-out"
     # Non-dry freeze with --no-tsa must refuse
     with pytest.raises(ValueError, match="--no-tsa is forbidden"):
         prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=False, no_tsa=True)
+    # Short denominator (< MIN_PAIRED_GAMES) must fail when enforce_window_gates=True
+    with pytest.raises(ValueError, match="MIN_PAIRED_GAMES"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            dry_run=True,
+            no_tsa=True,
+            enforce_window_gates=True,
+        )
+    # Passing baseline as its own re-pin must fail loudly
+    with pytest.raises(ValueError, match="repin_dir must differ"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            repin_dir=pin_dir,
+            dry_run=True,
+            no_tsa=True,
+            enforce_window_gates=False,
+        )
+    # Rehearsal Dec 15 pin passed as enrollment-eve re-pin must fail M12 v2 validation
+    bad_repin_dir = tmp_path / "bad-repin"
+    bad_repin_dir.mkdir()
+    sched.to_parquet(bad_repin_dir / "schedule.parquet", index=False)
+    (bad_repin_dir / "pin.json").write_text(
+        json.dumps(
+            {
+                "pin_kind": "rehearsal",
+                "pinned_at_utc": "2026-12-15T18:00:00+00:00",
+                "files": {"schedule.parquet": sched_sha},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Invalid enrollment-eve re-pin"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            repin_dir=bad_repin_dir,
+            dry_run=True,
+            no_tsa=True,
+            enforce_window_gates=False,
+        )
     # Freeze at/after first enrolled tip must refuse
     with pytest.raises(ValueError, match="first enrolled tip"):
         prereg.freeze(
@@ -861,6 +1020,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
             freeze_dir,
             dry_run=True,
             no_tsa=True,
+            enforce_window_gates=False,
             now_utc=prereg.FIRST_ENROLLED_TIP_UTC,
         )
     # Freeze inside repo_root must refuse
@@ -871,15 +1031,32 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
             repo_root / ".tmp-bad-freeze",
             dry_run=True,
             no_tsa=True,
+            enforce_window_gates=False,
         )
 
-    rec = prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=True, no_tsa=True)
-    assert rec["status"] == "dry_run_not_enrollable"
-    ver = prereg.verify(freeze_dir, repo_root, allow_no_tsa=True)
-    assert ver["ok"] is True and ver["window_games"] == 2 and ver["pinned_modules_verified"] == 10
+    # Copy all 19 pinned modules to a temp repo to test both clean verify & module-hash drift
+    fake_repo = tmp_path / "fake-repo"
+    for rel in prereg.PINNED_APEX_MODULES:
+        dst = fake_repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / rel, dst)
 
-    # Tampering with manifest must fail verify loudly
+    rec = prereg.freeze(
+        fake_repo, pin_dir, freeze_dir, dry_run=True, no_tsa=True, enforce_window_gates=False
+    )
+    assert rec["status"] == "dry_run_not_enrollable"
+    ver = prereg.verify(freeze_dir, fake_repo, allow_no_tsa=True, enforce_window_gates=False)
+    assert ver["ok"] is True and ver["window_games"] == 2 and ver["pinned_modules_verified"] == 19
+
+    # Mutating a single pinned module must fail verify loudly
+    mut_p = fake_repo / "src/bil/models/apex/runner.py"
+    mut_p.write_text(mut_p.read_text(encoding="utf-8") + "\n# drift\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Pinned code modules drifted"):
+        prereg.verify(freeze_dir, fake_repo, allow_no_tsa=True, enforce_window_gates=False)
+
+    # Restore module and confirm manifest tampering fails verify loudly
+    shutil.copy2(repo_root / "src/bil/models/apex/runner.py", mut_p)
     m_p = freeze_dir / "manifest.json"
     m_p.write_text(m_p.read_text(encoding="utf-8") + " ", encoding="utf-8")
     with pytest.raises(ValueError, match="mismatch"):
-        prereg.verify(freeze_dir, repo_root, allow_no_tsa=True)
+        prereg.verify(freeze_dir, fake_repo, allow_no_tsa=True, enforce_window_gates=False)

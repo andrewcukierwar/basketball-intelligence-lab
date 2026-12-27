@@ -261,7 +261,7 @@ def fit_h2_head_with_states(
     match_names = [f"match_{i}" for i in range(off_team.shape[1])]
 
     for season in eval_seasons:
-        train = seasons < season
+        train = (seasons < season) & np.isfinite(y[:, 0]) & np.isfinite(y[:, 1])
         test = seasons == season
         if not test.any():
             continue

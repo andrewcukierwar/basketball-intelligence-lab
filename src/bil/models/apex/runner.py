@@ -1,10 +1,20 @@
-"""Tracked end-to-end APEX pipeline, daily pre-tip slate sealer, and live T-0 tipoff runner.
+"""Tracked APEX game-head, H4 Totals, Playoff RAPM diagnostic, slate-sealing & live T-0 runner.
 
-Consolidates calendar assembly (with ``game-context-v4-coach-two-column-r3`` coaches restored
-and forward-carried for live post-Dec-8 dates), H2 Four-Factor + diagonal matchup scoring,
-tracked H4 Totals (``env_halflife_games = 30.0``, strict coach/rate guards), Playoff 3-year
-PBP Ridge RAPM ensembling (75/25), daily T-30 pre-tip sealing, and T-0 confirmed-lineups
-re-scoring in one market-free tracked module.
+Consumes upstream ``minutes_v2``, ``ratings_apex_daily``, ``team_apex_daily``, and ``enrich_v2``
+tables and performs all downstream modeling, sealing, and T-0 confirmed-lineups re-scoring in
+tracked, market-free library code:
+
+  - Restores ``game-context-v4-coach-two-column-r3`` coach IDs with strictly causal forward-carry
+    for post-Dec-8 dates, reporting observed vs. forward-carried coach coverage explicitly.
+  - Reads ``season/extension.json`` from ``live_refresh_dir`` and flags every unplayed stand-in
+    slate game (``live_slate.py``) with ``is_standin = True``, nulling ``pts`` / ``actual_margin``
+    / ``actual_total`` and excluding stand-ins from box logs, H2 training, and H4 online updates.
+  - Runs H2 Four-Factor + diagonal matchup scoring, tracked H4 Totals (``env_halflife_games = 30.0``,
+    strict ``>= 90%`` coach guard, zero silent ``pl_od``/``tm_od`` fills), and Playoff 4-season
+    (3-year lookback) PBP Ridge RAPM diagnostic (75/25).
+  - Provides atomic pre-tip daily slate sealing (``seal_daily_slate``) and live T-0
+    confirmed-lineups re-scoring (``rescore_live_lineups_file`` with ``enforce_live_freshness=True``
+    and full ``player_lookup`` for unlisted starters).
 """
 
 from __future__ import annotations
@@ -26,6 +36,7 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 from bil.evaluation import rfc3161_receipts
+from bil.live import tipoff as live_tipoff
 from bil.models import bil_xrapm_pure as pure
 from bil.models.apex.config import (
     APEX_VERSION,
@@ -87,7 +98,10 @@ class RunnerPaths:
     repo_root: Path
     artifacts_dir: Path  # contains minutes_v2, ratings, team, enrich, rotation, panels, players
     out_dir: Path
-    live_refresh_dir: Path | None = None  # optional live refresh dir for 2026-27 logs & JALEN v1
+    live_refresh_dir: Path | None = None  # optional live refresh/nightly dir for 2026-27 logs
+    jalen_v1_json: Path | None = (
+        None  # optional explicit joint.json override (else live_refresh_dir/joint.json)
+    )
     jalen_v2_json: Path | None = None  # optional scored JALEN v2 JSON
     minutes_filename: str = "minutes_v2_2027.parquet"
     rotation_filename: str = "rotation_2027.parquet"
@@ -105,27 +119,50 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def read_live_slate(live_refresh_dir: Path | None) -> tuple[set[str], dict[str, str]]:
+    """Return ``(standin_game_ids, tip_utc_by_game_id)`` from ``season/extension.json``.
+
+    Every game listed under ``slate.games`` in a live refresh/nightly directory has copied
+    stand-in box scores (``bil.data.live_slate``) rather than real final outcomes.
+    """
+    if live_refresh_dir is None:
+        return set(), {}
+    ext_path = live_refresh_dir / "season/extension.json"
+    if not ext_path.is_file():
+        return set(), {}
+    ext = json.loads(ext_path.read_text(encoding="utf-8"))
+    slate_games = ext.get("slate", {}).get("games", [])
+    gids: set[str] = set()
+    tips: dict[str, str] = {}
+    for g in slate_games:
+        gid = str(g["game_id"]).zfill(10)
+        gids.add(gid)
+        if g.get("tip"):
+            tips[gid] = str(g["tip"])
+    return gids, tips
+
+
 def build_calendar(
     repo_root: Path,
     max_season_end: int = MAX_SEASON_END,
     *,
     live_refresh_dir: Path | None = None,
     allow_authorized_2027: bool = False,
+    max_game_date: str | None = None,
 ) -> pd.DataFrame:
     """Build strictly causal 2013..max_season_end calendar with ``game-context-v4`` coaches.
 
-    Uses ``data/processed/game-context-v4-coach-two-column-r3/game_context.parquet`` as the
-    primary context & coach source (covering all 2013–2026 RS+PO games including all 11
-    previously missing Playoff games, plus 2026-27 through Dec 8 with 100% coach IDs), coalesces
-    post-Dec-8 live games from ``live_refresh_dir/season/data/processed/game-context-v3-release``,
-    and chronologically forward-carries each team's most recent known ``head_coach_id`` strictly
-    from earlier dates.
+    Reads ``season/extension.json`` from ``live_refresh_dir`` so any unplayed stand-in slate
+    games are explicitly flagged ``is_standin = True`` and have ``pts = NaN`` (never scored as
+    real finals and never fed into lagged team/league features or win counters).
     """
     require_admissible_season(
         max_season_end,
         max_season_end=max_season_end,
         allow_authorized_2027=allow_authorized_2027,
     )
+    slate_gids, _ = read_live_slate(live_refresh_dir)
+
     con = duckdb.connect()
     hist_max = min(2026, max_season_end)
     files = [
@@ -168,6 +205,7 @@ def build_calendar(
 
     max_rs_gid = 20000000 + (max_season_end - 2001) * 100000 + 99999
     max_po_gid = 40000000 + (min(2026, max_season_end) - 2001) * 100000 + 99999
+    date_filter = f"AND game_date::DATE <= DATE '{max_game_date}'" if max_game_date else ""
     v = con.sql(
         f"""
         WITH games AS (
@@ -176,6 +214,7 @@ def build_calendar(
                    (game_id::INT > 40000000)::INT po
             FROM read_parquet({files}, union_by_name=true)
             WHERE season BETWEEN 2013 AND {max_season_end}
+              {date_filter}
               AND (game_id::INT BETWEEN 21200000 AND {max_rs_gid}
                    OR game_id::INT BETWEEN 41200000 AND {max_po_gid})
         ), ctx_all AS (
@@ -214,8 +253,16 @@ def build_calendar(
     if not (v.g.to_numpy()[::2] == v.g.to_numpy()[1::2]).all():
         raise ValueError("Calendar rows have mismatched home/away game IDs")
 
+    # Flag stand-in slate rows and null their copied outcomes BEFORE any rolling features
+    g_strs = pd.Series([f"{int(g):010d}" for g in v["g"].tolist()], index=v.index)
+    v["is_standin"] = g_strs.isin(slate_gids).to_numpy(dtype=bool)
+    if v["is_standin"].any():
+        for col in ("pts", "pace", "rate3", "luck", "ortg", "drtg", "fans", "late"):
+            v.loc[v["is_standin"], col] = np.nan
+
     # Chronologically forward-carry each team's latest observed coach ID (strictly causal)
     coach_num = pd.to_numeric(v["head_coach_id"], errors="coerce")
+    v["coach_observed"] = coach_num.notna().to_numpy(dtype=bool)
     v["coach_id_int"] = coach_num.groupby(v["t"]).ffill().fillna(-1).astype(np.int64)
     coach_cov = float((v.loc[v["s"] >= 2016, "coach_id_int"] > 0).mean())
     if coach_cov < 0.90:
@@ -223,18 +270,26 @@ def build_calendar(
 
     v["opp"] = v.t.to_numpy().reshape(-1, 2)[:, ::-1].ravel()
     v["opp_pts"] = v.pts.to_numpy().reshape(-1, 2)[:, ::-1].ravel()
-    v["win"] = v.pts > v.opp_pts
+    v["win"] = (v.pts > v.opp_pts) & (~v["is_standin"])
     for k in ("pace", "rate3", "ortg", "drtg"):
         v["lag_" + k] = v.groupby("t")[k].transform(lambda x: x.shift().ewm(halflife=16).mean())
     v["lag_fans"] = v.groupby(["t", "hm", "s"]).fans.transform(
         lambda x: x.shift().rolling(5, min_periods=1).mean()
     )
+    done_v = v.loc[~v["is_standin"]]
+    all_days = np.sort(v["d"].unique())
     for k in ("pts", "pace", "ortg", "rate3"):
-        by_day = v.groupby("d")[k].agg(["sum", "count"])
-        v["lg_" + k] = v.d.map(
-            by_day["sum"].shift().ewm(halflife=24).mean()
-            / by_day["count"].shift().ewm(halflife=24).mean()
-        )
+        by_day = done_v.groupby("d", sort=True)[k].agg(["sum", "count"])
+        done_days = by_day.index.to_numpy()
+        ewm_vals = (
+            by_day["sum"].ewm(halflife=24).mean() / by_day["count"].ewm(halflife=24).mean()
+        ).to_numpy(dtype=np.float64)
+        pos = np.searchsorted(done_days, all_days, side="left") - 1
+        mapped = {
+            d_val: (float(ewm_vals[idx]) if idx >= 0 else np.nan)
+            for d_val, idx in zip(all_days, pos.tolist(), strict=True)
+        }
+        v["lg_" + k] = v["d"].map(mapped)
 
     v["race"] = 0.0
     v["press_late"] = 0.0
@@ -258,6 +313,8 @@ def build_calendar(
             v.at[r.Index, "press_threes"] = z[2] / (8.0 + z[0])
         amounts = rows[["late", "luck"]].fillna(0.0).to_numpy()
         for i, r in enumerate(rows.itertuples()):
+            if bool(r.is_standin):
+                continue
             if not r.po:
                 played[str(r.t)] += 1
                 wins[str(r.t)] += int(r.win)
@@ -276,20 +333,31 @@ def _load_box_logs(
     repo_root: Path,
     max_season_end: int,
     live_refresh_dir: Path | None,
+    *,
+    exclude_game_ids: set[str] | None = None,
+    max_game_date: str | None = None,
 ) -> pure.BoxLogs:
-    """Load strictly chronological box logs through ``max_season_end`` using ``pure._values``."""
+    """Load strictly chronological completed-game box logs through ``max_season_end``."""
     base = pure.load_box_logs(repo_root / "data", min(2025, max_season_end - 1))
     if max_season_end < AUTHORIZED_LIVE_SEASON_END:
         return base
     if live_refresh_dir is None:
         raise ValueError("live_refresh_dir required for 2026-27 box logs")
     p27 = str(live_refresh_dir / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet")
-    query = """
+    excl_sql = ""
+    if exclude_game_ids:
+        quoted = ", ".join(f"'{g}'" for g in sorted(exclude_game_ids))
+        excl_sql = f"AND lpad(CAST(game_id AS VARCHAR), 10, '0') NOT IN ({quoted})"
+    date_sql = f"AND CAST(game_date AS DATE) <= DATE '{max_game_date}'" if max_game_date else ""
+    query = f"""
         WITH g AS (
             SELECT CAST(game_id AS BIGINT) gid, CAST(player_id AS BIGINT) pid,
                    CAST(team_id AS BIGINT) tid, CAST(game_date AS DATE) AS played, *
             FROM read_parquet(?)
-            WHERE min > 0 AND substr(lpad(CAST(game_id AS VARCHAR), 10, '0'), 1, 3) IN ('002', '004')
+            WHERE min > 0
+              AND substr(lpad(CAST(game_id AS VARCHAR), 10, '0'), 1, 3) IN ('002', '004')
+              {excl_sql}
+              {date_sql}
         ), score AS (SELECT gid, tid, sum(pts) pts FROM g GROUP BY ALL),
         margin AS (
             SELECT a.gid, a.tid, a.pts - b.pts AS m
@@ -319,6 +387,40 @@ def _load_box_logs(
     )
 
 
+def load_day_player_lookup(
+    paths: RunnerPaths,
+    season_end: int,
+    day_str: str,
+) -> dict[int, dict[str, float]]:
+    """Load all player ratings & enrichment skills for ``day_str`` to score unlisted starters."""
+    rat_p = paths.artifacts_dir / paths.ratings_filename
+    enr_p = paths.artifacts_dir / paths.enrich_filename
+    enr_cols = [k for k in ALL_SKILL_COLS if k not in ("o_rating", "d_rating", "net_sd", *FACTORS)]
+    sel_e = ", ".join(f"COALESCE(e.{k}, 0.0) AS {k}" for k in enr_cols)
+    con = duckdb.connect()
+    df = con.execute(
+        f"""
+        SELECT r.player_id::BIGINT AS player_id,
+               r.o_rating, r.d_rating, r.net_sd / 1.4 AS net_sd,
+               r.o_shooting, r.o_turnovers, r.o_rebounding, r.o_free_throws,
+               r.d_shooting, r.d_turnovers, r.d_rebounding, r.d_free_throws,
+               {sel_e}
+        FROM '{rat_p}' r
+        LEFT JOIN '{enr_p}' e
+          ON r.season_end = e.season_end AND r.game_date::DATE = e.game_date::DATE
+             AND r.player_id = e.player_id
+        WHERE r.season_end = {int(season_end)} AND r.game_date::DATE = DATE '{day_str}'
+        """
+    ).fetchdf()
+    con.close()
+    out: dict[int, dict[str, float]] = {}
+    cols = [c for c in df.columns if c != "player_id"]
+    for row in df.itertuples(index=False):
+        pid = int(row[0])
+        out[pid] = {c: float(v) for c, v in zip(cols, row[1:], strict=True) if pd.notna(v)}
+    return out
+
+
 def run_h2_with_frames(
     paths: RunnerPaths,
     cal: pd.DataFrame,
@@ -327,12 +429,9 @@ def run_h2_with_frames(
     allow_authorized_2027: bool = False,
     frame_dates: set[str] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[int, H2SeasonState], dict[str, GameFeatureFrame]]:
-    """Run walk-forward H2 [T-30] head, returning forecasts, ledger, fitted states, and optional frames.
+    """Run walk-forward H2 [T-30] head, returning forecasts, ledger, fitted states, and optional frames."""
+    _, slate_tips = read_live_slate(paths.live_refresh_dir)
 
-    If ``frame_dates`` is provided (set of ``YYYY-MM-DD`` strings), builds ``GameFeatureFrame``
-    objects for every game on those dates so ``tipoff.rescore_game_tipoff`` can re-score them
-    with exact ``< 1e-12`` algebraic closure.
-    """
     ar = cal[cal.s.between(2014, 2015)].reset_index(drop=True)
     av = ar.iloc[::2].reset_index(drop=True)
     am = ar.pts.to_numpy()[::2] - ar.pts.to_numpy()[1::2]
@@ -587,6 +686,7 @@ def run_h2_with_frames(
     preds_df["game_date"] = pd.to_datetime(c.d.to_numpy())
     preds_df["home_team_id"] = c.t.to_numpy(dtype=np.int64)
     preds_df["away_team_id"] = c.opp.to_numpy(dtype=np.int64)
+    preds_df["is_standin"] = c["is_standin"].to_numpy(dtype=bool)
     preds_df["actual_margin"] = y[:, 0]
     preds_df["actual_total"] = y[:, 1]
     verify_ledger_closure(preds_df, ledger_df)
@@ -607,12 +707,18 @@ def run_h2_with_frames(
             ctx_t = float((x_design[g_i, 1, ctx_indices] * st.coeff[1, ctx_indices]).sum())
             gid_int = int(c.g.iloc[g_i])
             gid_str = f"{gid_int:010d}"
+            tip_iso = slate_tips.get(gid_str)
+            tip_dt = (
+                datetime.fromisoformat(tip_iso)
+                if tip_iso is not None
+                else datetime(2099, 1, 1, tzinfo=UTC)
+            )
             p_sub = r_with_m.loc[r_with_m["game_id"] == gid_int, keep_cols].reset_index(drop=True)
             frames[gid_str] = GameFeatureFrame(
                 game_id=gid_str,
                 season_end=s_end,
                 game_date=d_str,
-                tip_utc=datetime(2099, 1, 1, tzinfo=UTC),  # replaced by caller with real tip_utc
+                tip_utc=tip_dt,
                 home_team_id=int(c.t.iloc[g_i]),
                 away_team_id=int(c.opp.iloc[g_i]),
                 is_playoffs=bool(po[g_i]),
@@ -631,8 +737,10 @@ def run_h4_totals(
     max_season_end: int = MAX_SEASON_END,
     *,
     allow_authorized_2027: bool = False,
+    max_game_date: str | None = None,
 ) -> np.ndarray:
-    """Run tracked H4 Totals with ``v4`` coaches active and zero silent ``pl_od`` fills."""
+    """Run tracked H4 Totals with ``v4`` coaches active and stand-in box rows excluded."""
+    slate_gids, _ = read_live_slate(paths.live_refresh_dir)
     con = duckdb.connect()
     hist_max = min(2026, max_season_end)
     live_box_sql = ""
@@ -643,6 +751,11 @@ def run_h4_totals(
             paths.live_refresh_dir
             / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet"
         )
+        excl_sql = ""
+        if slate_gids:
+            quoted = ", ".join(f"'{g}'" for g in sorted(slate_gids))
+            excl_sql = f"AND lpad(game_id::VARCHAR, 10, '0') NOT IN ({quoted})"
+        date_sql = f"AND CAST(game_date AS DATE) <= DATE '{max_game_date}'" if max_game_date else ""
         live_box_sql = f"""
         UNION ALL
         SELECT lpad(game_id::VARCHAR, 10, '0') AS game_id, CAST(team_id AS BIGINT) AS team_id,
@@ -650,6 +763,8 @@ def run_h4_totals(
                SUM(oreb) AS oreb, SUM(tov) AS tov, SUM(min) AS tmin
         FROM read_parquet('{p27}')
         WHERE lpad(game_id::VARCHAR, 10, '0') LIKE '002%'
+          {excl_sql}
+          {date_sql}
         GROUP BY 1, 2
         """
     raw_box = con.execute(
@@ -680,7 +795,13 @@ def run_h4_totals(
     }
 
     players = np.load(paths.artifacts_dir / paths.players_filename)
-    logs = _load_box_logs(paths.repo_root, max_season_end, paths.live_refresh_dir)
+    logs = _load_box_logs(
+        paths.repo_root,
+        max_season_end,
+        paths.live_refresh_dir,
+        exclude_game_ids=slate_gids,
+        max_game_date=max_game_date,
+    )
     c_i = pure._C
     who = np.searchsorted(players, logs.player)
     n_p = int(players.size)
@@ -830,7 +951,6 @@ def run_h4_totals(
         how="left",
     ).drop(columns=["team_id"])
 
-    # Strict validation: ZERO silent fills on pl_od or tm_od!
     if df["pl_od_h"].isna().any() or df["pl_od_a"].isna().any():
         bad = int(df["pl_od_h"].isna().sum() + df["pl_od_a"].isna().sum())
         raise ValueError(f"Missing pl_od on {bad} team-games; silent fill forbidden")
@@ -874,11 +994,7 @@ def run_playoff_rapm_ensemble(
     *,
     allow_authorized_2027: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Run strictly causal Playoff 3-yr PBP Ridge RAPM arm and 75/25 Playoff ensemble.
-
-    Returns ``(rapm_po_margin, apex_po_ens_margin, apex_po_ens_prob)`` aligned to ``h2_df``
-    (NaN on regular-season rows, populated on Playoff rows >= 2018).
-    """
+    """Run strictly causal Playoff 4-season (3-yr lookback) PBP Ridge RAPM diagnostic."""
     n = len(h2_df)
     rapm_m_full = np.full(n, np.nan, dtype=np.float64)
     ens_m_full = h2_df["h2_margin"].to_numpy(dtype=np.float64).copy()
@@ -1003,14 +1119,16 @@ def run_full_replay(
     *,
     allow_authorized_2027: bool = False,
     frame_dates: set[str] | None = None,
+    max_game_date: str | None = None,
 ) -> tuple[pd.DataFrame, dict[int, H2SeasonState], dict[str, GameFeatureFrame], dict[str, Any]]:
-    """Execute the full tracked APEX v3 replay (calendar + H2 + H4 + Playoff RAPM + ensembles)."""
+    """Execute tracked APEX v3 replay (calendar + H2 + H4 + Playoff RAPM + ensembles)."""
     paths.out_dir.mkdir(parents=True, exist_ok=True)
     cal = build_calendar(
         paths.repo_root,
         max_season_end=max_season_end,
         live_refresh_dir=paths.live_refresh_dir,
         allow_authorized_2027=allow_authorized_2027,
+        max_game_date=max_game_date,
     )
     h2_df, ledger_df, states, frames = run_h2_with_frames(
         paths,
@@ -1025,6 +1143,7 @@ def run_full_replay(
         h2_df,
         max_season_end=max_season_end,
         allow_authorized_2027=allow_authorized_2027,
+        max_game_date=max_game_date,
     )
     rapm_po_m, po_ens_m, po_ens_p = run_playoff_rapm_ensemble(
         paths,
@@ -1051,9 +1170,13 @@ def run_full_replay(
                 return float(raw_rec["margin"]), float(p_val)
         return None
 
-    # Merge optional live JALEN v1 (joint_context) and JALEN v2 RS arms for 50/50 RS ensemble
-    if paths.live_refresh_dir is not None and (paths.live_refresh_dir / "joint.json").is_file():
-        jd = json.loads((paths.live_refresh_dir / "joint.json").read_text(encoding="utf-8"))
+    j1_path = (
+        paths.jalen_v1_json
+        if paths.jalen_v1_json is not None
+        else (paths.live_refresh_dir / "joint.json" if paths.live_refresh_dir is not None else None)
+    )
+    if j1_path is not None and j1_path.is_file():
+        jd = json.loads(j1_path.read_text(encoding="utf-8"))
         v1_rows = []
         for gid, rec in jd.get("joint_context", {}).items():
             pair = _extract_pair(rec)
@@ -1110,11 +1233,22 @@ def run_full_replay(
     ledger_df.to_parquet(l_out, index=False)
     cal.to_parquet(c_out, index=False)
 
+    cal16 = cal[cal["s"] >= 2016]
+    obs_coach_frac = float(cal16["coach_observed"].mean())
+    ffill_coach_frac = float((cal16["coach_id_int"] > 0).mean())
+    carried_rows = int(((~cal16["coach_observed"]) & (cal16["coach_id_int"] > 0)).sum())
+    standin_games = int(h2_df["is_standin"].sum())
+
     manifest: dict[str, Any] = {
         "version": APEX_VERSION,
         "max_season_end": max_season_end,
+        "max_game_date": max_game_date,
         "games": int(len(h2_df)),
-        "coach_coverage_2016_plus": float((cal.loc[cal["s"] >= 2016, "coach_id_int"] > 0).mean()),
+        "completed_games": int((~h2_df["is_standin"]).sum()),
+        "standin_unplayed_games": standin_games,
+        "coaches_observed_frac_2016_plus": obs_coach_frac,
+        "coaches_after_ffill_frac_2016_plus": ffill_coach_frac,
+        "coaches_carried_forward_team_games": carried_rows,
         "h4_env_halflife_games": H4_RECURSION.env_halflife_games,
         "playoff_rapm_lambda": PLAYOFF_RAPM_CONFIG.ridge_lambda,
         "playoff_rapm_blend": list(ENSEMBLE_PO_WEIGHTS),
@@ -1141,7 +1275,12 @@ def seal_daily_slate(
     sign_rfc3161: bool = False,
     witness: Callable[..., Any] = rfc3161_receipts.timestamp_with_fallback,
 ) -> tuple[Path, dict[str, Any]]:
-    """Seal strictly pre-tip T-30 forecasts for ``day_str`` with SHA-256 and optional RFC 3161."""
+    """Atomically seal strictly pre-tip T-30 forecasts for ``day_str`` with optional RFC 3161.
+
+    When ``sign_rfc3161=True``, signs inside a temporary directory and asserts
+    ``signed_at < earliest_tip`` BEFORE moving ``.json``, ``.tsq``, and ``.tsr`` into ``out_dir``,
+    so a late or failed signature never leaves an unsigned slate file behind.
+    """
     now = datetime.now(UTC) if now_utc is None else now_utc
     if now.tzinfo is None:
         raise ValueError("now_utc must be timezone-aware")
@@ -1171,10 +1310,8 @@ def seal_daily_slate(
     }
     raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
-    path = day_dir / f"t30-slate-{digest[:12]}.json"
-    tmp = day_dir / f".{path.name}.tmp"
-    tmp.write_bytes(raw)
-    os.replace(tmp, path)
+    filename = f"t30-slate-{digest[:12]}.json"
+    path = day_dir / filename
 
     meta: dict[str, Any] = {
         "path": str(path),
@@ -1182,21 +1319,82 @@ def seal_daily_slate(
         "games": len(slate_rows),
         "signed": False,
     }
-    if sign_rfc3161:
-        earliest_tip = min(tips)
-        with tempfile.TemporaryDirectory(prefix=".apex-slate-sign-", dir=day_dir) as name:
-            at, authority, _ = witness(Path(name), path)
+    with tempfile.TemporaryDirectory(prefix=".apex-slate-sign-", dir=day_dir) as name:
+        tmp_dir = Path(name)
+        tmp_json = tmp_dir / filename
+        tmp_json.write_bytes(raw)
+        if sign_rfc3161:
+            earliest_tip = min(tips)
+            at, authority, _ = witness(tmp_dir, tmp_json)
             if at >= earliest_tip:
                 raise ValueError(
                     f"RFC 3161 signature after earliest tip: "
                     f"{at.isoformat()} >= {earliest_tip.isoformat()}"
                 )
+            os.replace(tmp_json, path)
             for sfx in (".tsq", ".tsr"):
-                os.replace(Path(name) / f"{path.stem}{sfx}", path.with_suffix(sfx))
-        meta["signed"] = True
-        meta["tsa_authority"] = authority
-        meta["signed_at_utc"] = at.isoformat()
+                os.replace(tmp_dir / f"{path.stem}{sfx}", path.with_suffix(sfx))
+            meta["signed"] = True
+            meta["tsa_authority"] = authority
+            meta["signed_at_utc"] = at.isoformat()
+        else:
+            os.replace(tmp_json, path)
     return path, meta
+
+
+def rescore_live_lineups_file(
+    lineups_path: Path,
+    frames: Mapping[str, GameFeatureFrame],
+    state: H2SeasonState,
+    fives_model: Fives,
+    out_dir: Path,
+    *,
+    now_utc: datetime | None = None,
+    player_lookup: Mapping[int, Mapping[str, float]] | None = None,
+    jalen_t0_by_game: Mapping[str, tuple[float, float]] | None = None,
+    sign_rfc3161: bool = False,
+) -> tuple[list[TipoffReceipt], dict[str, str]]:
+    """Live T-0 re-scorer reading ``tipoff_job.py``'s ``<day>.json`` with strict freshness checks.
+
+    Enforces ``enforce_live_freshness=True`` (``now < tip_utc`` and ``0 <= now - observed <= FRESH``)
+    and skips any game that is already started, too early, or lacks five confirmed starters.
+    """
+    now = datetime.now(UTC) if now_utc is None else now_utc
+    if now.tzinfo is None:
+        raise ValueError("now_utc must be timezone-aware")
+    lineups = live_tipoff.Lineups.read(lineups_path)
+    slate = [
+        {
+            "game_id": fr.game_id,
+            "home": str(fr.home_team_id),
+            "away": str(fr.away_team_id),
+            "tip": fr.tip_utc.isoformat(),
+        }
+        for fr in frames.values()
+    ]
+    take, skipped = live_tipoff.usable(slate, lineups, now)
+    receipts: list[TipoffReceipt] = []
+    for gid in sorted(take):
+        frame = frames[gid]
+        j_pair = jalen_t0_by_game.get(gid) if jalen_t0_by_game is not None else None
+        rec = rescore_game_tipoff(
+            frame=frame,
+            state=state,
+            fives_model=fives_model,
+            confirmed_fives_raw=lineups.games[gid],
+            inactive_raw=lineups.inactive.get(gid),
+            observed_utc=lineups.observed,
+            lineup_source=lineups.source,
+            lineup_sha256=lineups.sha256,
+            now_utc=now,
+            enforce_live_freshness=True,
+            player_lookup=player_lookup,
+            jalen_v1_t0_margin=j_pair[0] if j_pair is not None else None,
+            jalen_v1_t0_prob=j_pair[1] if j_pair is not None else None,
+        )
+        write_tipoff_receipt(rec, out_dir, sign_rfc3161=sign_rfc3161)
+        receipts.append(rec)
+    return receipts, skipped
 
 
 def rescore_from_live_tipoff_dir(
@@ -1208,14 +1406,10 @@ def rescore_from_live_tipoff_dir(
     *,
     now_utc: datetime | None = None,
     enforce_live_freshness: bool = False,
+    player_lookup: Mapping[int, Mapping[str, float]] | None = None,
     sign_rfc3161: bool = False,
 ) -> list[TipoffReceipt]:
-    """Re-score every confirmed-lineup receipt in a ``bil-live-865/tipoff/<day>/`` directory.
-
-    Reads the latest pre-tip confirmed-lineups JSON per ``game_id``, verifies strict
-    ``observed_utc < tip_utc``, runs ``rescore_game_tipoff``, combines T-0 ``APEX + JALEN v1``
-    when JALEN v1's T-0 forecast is present, and writes standalone T-0 receipts to ``out_dir``.
-    """
+    """Re-score confirmed-lineup receipts in a ``bil-live-865/tipoff/<day>/`` directory."""
     latest_by_game: dict[str, tuple[datetime, dict[str, Any]]] = {}
     for p in sorted(tipoff_day_dir.glob("*.json")):
         rec = json.loads(p.read_text(encoding="utf-8"))
@@ -1261,6 +1455,7 @@ def rescore_from_live_tipoff_dir(
             lineup_sha256=str(rec["lineups"]["sha256"]),
             now_utc=now_utc,
             enforce_live_freshness=enforce_live_freshness,
+            player_lookup=player_lookup,
             jalen_v1_t0_margin=v1_m,
             jalen_v1_t0_prob=v1_p,
         )

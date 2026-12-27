@@ -14,6 +14,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 denominator_dir=""
 repin_dir=""
+last_inspected_date=""
 out_root="/Volumes/Mini SSD/bil-nextgen-out/apex-prereg-2027"
 python=""
 dry_run=0
@@ -24,6 +25,7 @@ while [ $# -gt 0 ]; do
     --repo-root) [ $# -ge 2 ] || { echo "--repo-root requires a value" >&2; exit 64; }; repo_root="$2"; shift 2 ;;
     --denominator-dir) [ $# -ge 2 ] || { echo "--denominator-dir requires a value" >&2; exit 64; }; denominator_dir="$2"; shift 2 ;;
     --repin-dir) [ $# -ge 2 ] || { echo "--repin-dir requires a value" >&2; exit 64; }; repin_dir="$2"; shift 2 ;;
+    --last-inspected-date) [ $# -ge 2 ] || { echo "--last-inspected-date requires a value" >&2; exit 64; }; last_inspected_date="$2"; shift 2 ;;
     --out-root) [ $# -ge 2 ] || { echo "--out-root requires a value" >&2; exit 64; }; out_root="$2"; shift 2 ;;
     --python) [ $# -ge 2 ] || { echo "--python requires a value" >&2; exit 64; }; python="$2"; shift 2 ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
@@ -55,6 +57,7 @@ args=(
 )
 [ "$dry_run" = 1 ] && args+=(--dry-run)
 [ -n "$repin_dir" ] && args+=(--repin-dir "$repin_dir")
+[ -n "$last_inspected_date" ] && args+=(--last-inspected-date "$last_inspected_date")
 
 echo "[apex-enroll-freeze] freezing into $freeze_dir"
 "$python" "${args[@]}"

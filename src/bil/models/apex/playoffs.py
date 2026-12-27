@@ -1,9 +1,10 @@
-"""Orthogonal pure-PBP 3-year Playoff-weighted Ridge RAPM second arm for Playoff ensembling (#996).
+"""Orthogonal pure-PBP 4-season (3-year lookback) Playoff-weighted Ridge RAPM arm (#996).
 
 Selected strictly on DEV Playoffs (2019–24, n = 503, 90 series):
   - Completely independent of APEX H2's 5-stage box/tracking/role priors, Four-Factor terms,
     and 9-pair diagonal bilinear matchups: fits pure multi-season FT-aware possession RAPM
-    with ``season_decay = 0.65``, ``po_poss_weight = 2.0``, ``ridge_lambda = 3500.0``.
+    over ``[target_season_end - 3 .. target_season_end]`` (4 seasons) with
+    ``season_decay = 0.65``, ``po_poss_weight = 2.0``, ``ridge_lambda = 3500.0``.
   - Strictly causal: uses ONLY possessions with ``day < po_start_ord`` before each Playoff season.
   - 100% linear in players (``5.0 * sum(minutes * (o_rapm + d_rapm)) / 240.0``), preserving exact
     algebraic player-level margin attribution when blended with APEX H2 (75/25).
@@ -168,8 +169,10 @@ def fit_pre_playoff_rapm(
     min_s = max(1997, target_season_end - cfg.lookback_seasons)
     for s_end in range(min_s, target_season_end + 1):
         p_path = panels_dir / f"{s_end - 1}.npz"
-        if not p_path.exists():
-            continue
+        if not p_path.is_file():
+            raise FileNotFoundError(
+                f"Required Playoff RAPM panel missing for season_end={s_end}: {p_path}"
+            )
         with np.load(p_path, allow_pickle=False) as z:
             loaded.append(
                 (s_end, {k: z[k] for k in ("day", "Y", "ctx", "reg", "idx", "ft", "off", "defn")})
