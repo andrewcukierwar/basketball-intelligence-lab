@@ -18,11 +18,14 @@ from bil.models.apex.config import (
     DIAG_CLIP_Z,
     DIAG_RIDGE,
     ENSEMBLE_RS_WEIGHTS,
+    MAX_SEASON_END,
     PLAYOFF_WIN_LOGIT_SCALE,
     RS_LOGIT_SHIFT,
     TOTALS_HL_DAYS,
     TOTALS_PO_WEIGHT,
     TOTALS_WEIGHTS,
+    require_admissible_game_id,
+    require_admissible_season,
 )
 
 FloatArray = NDArray[np.float64]
@@ -119,13 +122,35 @@ def fit_h2_head(
     game_ids: IntArray,
     warm_var: float,
     eval_seasons: Sequence[int],
+    *,
+    max_season_end: int = MAX_SEASON_END,
+    allow_authorized_2027: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Walk-forward H2 Physics-Anchored Four-Factor + Diagonal Matchup head with exact ledger closure.
 
     For each evaluation season ``s`` in ``eval_seasons``, fits strictly on ``seasons < s``.
+    Enforces ``require_admissible_season`` / ``require_admissible_game_id`` internally.
     Returns ``(predictions_df, ledger_df)`` where ``ledger_df`` sums to exact ``pred_margin`` and
     ``pred_total`` within 1e-8 on every game.
     """
+    for s_val in np.unique(seasons).tolist():
+        require_admissible_season(
+            int(s_val),
+            max_season_end=max_season_end,
+            allow_authorized_2027=allow_authorized_2027,
+        )
+    for s_val in eval_seasons:
+        require_admissible_season(
+            int(s_val),
+            max_season_end=max_season_end,
+            allow_authorized_2027=allow_authorized_2027,
+        )
+    for gid in game_ids.tolist():
+        require_admissible_game_id(
+            int(gid),
+            max_season_end=max_season_end,
+            allow_authorized_2027=allow_authorized_2027,
+        )
     n_games = len(y)
     pred_lin = np.zeros((n_games, 2), dtype=np.float64)
     pred_diag = np.zeros((n_games, 2), dtype=np.float64)
@@ -259,8 +284,19 @@ def fit_h4_totals(
     first_eval_season: int = 2018,
     hl_days: float = TOTALS_HL_DAYS,
     po_weight: float = TOTALS_PO_WEIGHT,
+    *,
+    max_season_end: int = MAX_SEASON_END,
+    allow_authorized_2027: bool = False,
 ) -> FloatArray:
     """Weekly Monday-refit basketball-physics Totals head centered strictly around ``phys_base``."""
+    for s_val in np.unique(seasons).tolist():
+        require_admissible_season(
+            int(s_val),
+            max_season_end=max_season_end,
+            allow_authorized_2027=allow_authorized_2027,
+        )
+    if not np.isfinite(x_feats).all():
+        raise ValueError("fit_h4_totals received non-finite values in x_feats")
     n = len(y_total)
     preds = np.full(n, np.nan, dtype=np.float64)
     mondays = days - (days - 1) % 7

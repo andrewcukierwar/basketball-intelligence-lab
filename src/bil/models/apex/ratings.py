@@ -20,8 +20,10 @@ from bil.models import bil_xrapm_pure as pure
 from bil.models import four_factors as ff
 from bil.models.apex.config import (
     FOUR_FACTOR_RULES,
+    MAX_SEASON_END,
     SPREAD_MULTIPLIER,
     FourFactorRules,
+    require_admissible_season,
 )
 
 FloatArray = NDArray[np.float64]
@@ -257,13 +259,21 @@ def step_state_clock(
     last_seen: IntArray,
     s_filter: pure.Settings,
     shape: FloatArray,
+    *,
+    max_season_end: int = MAX_SEASON_END,
+    allow_authorized_2027: bool = False,
 ) -> tuple[bj._State, int, int, str]:
     """Advance both 3-channel and 4-factor filters cleanly with mutually exclusive transitions.
 
     Matches ``bil_joint.joint_ratings``: on a new season boundary, applies ONLY ``_new_season``
     (never stacking offseason daily drift on top of season variance inflation). Within a season,
-    applies ``_drift(day - previous_day)``.
+    applies ``_drift(day - previous_day)``. Enforces ``season_year + 1 <= max_season_end``.
     """
+    require_admissible_season(
+        season_year + 1,
+        max_season_end=max_season_end,
+        allow_authorized_2027=allow_authorized_2027,
+    )
     if current_season is not None and season_year != current_season:
         state = bj._new_season(state, day, last_seen, s_filter, shape)
         for flt in ff_filters:
