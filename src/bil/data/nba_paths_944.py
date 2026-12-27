@@ -226,10 +226,48 @@ def route() -> str:
     return found[0] if found else "unknown"
 
 
+def ask_urlsession(url: str, protocol: str, *, follow_redirects: bool = False) -> Result:
+    """One request with native macOS Foundation.URLSession (#944, ADR-0141)."""
+    from bil.data.macos_urlsession import URLSessionError, urlsession_fetch
+
+    try:
+        resp = urlsession_fetch(
+            url,
+            headers=default_headers_for(url),
+            timeout=float(TIMEOUT),
+            follow_redirects=follow_redirects,
+            max_redirs=5,
+            enforce_allowlist=True,
+            https_only=True,
+            extra_allowed_hosts=("www.nba.com",) if follow_redirects else (),
+        )
+    except URLSessionError as exc:
+        code = 28 if exc.error_code == -1001 else (47 if exc.error_code == 47 else 1)
+        return {
+            "status": 0,
+            "spoke": None,
+            "curl_exit": code,
+            "times": {"time_total": float(TIMEOUT) if code == 28 else None},
+            "bytes": 0,
+            "headers": {},
+            "body": b"",
+        }
+    return {
+        "status": resp.status,
+        "spoke": "URLSession",
+        "curl_exit": 0,
+        "times": {"time_total": resp.elapsed_seconds},
+        "bytes": len(resp.body),
+        "headers": {k: v[:80] for k, v in resp.headers.items() if k in KEPT},
+        "body": resp.body,
+    }
+
+
 def matrix(
     asker: Callable[[str, str], Result] = ask,
     sleep: Callable[[float], None] = time.sleep,
     robots_asker: Callable[[str, str], Result] | None = None,
+    protocols: Sequence[str] | None = None,
 ) -> list[Result]:
     rows: list[Result] = []
     rate_limited: set[str] = set()
@@ -240,6 +278,7 @@ def matrix(
         if robots_asker is not None
         else ((lambda u, p: ask(u, p, follow_redirects=True)) if asker is ask else asker)
     )
+    chosen_protocols = tuple(PROTOCOLS) if protocols is None else tuple(protocols)
 
     def look(
         name: str,
@@ -254,11 +293,13 @@ def matrix(
         return rows[-1]
 
     for host in dict.fromkeys(urlsplit(u).netloc for u, _, _ in ADDRESSES.values()):
-        r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2", fetcher=fetch_robots)
+        r = look(
+            "robots.txt", f"https://{host}/robots.txt", chosen_protocols[0], fetcher=fetch_robots
+        )
         known[host], r["verdict"] = rules(r)
         if r["status"] == SLOW_DOWN:
             rate_limited.add(host)
-    for protocol in PROTOCOLS:
+    for protocol in chosen_protocols:
         for name, (url, part, sign) in ADDRESSES.items():
             host = urlsplit(url).netloc
             allowed = known[host]
@@ -276,7 +317,11 @@ def matrix(
                 continue
             r = look(name, url, protocol)
             r["verdict"] = judge(r, part, sign)
-            if r["verdict"] == "works" and SPOKEN.get(str(r["spoke"])) != protocol:
+            if (
+                r["verdict"] == "works"
+                and protocol in PROTOCOLS
+                and SPOKEN.get(str(r["spoke"])) != protocol
+            ):
                 r["verdict"] = "works, but over another protocol"
             if r["status"] == SLOW_DOWN:
                 rate_limited.add(host)
@@ -300,12 +345,39 @@ def show(rows: Sequence[Mapping[str, Any]]) -> str:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("out", type=Path, help="a new folder for the report")
+    parser.add_argument(
+        "--transport",
+        choices=("curl", "urlsession"),
+        default="curl",
+        help="HTTP transport (curl tests HTTP/2 vs HTTP/1.1; urlsession uses macOS Foundation)",
+    )
     parser.add_argument("--confirm-maintainer-run", action="store_true")
     a = parser.parse_args(argv)
     guard(os.environ, a.confirm_maintainer_run, what="address check")
     used = route()
     if used.startswith(("utun", "ppp", "ipsec")):
         raise SystemExit(f"A VPN is on (interface {used}). Turn it off and run this again.")
+    if a.transport == "urlsession":
+        from bil.data.macos_urlsession import ensure_helper_binary
+
+        ensure_helper_binary()
+        a.out.mkdir(parents=True)
+        rows = matrix(
+            asker=ask_urlsession,
+            robots_asker=lambda u, p: ask_urlsession(u, p, follow_redirects=True),
+            protocols=("URLSession",),
+        )
+        write_json(
+            a.out / "report.json",
+            {
+                "system": platform.platform(),
+                "interface": used,
+                "transport": "urlsession",
+                "rows": rows,
+            },
+        )
+        print(show(rows))
+        return
     curl = subprocess.run(["curl", "--version"], capture_output=True, text=True, check=False).stdout
     if "HTTP2" not in curl:
         raise SystemExit("This machine's curl does not speak HTTP/2.")
