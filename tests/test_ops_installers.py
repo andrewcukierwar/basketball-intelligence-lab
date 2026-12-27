@@ -186,3 +186,26 @@ def test_ops_jobs_accept_python_override(tmp_path: Path, job: str) -> None:
         "relative/python",
     )
     assert bad.returncode == 64
+
+
+def test_install_refuses_non_executable_python_before_creating_runtime(tmp_path: Path) -> None:
+    support, tools = tmp_path / "support", tmp_path / "bin"
+    tools.mkdir()
+    fake_launchctl = tools / "launchctl"
+    fake_launchctl.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+    fake_launchctl.chmod(0o755)
+    done = install(
+        "install_ops_launchd.sh",
+        "ops-watchdog",
+        "--live",
+        "/live",
+        "--python",
+        str(tmp_path / "does-not-exist-python"),
+        "--support-dir",
+        str(support),
+        "--install",
+        HOME=str(tmp_path),
+        PATH=f"{tools}:{os.environ['PATH']}",
+    )
+    assert done.returncode == 66, done.stderr
+    assert not (support / "runtime").exists()

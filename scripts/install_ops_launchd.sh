@@ -103,6 +103,9 @@ done
 if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
   echo "$label is already loaded" >&2; exit 73
 fi
+if [ "$job" != tipoff ]; then
+  [ -x "$python" ] || { echo "python is not executable: $python" >&2; exit 66; }
+fi
 if [ "$job" = tipoff ]; then  # it must read the very config that the live runner uses
   used="$(plutil -extract ProgramArguments json -o - "$HOME/Library/LaunchAgents/com.basketball-intelligence-lab.live-865.plist" | tr -d '\\\\')"
   case "$used" in
@@ -132,7 +135,6 @@ if [ "$job" = capture-movement ]; then
 elif [ "$job" = tipoff ]; then
   PYTHONPATH="$runner/runtime/src" "$runner/runtime/.venv/bin/python" -B "$support/runtime/tipoff_job.py" --config "$runner/config.json" --lineups "$support/lineups" --check
 else
-  [ -x "$python" ] || { echo "python is not executable: $python" >&2; exit 66; }
   "$python" -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi
 cat "$plist" > "$support/runtime/job.plist"
