@@ -55,6 +55,7 @@ from bil.data.local_capture import (
     _fetch_and_store,
     _iso_utc,
     _utc_stamp,
+    fetcher_for_transport,
     object_path,
 )
 
@@ -626,6 +627,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cap.add_argument(
         "--max-consecutive-failures", type=int, default=DEFAULT_MAX_CONSECUTIVE_FAILURES
     )
+    cap.add_argument("--transport", choices=("urllib", "urlsession"), default="urllib")
     cap.add_argument("--confirm-maintainer-run", action="store_true")
 
     build = sub.add_parser("build", help="offline: player-game parquet and coverage")
@@ -645,7 +647,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.pilot:
             games = games[:PILOT_GAMES]
         endpoints = [ENDPOINTS[k] for k in args.endpoints.split(",") if k]
-        client = PoliteClient(min_interval=args.min_interval)
+        client = PoliteClient(
+            fetcher=fetcher_for_transport(args.transport), min_interval=args.min_interval
+        )
         manifest = run_capture(
             args.store,
             games,
