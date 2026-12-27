@@ -10,7 +10,7 @@
 	<string>Background</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/bin/python3</string>
+		<string>@PYTHON@</string>
 		<string>-I</string>
 		<string>-B</string>
 		<string>@SUPPORT@/runtime/injury_quarters.py</string>

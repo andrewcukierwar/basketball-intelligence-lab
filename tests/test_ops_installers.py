@@ -151,3 +151,61 @@ def test_the_tipoff_job_must_read_the_live_runners_config(tmp_path: Path) -> Non
     done = install("install_ops_launchd.sh", *args, HOME=str(tmp_path))
     assert done.returncode != 0 and not support.exists()
     assert [p.name for p in agents.iterdir()] == [f"{PREFIX}live-865.plist"]
+
+
+@pytest.mark.parametrize("job", ["ops-watchdog", "pit-archive"])
+def test_ops_jobs_accept_python_override(tmp_path: Path, job: str) -> None:
+    render = tmp_path / "render"
+    custom_py = "/opt/custom/bin/python3.14"
+    done = install(
+        "install_ops_launchd.sh",
+        job,
+        "--live",
+        "/live",
+        "--store",
+        "/store",
+        "--python",
+        custom_py,
+        "--support-dir",
+        str(tmp_path / "support"),
+        "--render-dir",
+        str(render),
+    )
+    assert done.returncode == 0, done.stderr
+    plist = plistlib.loads((render / f"{PREFIX}{job}.plist").read_bytes())
+    assert plist["ProgramArguments"][0] == custom_py
+    # Relative --python must be refused.
+    bad = install(
+        "install_ops_launchd.sh",
+        job,
+        "--live",
+        "/live",
+        "--store",
+        "/store",
+        "--python",
+        "relative/python",
+    )
+    assert bad.returncode == 64
+
+
+def test_install_refuses_non_executable_python_before_creating_runtime(tmp_path: Path) -> None:
+    support, tools = tmp_path / "support", tmp_path / "bin"
+    tools.mkdir()
+    fake_launchctl = tools / "launchctl"
+    fake_launchctl.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+    fake_launchctl.chmod(0o755)
+    done = install(
+        "install_ops_launchd.sh",
+        "ops-watchdog",
+        "--live",
+        "/live",
+        "--python",
+        str(tmp_path / "does-not-exist-python"),
+        "--support-dir",
+        str(support),
+        "--install",
+        HOME=str(tmp_path),
+        PATH=f"{tools}:{os.environ['PATH']}",
+    )
+    assert done.returncode == 66, done.stderr
+    assert not (support / "runtime").exists()
