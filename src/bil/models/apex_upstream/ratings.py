@@ -125,6 +125,14 @@ def _gold_rows(
     ]
 
 
+def _scale_features(values: NDArray[np.float64], pool: NDArray[np.bool_]) -> NDArray[np.float64]:
+    """A later game's T-30 candidates must not move an earlier game's daily scale."""
+    if not pool.any():
+        raise ValueError("Empty pre-day enrichment scale pool")
+    sc = np.sqrt(np.maximum(np.mean(values[pool] ** 2, axis=0), 1e-12))
+    return np.clip(values / sc, -4.0, 4.0)
+
+
 def build_ratings(cfg: BuildConfig) -> None:
     """Replay 1996-97 through 2026-27 using the tracked APEX priors and state clock."""
     with duckdb.connect() as con:
@@ -213,10 +221,17 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
         if s_end >= 2002:
             e_df = con.execute(
                 "SELECT date_diff('day', DATE '1970-01-01', game_date::DATE) + 719163 AS d, player_id, "
-                f"{','.join(enrich_cols)} FROM read_parquet(?) "
+                f"scale_pool, {','.join(enrich_cols)} FROM read_parquet(?) "
+                "JOIN read_parquet(?) AS sk USING (season_end,game_date,player_id) "
                 "WHERE season_end = ? AND game_date::DATE <= ? ORDER BY d, player_id",
-                [str(cfg.out / "enrich_v2_2027.parquet"), s_end, cfg.day],
+                [
+                    str(cfg.out / "enrich_v2_2027.parquet"),
+                    str(cfg.out / "skeleton_2027.parquet"),
+                    s_end,
+                    cfg.day,
+                ],
             ).fetchdf()
+            scale_pool = e_df["scale_pool"].to_numpy(dtype=bool)
             e_days = e_df["d"].to_numpy(dtype=np.int64)
             e_pids = np.searchsorted(players, e_df["player_id"].to_numpy(dtype=np.int64))
             e_mat = e_df[enrich_cols].fillna(0.0).to_numpy(dtype=np.float64)
@@ -272,8 +287,7 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
                 if hi_e > lo_e:
                     ids_e = e_pids[lo_e:hi_e]
                     em = e_mat[lo_e:hi_e]
-                    sc = np.sqrt(np.maximum(np.mean(em**2, axis=0), 1e-12))
-                    em_s = np.clip(em / sc, -4.0, 4.0)
+                    em_s = _scale_features(em, scale_pool[lo_e:hi_e])
                     f_rook[ids_e] = em_s[:, : len(ROOKIE_GATED_COLS)]
                     f_trk[ids_e] = em_s[:, len(ROOKIE_GATED_COLS) :]
             f_rook *= new_wt
@@ -361,7 +375,8 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
                     )
                 )
 
-            day_hi = step_days[si + 1] if (y < 2005 and si + 1 < len(step_days)) else (day + 1)
+            # Weekly snapshots are Mondays, including the final week of the season.
+            day_hi = day + (7 if y < 2005 else 1)
             p_lo = int(np.searchsorted(days_arr, day, side="left"))
             p_hi = int(np.searchsorted(days_arr, day_hi, side="left"))
             if p_hi <= p_lo:

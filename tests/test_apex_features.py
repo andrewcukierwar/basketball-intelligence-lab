@@ -50,13 +50,19 @@ def test_live_pbp_prefers_ft_and_rejects_standin_and_future(cfg: BuildConfig) ->
             """)
             db.execute(f"""
                 COPY (SELECT game_id, 1 stream_revision, 1 possession_seq, 1 seq, '1' team_id,
-                      'fg2' shot_class, {points} points_delta FROM games {where})
+                      'fg3' shot_class, {points} points_delta FROM games {where})
                 TO '{src}/attempt_ledger.parquet'
             """)
+        shots = cfg.refresh / "season/data/processed/features-v2-1-audited/2026-27"
+        shots.mkdir(parents=True)
+        db.execute(f"""COPY (SELECT '0022600002' game_id, 1 stream_revision, 1 seq,
+                      '1' team_id, 1.5 xpts) TO '{shots}/shot.parquet'""")
         _live_panel(db, cfg)
     with np.load(cfg.out / "panels/2026.npz") as panel:
         assert panel["gid"].tolist() == [22600001, 22600002]
         assert panel["Y"][:, 0].tolist() == [200, 300]
+        # The second game's xPTS coverage cannot change the first game's fallback.
+        np.testing.assert_allclose(panel["Y"][:, 2], [0.5 * (200 + 106.5), 225])
         np.testing.assert_allclose(panel["Y"][:, 3:].sum(1), panel["Y"][:, 0])
         assert panel["off"][1].tolist() == [11, 12, 13, 14, 15]
 
@@ -94,6 +100,10 @@ def test_pretip_candidates_and_standin_rotation(cfg: BuildConfig) -> None:
             (3,),
         ]
         _schedule_and_candidates(db, cfg)
+        assert db.execute(f"""
+            SELECT player_id FROM '{cfg.out}/skeleton_2027.parquet'
+            WHERE game_date=DATE '2027-01-01' AND scale_pool ORDER BY 1
+        """).fetchall() == [(1,), (9,)]
         # No same-day debut (2), no 450+ day gap (3). Include T-30 (8) and draft (9).
         assert db.execute(f"""
             SELECT player_id FROM '{cfg.out}/skeleton_2027.parquet'

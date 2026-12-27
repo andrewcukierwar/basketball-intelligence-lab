@@ -12,7 +12,7 @@ import pytest
 from bil.models import bil_xrapm_pure as pure
 from bil.models.apex.config import ROOKIE_GATED_COLS, TRACKING_CURATED_COLS
 from bil.models.apex_upstream.config import BuildConfig
-from bil.models.apex_upstream.ratings import build_ratings
+from bil.models.apex_upstream.ratings import _scale_features, build_ratings
 
 DAY = dt.date(2026, 12, 27)
 PREVIOUS = DAY - dt.timedelta(days=1)
@@ -65,7 +65,7 @@ def replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> BuildConfig:
             "player_id": [1, 1, 2],
         }
     )
-    schedule.to_parquet(tmp_path / "skeleton_2027.parquet")
+    schedule.assign(scale_pool=True).to_parquet(tmp_path / "skeleton_2027.parquet")
     schedule.assign(player_id=[1, 11, 2]).to_parquet(tmp_path / "rotation_2027.parquet")
     schedule.assign(**{k: 0.0 for k in (*ROOKIE_GATED_COLS, *TRACKING_CURATED_COLS)}).to_parquet(
         tmp_path / "enrich_v2_2027.parquet"
@@ -134,3 +134,22 @@ def test_rejects_contaminated_possessions(
     _panel(replay.out / "panels/2026.npz", day, gid, 100)
     with pytest.raises(ValueError, match=error):
         build_ratings(replay)
+
+
+def test_late_report_cannot_rescale_early_players() -> None:
+    a = np.array([[1.0, 2.0], [2.0, 3.0]])
+    early = _scale_features(a, np.ones(2, dtype=bool))
+    late = _scale_features(np.vstack([a, [30.0, 50.0]]), np.array([True, True, False]))
+    np.testing.assert_array_equal(early, late[:2])
+    np.testing.assert_array_equal(late[2], [4.0, 4.0])
+
+
+def test_last_week_includes_games_after_monday(replay: BuildConfig) -> None:
+    # December 2, 1997 was a Tuesday. Its only game is in the season's final week.
+    build_ratings(replay)
+    history = pd.read_parquet(replay.out / "gold_history_2027.parquet")
+    final = history.loc[history.season_end == 1998, "net_rating"]
+    _panel(replay.out / "panels/1997.npz", dt.date(1997, 12, 2), 29700001, 300)
+    build_ratings(replay)
+    after = pd.read_parquet(replay.out / "gold_history_2027.parquet")
+    assert not final.equals(after.loc[after.season_end == 1998, "net_rating"])

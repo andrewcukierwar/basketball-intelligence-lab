@@ -161,7 +161,11 @@ def _live_panel(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     )
     actual = 100.0 * pts
     luck = actual + 100.0 * z["luck"]
-    third = actual + 50.0 * z["dx"] if z["nx"].sum() > 0 else 0.5 * (actual + luck)
+    # A later game's xPTS coverage cannot change an earlier game's target.
+    starts = np.flatnonzero(np.r_[True, g[1:] != g[:-1]])
+    observed = np.add.reduceat(z["nx"], starts) > 0
+    use_xpts = np.repeat(observed, np.diff(np.r_[starts, len(g)]))
+    third = np.where(use_xpts, actual + 50.0 * z["dx"], 0.5 * (actual + luck))
     empty = (z["fga"] + z["fta"]) == 0
     tov = -110.0 * empty
     reb = 110.0 * (z["fga"] + 0.44 * z["fta"] + empty - 1.0)
@@ -239,17 +243,18 @@ def _schedule_and_candidates(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> 
     )
     c.execute(
         f"""COPY (
-            SELECT season_end, game_date, player_id FROM roster
-            UNION
-            SELECT season_end::INT, game_date::DATE, player_id::BIGINT
+            SELECT season_end, game_date, player_id, bool_or(known) AS scale_pool FROM (
+            SELECT season_end, game_date, player_id, true AS known FROM roster
+            UNION ALL
+            SELECT season_end::INT, game_date::DATE, player_id::BIGINT, false
             FROM '{cfg.out}/minutes_v2_2027.parquet'
             WHERE season_end BETWEEN 2017 AND 2027 AND game_date::DATE<=getvariable('cutoff')
-            UNION
-            SELECT d.season_end, d.game_date, dr.player_id::BIGINT AS player_id
+            UNION ALL
+            SELECT d.season_end, d.game_date, dr.player_id::BIGINT AS player_id, true
             FROM (SELECT DISTINCT season_end, game_date FROM cal WHERE season_end BETWEEN 2002 AND 2027) d
             JOIN '{cfg.root}/data/processed/nba-enrich-v2/draft_history.parquet' dr
               ON dr.draft_year = d.season_end - 1 AND dr.player_id IS NOT NULL
-            ORDER BY 2, 3
+            ) GROUP BY ALL ORDER BY 2, 3
         ) TO '{cfg.out}/skeleton_2027.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)"""
     )
     c.execute(f"COPY roster TO '{cfg.out}/roster_2027.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)")
