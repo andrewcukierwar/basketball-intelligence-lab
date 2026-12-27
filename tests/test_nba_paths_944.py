@@ -196,6 +196,37 @@ def test_verdicts(result: dict[str, Any], expected: tuple[str, str], verdict: st
 def server() -> Iterator[str]:
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/robots-redir":
+                self.send_response(301)
+                self.send_header("Server", "proxy")
+                self.send_header("Location", "/robots-ok")
+                self.end_headers()
+                return
+            if self.path == "/robots-ok":
+                self.send_response(200)
+                self.send_header("Server", "origin")
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(ROBOTS)
+                return
+            if self.path == "/robots-403":
+                self.send_response(301)
+                self.send_header("Server", "proxy")
+                self.send_header("Location", "/denied")
+                self.end_headers()
+                return
+            if self.path == "/denied":
+                self.send_response(403)
+                self.send_header("Server", "edge")
+                self.send_header("Content-Type", "text/html")
+                self.end_headers()
+                self.wfile.write(b"<html>Access Denied</html>")
+                return
+            if self.path == "/robots-loop":
+                self.send_response(301)
+                self.send_header("Location", "/robots-loop")
+                self.end_headers()
+                return
             self.send_response(302 if self.path == "/moved" else 200)
             self.send_header("Set-Cookie", "secret=1")
             self.send_header("X-Client-IP", "203.0.113.9")
@@ -222,6 +253,24 @@ def test_curl_unpacks_the_answer_and_keeps_only_harmless_headers(server: str) ->
     kept = str({k: v for k, v in r.items() if k != "body"})
     assert "secret" not in kept and "203.0.113.9" not in kept and "127.0.0.1" not in kept
     assert n.ask(f"{server}/moved", "HTTP/1.1")["status"] == 302
+
+
+def test_robots_follows_redirects_and_keeps_final_headers(server: str) -> None:
+    ok = n.ask(f"{server}/robots-redir", "HTTP/1.1", follow_redirects=True)
+    assert (ok["status"], ok["body"], ok["curl_exit"]) == (200, ROBOTS, 0)
+    assert ok["headers"] == {"server": "origin", "content-type": "text/plain"}
+    parsed, verdict = n.rules(ok)
+    assert parsed is not None and verdict == "read" and not parsed.allow("https://h/private/a")
+
+    refused = n.ask(f"{server}/robots-403", "HTTP/1.1", follow_redirects=True)
+    assert (refused["status"], refused["curl_exit"]) == (403, 0)
+    assert refused["headers"] == {"server": "edge", "content-type": "text/html"}
+    parsed_403, verdict_403 = n.rules(refused)
+    assert parsed_403 is not None and verdict_403 == "no rules (refused)"
+
+    loop = n.ask(f"{server}/robots-loop", "HTTP/1.1", follow_redirects=True)
+    assert loop["curl_exit"] == 47
+    assert n.rules(loop) == (None, "not readable")
 
 
 def test_agents_and_vpns_are_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
