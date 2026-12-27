@@ -1018,6 +1018,7 @@ def test_enroll_script_epm_recompute_uses_explicit_repo_root() -> None:
 
 def test_enroll_script_empty_burnin_range_fatal_non_dry_only() -> None:
     text = _enroll_script_text()
+    assert 'burnin_start="2026-12-21"' in text
     assert "FATAL_EMPTY_OR_ABSENT_RANGE" in text
     assert "SKIPPED_EMPTY_RANGE_dry_run_only" in text
     assert "burnin_summary_file" in text  # absent-summary assertion after rc=0

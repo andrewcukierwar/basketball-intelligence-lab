@@ -111,7 +111,10 @@ Deterministic, fail-fast sequence under
 (exclusive run dir; `burnin/ repin/ freeze/ logs/ status.txt`):
 
 1. **Burn-in gate:** `m12_live_burnin summary` over
-   `2026-12-16..(today ET − 1)` must exit 0.
+   `2026-12-21..(today ET − 1)` must exit 0 (amended from `2026-12-16`
+   by maintainer approval on 2026-12-26 under #934 after the Dec 16–20
+   `.venv` outage on `availability-170-daily`; Dec 21–25 passed 33/33 =
+   100.0%).
 2. **Re-pin:** `m12_preregistration_v2 repin` from the latest schedule
    denominator snapshot into `<run>/repin` (the module's expected
    pin layout: `schedule.parquet` + `pin.json` + RFC 3161 receipt).
@@ -228,7 +231,7 @@ cd "$ROOT"   # or the 704 worktree for PYTHONPATH=src code; data defaults resolv
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin day \
   --date <YESTERDAY-ET> --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin summary \
-  --start 2026-12-16 --end <YESTERDAY-ET> \
+  --start 2026-12-21 --end <YESTERDAY-ET> \
   --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
 ```
 
