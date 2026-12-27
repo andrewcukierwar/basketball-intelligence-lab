@@ -2164,3 +2164,15 @@ V2 remains the event source of record.
   - `src/bil/data/nba_paths_944.py` follows RFC 9309 for 4xx `robots.txt` responses (401/403/404/410 = no disallow rules by default; explicit 200 `Disallow:` rules still enforced), halts a host on HTTP 429, and records 401/403 endpoint responses across the matrix without aborting remaining endpoints.
   - `web/mcp_server.py` shares payrolls in `simulate_trade` by default (with the ADR-0113 private-use notice); setting `BILL_SHARE_PAYROLLS=0` withholds them.
 - **Unchanged:** ADR-0051 allow-lists and polite spacing, pre-tip RFC 3161 signing, confirmed-only lineup checks, PDF completeness checks, and explicit `robots.txt` disallow enforcement.
+
+## ADR-0140 — Amend M12 v2 live burn-in start date to 2026-12-21 (#934, #704, #668)
+
+- **Date:** 2026-12-26
+- **Status:** Accepted by the maintainer. Amends ADR-0080 / #704 (burn-in start date only). **Evidence class:** Original (operations).
+- **Context.** A partial `uv sync` in the main checkout broke the `.venv` used by `availability-170-daily` from 2026-12-16 through 2026-12-20, preventing on-time sealing during those five days. As a result, the original Dec 16–30 burn-in window failed its >=95% gate (86/114 ceiling).
+- **Decision.**
+  - Amend `burnin_start` in `scripts/m12_enroll_freeze.sh` and the active runbook in `docs/research/m12-live-burnin-issue-704.md` from `2026-12-16` to `2026-12-21` (amended gate window: `2026-12-21..2026-12-30`).
+  - **Retrospective selection disclosure:** `2026-12-21` was chosen after the Dec 16–20 outage and after the Dec 21–25 burn-in summary (33/33 = 100.0%) had already been observed.
+  - **Preservation of failed window:** The original Dec 16–30 window failed, and its missed days and records are preserved untouched in the burn-in store and feasibility artifacts (`m12_burnin_feasibility.py` remains on the original Dec 16–30 window as a historical record).
+  - **Scope limit:** This amendment changes the burn-in gate start date only and does **not** itself authorize M12 v2 enrollment. Enrollment still requires the maintainer-run Dec 31 freeze sequence (`burnin` >=95% over Dec 21–30, `repin`, `check-denominator`, `freeze`, and `verify`).
+- **Links:** [#934](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/934), [#704](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/704), [#668](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/668), [M12 live burn-in](research/m12-live-burnin-issue-704.md)

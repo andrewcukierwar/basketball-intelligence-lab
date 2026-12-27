@@ -26,7 +26,9 @@
 # receipts (vendored freetsa -> Sectigo -> DigiCert fallback chain) are
 # taken in both modes; only the enrollable status differs.
 #
-# Burn-in range: 2026-12-16 .. (today ET - 1). An empty or absent range
+# Burn-in range: 2026-12-21 .. (today ET - 1) (amended from 2026-12-16
+# by maintainer approval on 2026-12-26 due to the Dec 16-20 .venv outage,
+# #934). An empty or absent range
 # is FATAL for non-dry runs (refused before the re-pin). Only a dry run
 # may continue past it, and then only with the reason recorded loudly
 # in status.txt (burnin_gate=SKIPPED_EMPTY_RANGE_dry_run_only).
@@ -218,7 +220,9 @@ step_line "epm_v2_digest=$epm_digest source=$epm_digest_source repo_root=$repo_r
 write_status "epm_v2_digest=$epm_digest" "epm_v2_digest_source=$epm_digest_source" "epm_digest_repo_root=$repo_root"
 
 # --- (a) burn-in gate ------------------------------------------------------------
-burnin_start="2026-12-16"
+# Amended from 2026-12-16 to 2026-12-21 by maintainer approval on 2026-12-26
+# (#934) after the Dec 16-20 .venv outage on availability-170-daily.
+burnin_start="2026-12-21"
 burnin_end="$(TZ=America/New_York date -d "$et_today -1 day" '+%Y-%m-%d' 2>/dev/null || TZ=America/New_York date -j -v-1d -f '%Y-%m-%d' "$et_today" '+%Y-%m-%d')"
 write_status "burnin_range=${burnin_start}..${burnin_end}"
 # Empty range: FATAL for non-dry (before any re-pin). Dry-run only may
@@ -228,7 +232,7 @@ if [ "$burnin_start" \> "$burnin_end" ]; then
     write_status "burnin_gate=FATAL_EMPTY_OR_ABSENT_RANGE" "burnin_skip_reason=empty_range_${burnin_start}..${burnin_end}_non_dry_refused"
     fail "empty/absent burn-in range $burnin_start..$burnin_end is fatal for non-dry enrollment; refusing before re-pin"
   fi
-  write_status "burnin_gate=SKIPPED_EMPTY_RANGE_dry_run_only" "burnin_skip_reason=empty_range_before_2026-12-17_rehearsal_only"
+  write_status "burnin_gate=SKIPPED_EMPTY_RANGE_dry_run_only" "burnin_skip_reason=empty_range_before_2026-12-22_rehearsal_only"
   step_line "ERROR burn-in range EMPTY ($burnin_start..$burnin_end): continuing ONLY because --dry-run (non-dry would refuse fatally)"
 fi
 burnin_rc=0
@@ -245,7 +249,7 @@ if [ ! "$burnin_start" \> "$burnin_end" ]; then
   cat "$log_dir/burnin-summary.log"
 else
   burnin_rc=3
-  step_line "burnin-summary skipped: empty range $burnin_start..$burnin_end (rehearsal before 2026-12-17; dry-run only, see status.txt)"
+  step_line "burnin-summary skipped: empty range $burnin_start..$burnin_end (rehearsal before 2026-12-22; dry-run only, see status.txt)"
   echo "burnin range empty: $burnin_start..$burnin_end (dry-run skip recorded in status.txt)" > "$log_dir/burnin-summary.log"
 fi
 write_status "burnin_rc=$burnin_rc" "burnin_out=$burnin_out"

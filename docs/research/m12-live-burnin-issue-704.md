@@ -111,7 +111,10 @@ Deterministic, fail-fast sequence under
 (exclusive run dir; `burnin/ repin/ freeze/ logs/ status.txt`):
 
 1. **Burn-in gate:** `m12_live_burnin summary` over
-   `2026-12-16..(today ET − 1)` must exit 0.
+   `2026-12-21..(today ET − 1)` must exit 0 (amended from `2026-12-16`
+   by maintainer approval on 2026-12-26 under #934 after the Dec 16–20
+   `.venv` outage on `availability-170-daily`; Dec 21–25 passed 33/33 =
+   100.0%).
 2. **Re-pin:** `m12_preregistration_v2 repin` from the latest schedule
    denominator snapshot into `<run>/repin` (the module's expected
    pin layout: `schedule.parquet` + `pin.json` + RFC 3161 receipt).
@@ -216,9 +219,11 @@ in both modes; only enrollability differs.
   fallback without `--allow-candidate-digest`) in
   `/Volumes/Mini SSD/bil-m12v2-out/704/gating-test/20261215T164517Z/`.
 
-## Runbook — December 16–31, 2026
+## Runbook — December 21–31, 2026 (amended from December 16)
 
-Daily (Dec 16–30), after the morning sealer/capture/lean jobs:
+Daily (Dec 21–30; original Dec 16–20 outage misses are preserved in the
+burn-in store and feasibility record, not overwritten), after the morning
+sealer/capture/lean jobs:
 
 ```bash
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
@@ -228,7 +233,7 @@ cd "$ROOT"   # or the 704 worktree for PYTHONPATH=src code; data defaults resolv
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin day \
   --date <YESTERDAY-ET> --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin summary \
-  --start 2026-12-16 --end <YESTERDAY-ET> \
+  --start 2026-12-21 --end <YESTERDAY-ET> \
   --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
 ```
 
@@ -240,9 +245,9 @@ recorded on #668); there is no overwrite path.
 
 Post the printed markdown table to #668. Investigate any day with
 missed/absent sealer games, unverified receipts, or a lean
-`blocked_*` verdict the same day — the gate is over the whole
-Dec 16–30 range, and late discovery cannot be repaired retroactively
-(sealed forecasts are never backfilled).
+`blocked_*` verdict the same day — the amended gate is over the whole
+Dec 21–30 range (ADR-0140), and late discovery cannot be repaired
+retroactively (sealed forecasts are never backfilled).
 
 Enrollment eve (**2026-12-31 ET**, hard deadline before the first
 enrolled tip **2027-01-01 17:00 ET**):
