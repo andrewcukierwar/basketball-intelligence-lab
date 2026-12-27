@@ -52,6 +52,7 @@ def build_h4_totals_features(
     max_season_end: int = MAX_SEASON_END,
     allow_authorized_2027: bool = False,
     allow_missing_coaches: bool = False,
+    min_valid_coach_frac: float = 0.90,
 ) -> tuple[FloatArray, FloatArray]:
     """Build strictly causal H4 physics baseline and 18-column feature matrix.
 
@@ -108,10 +109,11 @@ def build_h4_totals_features(
     hc_arr = games_df["h_coach"].to_numpy(dtype=np.int64)
     ac_arr = games_df["a_coach"].to_numpy(dtype=np.int64)
     valid_coach_frac = float(((hc_arr > 0) & (ac_arr > 0)).mean())
-    if not allow_missing_coaches and valid_coach_frac < 0.5:
+    if not allow_missing_coaches and valid_coach_frac < min_valid_coach_frac:
         raise ValueError(
             f"Coach IDs are missing/non-positive on {100.0 * (1.0 - valid_coach_frac):.1f}% of games "
-            f"(valid_frac={valid_coach_frac:.3f}); pass allow_missing_coaches=True only if intentional"
+            f"(valid_frac={valid_coach_frac:.3f} < {min_valid_coach_frac:.2f}); "
+            "pass allow_missing_coaches=True only if intentional"
         )
 
     rate_cols = [f"{nm}_sum" for nm in H4_PLAYER_RATE_NAMES]

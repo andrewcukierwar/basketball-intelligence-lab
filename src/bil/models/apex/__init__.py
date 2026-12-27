@@ -1,4 +1,4 @@
-"""APEX: Multi-target daily Kalman, Four-Factor, matchup, Totals, and 1946-2026 historical package.
+"""APEX: Multi-target daily Kalman, Four-Factor, matchup, Totals, Playoff RAPM, and live T-0 package.
 
 Strictly market-free: no module in this package may import or reference any market line store.
 Strictly season-bounded: default ceiling ``MAX_SEASON_END = 2026`` across all guarded entry points;
@@ -9,6 +9,7 @@ from bil.models.apex.config import (
     APEX_VERSION,
     AUTHORIZED_LIVE_SEASON_END,
     DIAG_RIDGE,
+    ENSEMBLE_PO_WEIGHTS,
     ENSEMBLE_RS_WEIGHTS,
     FOUR_FACTOR_NAMES,
     FOUR_FACTOR_RULES,
@@ -16,21 +17,32 @@ from bil.models.apex.config import (
     H4_PLAYER_RATE_NAMES,
     H4_RECURSION,
     MAX_SEASON_END,
+    PLAYOFF_RAPM_CONFIG,
     PRIOR_PENALTIES,
     RS_LOGIT_SHIFT,
     TOTALS_WEIGHTS,
     FourFactorRules,
     H4RecursionConfig,
+    PlayoffRapmConfig,
     require_admissible_game_id,
     require_admissible_season,
 )
 from bil.models.apex.head import (
+    H2SeasonState,
     combine_totals,
     combine_two_arm_rs,
     diagonal_matchup_layer,
     fit_h2_head,
+    fit_h2_head_with_states,
     fit_h4_totals,
+    score_diagonal_matchup_single,
     verify_ledger_closure,
+)
+from bil.models.apex.playoffs import (
+    combine_playoff_arms,
+    fit_playoff_rapm_head,
+    fit_pre_playoff_rapm,
+    fit_pre_playoff_rapm_from_arrays,
 )
 from bil.models.apex.ratings import (
     PriorStage,
@@ -40,12 +52,22 @@ from bil.models.apex.ratings import (
     reconcile_four_factors,
     step_state_clock,
 )
+from bil.models.apex.tipoff import (
+    GameFeatureFrame,
+    RescoredGame,
+    TipoffReceipt,
+    fit_fives_prior_from_panels,
+    rescore_game_tipoff,
+    score_h2_game_from_state,
+    write_tipoff_receipt,
+)
 from bil.models.apex.totals import BoxSummary, build_h4_totals_features
 
 __all__ = [
     "APEX_VERSION",
     "AUTHORIZED_LIVE_SEASON_END",
     "DIAG_RIDGE",
+    "ENSEMBLE_PO_WEIGHTS",
     "ENSEMBLE_RS_WEIGHTS",
     "FOUR_FACTOR_NAMES",
     "FOUR_FACTOR_RULES",
@@ -53,25 +75,41 @@ __all__ = [
     "H4_PLAYER_RATE_NAMES",
     "H4_RECURSION",
     "MAX_SEASON_END",
+    "PLAYOFF_RAPM_CONFIG",
     "PRIOR_PENALTIES",
     "RS_LOGIT_SHIFT",
     "TOTALS_WEIGHTS",
     "BoxSummary",
     "FourFactorRules",
+    "GameFeatureFrame",
+    "H2SeasonState",
     "H4RecursionConfig",
+    "PlayoffRapmConfig",
     "PriorStage",
+    "RescoredGame",
     "ScalarKalman",
+    "TipoffReceipt",
     "build_h4_totals_features",
+    "combine_playoff_arms",
     "combine_totals",
     "combine_two_arm_rs",
     "diagonal_matchup_layer",
     "extract_snapshot",
     "fast_block",
+    "fit_fives_prior_from_panels",
     "fit_h2_head",
+    "fit_h2_head_with_states",
     "fit_h4_totals",
+    "fit_playoff_rapm_head",
+    "fit_pre_playoff_rapm",
+    "fit_pre_playoff_rapm_from_arrays",
     "reconcile_four_factors",
     "require_admissible_game_id",
     "require_admissible_season",
+    "rescore_game_tipoff",
+    "score_diagonal_matchup_single",
+    "score_h2_game_from_state",
     "step_state_clock",
     "verify_ledger_closure",
+    "write_tipoff_receipt",
 ]
