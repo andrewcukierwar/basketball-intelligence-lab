@@ -107,3 +107,20 @@ def test_one_unreadable_or_misplaced_file_stops_no_other(tmp_path: Path) -> None
     done = pit.archive(runs, store)
     assert done["archived"] == ["nightly-1", "nightly-2"] and not done["failed"]
     assert one.read_bytes() == b"PAR1 one" and bio.read_bytes() == b"PAR1 bio"
+
+
+def test_unreadable_runs_dir_raises_permission_error(tmp_path: Path) -> None:
+    import os
+
+    import pytest
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root bypasses chmod 000")
+    runs, store = tmp_path / "runs", tmp_path / "store"
+    capture(runs, "nightly-1", pbp=b"PAR1")
+    runs.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            pit.archive(runs, store)
+    finally:
+        runs.chmod(0o755)

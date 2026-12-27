@@ -31,7 +31,11 @@ esac
 shift
 label="com.basketball-intelligence-lab.$job"
 support="$HOME/Library/Application Support/Basketball Intelligence Lab/$job"
-python="$(command -v python3 || true)"
+if [ "$job" = capture-movement ]; then
+  python="$(command -v python3 || true)"
+else
+  python="/usr/bin/python3"
+fi
 live=""
 store=""
 runner=""
@@ -63,7 +67,7 @@ for need in live store runner; do
     echo "$job needs --$need" >&2; exit 64
   fi
 done
-for v in "$support" "$live" "$store" "$runner"; do
+for v in "$support" "$live" "$store" "$runner" "$python"; do
   case "$v" in ''|/*) ;; *) echo "path must be absolute: $v" >&2; exit 64 ;; esac
   case "$v" in *'|'*|*'&'*|*'<'*|*'>'*|*'\'*|*..*) echo "unsupported character in path: $v" >&2; exit 65 ;; esac
 done
@@ -77,7 +81,7 @@ if [ -e "$plist" ] || [ -L "$plist" ]; then
   echo "refusing to overwrite $plist" >&2; exit 73
 fi
 sed -e "s|@SUPPORT@|$support|g" -e "s|@LIVE@|$live|g" -e "s|@STORE@|$store|g" \
-    -e "s|@RUNNER@|$runner|g" \
+    -e "s|@RUNNER@|$runner|g" -e "s|@PYTHON@|$python|g" \
     "$template" > "$plist"
 if grep -Eq '@[A-Z]+@' "$plist"; then
   echo "unfilled token in $plist" >&2; exit 65
@@ -98,6 +102,9 @@ for v in "$support/runtime" "$support/venv" "$installed"; do
 done
 if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
   echo "$label is already loaded" >&2; exit 73
+fi
+if [ "$job" != tipoff ]; then
+  [ -x "$python" ] || { echo "python is not executable: $python" >&2; exit 66; }
 fi
 if [ "$job" = tipoff ]; then  # it must read the very config that the live runner uses
   used="$(plutil -extract ProgramArguments json -o - "$HOME/Library/LaunchAgents/com.basketball-intelligence-lab.live-865.plist" | tr -d '\\\\')"
@@ -128,7 +135,7 @@ if [ "$job" = capture-movement ]; then
 elif [ "$job" = tipoff ]; then
   PYTHONPATH="$runner/runtime/src" "$runner/runtime/.venv/bin/python" -B "$support/runtime/tipoff_job.py" --config "$runner/config.json" --lineups "$support/lineups" --check
 else
-  /usr/bin/python3 -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
+  "$python" -I -B "$support/runtime/$(basename "${files[0]}")" --help >/dev/null
 fi
 cat "$plist" > "$support/runtime/job.plist"
 ln "$support/runtime/job.plist" "$installed"  # whole or not at all; refuses if it exists

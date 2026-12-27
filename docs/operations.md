@@ -62,7 +62,8 @@ scripts/install_ops_launchd.sh injury-quarters --store "$HOME/Library/Applicatio
 ```
 
 A new job that runs on `/usr/bin/python3` may get "Operation not permitted" on the external disk: give it a store
-on the internal one. Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete
+on the internal one, or pass `--python ABS` to `install_ops_launchd.sh` pointing at an internal-disk standalone Python
+(for example the uv-managed CPython binary used by `live-865`) that has macOS launchd access to the external volume. Add `--install` after approval. To remove one: `launchctl bootout gui/$(id -u)/LABEL`, then delete
 its plist from `~/Library/LaunchAgents`. Its folder under Application Support keeps its data and
 logs. To install it again, first move that folder's `runtime` and `venv` away.
 

@@ -109,6 +109,9 @@ def archive_one(capture: Path, store: Path, good: set[str]) -> int:
 
 def archive(runs: Path, store: Path) -> dict[str, Any]:
     """Archive every finished capture that the store lacks, and check the whole store."""
+    # Path.glob() swallows OSError (e.g. macOS TCC PermissionError on external volumes), which
+    # would silently report zero captures with exit 0. Verify runs is readable first.
+    os.listdir(runs)
     good = sound(store)
     new, added, failed = [], 0, []
     for receipt in sorted(runs.glob("*/*/capture/capture.json")):
