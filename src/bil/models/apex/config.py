@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-APEX_VERSION = "apex-m16-v2"
+APEX_VERSION = "apex-m16-v3"
 MAX_SEASON_END = 2026  # Default ceiling: 2025-26 is the last admissible season.
 AUTHORIZED_LIVE_SEASON_END = (
     2027  # Maximum permitted only with explicit allow_authorized_2027=True.
@@ -46,11 +46,11 @@ FOUR_FACTOR_RULES = FourFactorRules()
 
 @dataclass(frozen=True)
 class H4RecursionConfig:
-    """Tracked H4 opponent-adjusted Kalman recursion constants.
+    """Tracked H4 opponent-adjusted Kalman recursion constants (DEV-calibrated <= 2024).
 
-    Restores the original DEV-checked (<= 2024) opponent-adjusted recursion equations;
-    ``env_halflife_games = 90.0`` is a pre-specified conservative halflife rather than a global
-    DEV grid optimum (held fixed without post-hoc retuning).
+    Restores the original DEV-checked (<= 2024) opponent-adjusted recursion equations with
+    ``game-context-v4`` coaches active; ``env_halflife_games = 30.0`` is the smooth DEV
+    U-curve global optimum on 2019–24 RS Totals (18.5319 H4 / 18.4873 combined).
     """
 
     # Initial league levels
@@ -90,10 +90,10 @@ class H4RecursionConfig:
     clip_ortg_err: float = 30.0
     clip_ftr_err: float = 20.0
     clip_r3_err: float = 20.0
-    # Rolling league scoring environment (conservative halflife held fixed at 90 games)
+    # Rolling league scoring environment (exact DEV U-curve optimum on 2019-24 RS: hl=30 games)
     env_init_total: float = 208.0
     env_init_weight: float = 100.0
-    env_halflife_games: float = 90.0
+    env_halflife_games: float = 30.0
     po_drop_init: float = -5.5
     po_drop_weight: float = 80.0
     po_drop_decay: float = 0.992
@@ -178,16 +178,36 @@ TRACKING_CURATED_COLS: tuple[str, ...] = (
     "box_out36",
 )
 
-# Frozen game-head and ensemble constants (locked on DEV <= 2023-24 with Astra 6.3).
+# Frozen game-head and ensemble constants (locked on DEV <= 2023-24).
 SPREAD_MULTIPLIER = 1.4
 DIAG_RIDGE = 30_000.0
 DIAG_CLIP_Z = 3.0
 ENSEMBLE_RS_WEIGHTS: tuple[float, float] = (0.50, 0.50)  # (APEX Daily H2, second RS arm)
+ENSEMBLE_PO_WEIGHTS: tuple[float, float] = (0.75, 0.25)  # (APEX Daily H2, Playoff 3yr PBP RAPM)
 TOTALS_WEIGHTS: tuple[float, float] = (0.75, 0.25)  # (H4 Physics Totals, H2 Totals)
 TOTALS_HL_DAYS = 600.0
 TOTALS_PO_WEIGHT = 1.8
 RS_LOGIT_SHIFT = 0.12
 PLAYOFF_WIN_LOGIT_SCALE = 1.61
+
+
+@dataclass(frozen=True)
+class PlayoffRapmConfig:
+    """Frozen orthogonal pure-PBP 3-year Ridge RAPM Playoff second arm (selected on DEV <= 2024)."""
+
+    ridge_lambda: float = 3500.0
+    season_decay: float = 0.65
+    lookback_seasons: int = 3
+    po_poss_weight: float = 2.0
+    unknown_player_net: float = -1.0
+    hca_prior: float = 3.2
+    rapm_slope_prior: float = 1.25
+    rest_prior: float = 0.25
+    altitude_prior: float = 0.40
+    prior_penalties: tuple[float, float, float, float] = (25.0, 30.0, 50.0, 50.0)
+
+
+PLAYOFF_RAPM_CONFIG = PlayoffRapmConfig()
 
 
 def _hard_ceiling(allow_authorized_2027: bool) -> int:

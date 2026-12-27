@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -11,28 +12,43 @@ import pytest
 from bil.models import bil_joint as bj
 from bil.models.apex import (
     AUTHORIZED_LIVE_SEASON_END,
+    ENSEMBLE_PO_WEIGHTS,
     FOUR_FACTOR_RULES,
     H4_PENALTIES,
     H4_PLAYER_RATE_NAMES,
     MAX_SEASON_END,
+    PLAYOFF_RAPM_CONFIG,
     BoxSummary,
+    GameFeatureFrame,
     PriorStage,
     ScalarKalman,
     build_h4_totals_features,
+    combine_playoff_arms,
     combine_totals,
     combine_two_arm_rs,
     extract_snapshot,
     fast_block,
+    fit_fives_prior_from_panels,
     fit_h2_head,
+    fit_h2_head_with_states,
     fit_h4_totals,
+    fit_playoff_rapm_head,
+    fit_pre_playoff_rapm_from_arrays,
     reconcile_four_factors,
     require_admissible_game_id,
     require_admissible_season,
+    rescore_game_tipoff,
+    score_h2_game_from_state,
     step_state_clock,
     verify_ledger_closure,
+    write_tipoff_receipt,
 )
+from bil.models.apex import preregistration as prereg
 from bil.models.apex.history import format_historical_top15_markdown, validate_historical_table
 from bil.models.apex.ratings import FIXED, TEAMS, C
+from bil.models.apex.runner import seal_daily_slate
+from bil.models.apex.tipoff import DEF_SK, FACTORS, OFF_SK, PRESS_SK
+from bil.models.starting_fives import Fives
 
 
 def test_rejects_2026_27_by_default_and_allows_only_explicit_authorization() -> None:
@@ -455,12 +471,16 @@ def test_h4_totals_online_recursion_and_head_strict_causality_and_guards() -> No
         with pytest.raises(ValueError, match="non-finite"):
             build_h4_totals_features(bad_col, box_map)
 
-    # All-missing coach IDs must fail loudly unless allow_missing_coaches=True
+    # All-missing or partially missing (>10%) coach IDs must fail loudly unless opted in
     bad_coach = df_trunc.copy()
     bad_coach["h_coach"] = -1
     bad_coach["a_coach"] = -1
     with pytest.raises(ValueError, match="Coach IDs are missing"):
         build_h4_totals_features(bad_coach, box_map)
+    partial_coach = df_trunc.copy()
+    partial_coach.loc[: int(0.3 * len(partial_coach)), "h_coach"] = -1
+    with pytest.raises(ValueError, match="Coach IDs are missing"):
+        build_h4_totals_features(partial_coach, box_map)
     pb_nc, xf_nc = build_h4_totals_features(bad_coach, box_map, allow_missing_coaches=True)
     assert np.allclose(xf_nc[:, 7], 0.0) and pb_nc.shape == pb_trunc.shape
 
@@ -542,3 +562,324 @@ def test_ensemble_totals_and_historical_validation() -> None:
     with pytest.raises(ValueError, match="Inadmissible season_end=2027"):
         validate_historical_table(bad_hist)
     validate_historical_table(bad_hist, max_season_end=2027, allow_authorized_2027=True)
+
+
+def test_playoff_rapm_arm_strict_causality_guards_and_blending() -> None:
+    rng = np.random.default_rng(42)
+    players = np.arange(100, 120, dtype=np.int64)
+    n_poss = 160
+    days_early = np.arange(1000, 1000 + n_poss, dtype=np.int64)
+    days_future = np.arange(1200, 1240, dtype=np.int64)
+
+    def _make_panel(days_arr: np.ndarray) -> dict[str, np.ndarray]:
+        m = days_arr.size
+        off = np.array(
+            [rng.choice(players[:10], 5, replace=False) for _ in range(m)], dtype=np.int64
+        )
+        defn = np.array(
+            [rng.choice(players[10:], 5, replace=False) for _ in range(m)], dtype=np.int64
+        )
+        y = np.column_stack([rng.normal(110.0, 20.0, size=m), rng.normal(110.0, 15.0, size=m)])
+        ctx = np.zeros((m, 6), dtype=np.float64)
+        return {
+            "day": days_arr,
+            "Y": y,
+            "ctx": ctx,
+            "reg": np.ones(m, dtype=bool),
+            "idx": np.arange(m, dtype=np.int64),
+            "ft": np.ones(m, dtype=np.float64),
+            "off": off,
+            "defn": defn,
+        }
+
+    p_early = _make_panel(days_early)
+    p_plus_future = _make_panel(np.concatenate([days_early, days_future]))
+    for k in ("Y", "ctx", "reg", "off", "defn"):
+        p_plus_future[k][:n_poss] = p_early[k]
+
+    po_start = 1190
+    o1, d1 = fit_pre_playoff_rapm_from_arrays([(2023, p_early)], players, 2023, po_start)
+    o2, d2 = fit_pre_playoff_rapm_from_arrays([(2023, p_plus_future)], players, 2023, po_start)
+    assert np.allclose(o1, o2, atol=0.0) and np.allclose(d1, d2, atol=0.0)
+    assert PLAYOFF_RAPM_CONFIG.ridge_lambda == 3500.0 and ENSEMBLE_PO_WEIGHTS == (0.75, 0.25)
+
+    with pytest.raises(ValueError, match="Inadmissible season_end=2027"):
+        fit_pre_playoff_rapm_from_arrays([(2027, p_early)], players, 2027, po_start)
+
+    # Expanding-season Playoff RAPM head strict truncation invariance + guard
+    s_arr = np.repeat([2019, 2020, 2021, 2022], 20).astype(np.int64)
+    y_m = rng.normal(2.5, 12.0, size=80)
+    hm = np.ones(80, dtype=np.float64)
+    rd = rng.normal(0.0, 3.0, size=80)
+    rest = rng.normal(0.0, 1.0, size=80)
+    alt = np.zeros(80, dtype=np.float64)
+    p3, _ = fit_playoff_rapm_head(
+        s_arr[:60], y_m[:60], hm[:60], rd[:60], rest[:60], alt[:60], [2020, 2021]
+    )
+    p4, _ = fit_playoff_rapm_head(s_arr, y_m, hm, rd, rest, alt, [2020, 2021, 2022])
+    assert np.allclose(p3[20:60], p4[20:60], atol=0.0)
+
+    em, ep = combine_playoff_arms(
+        np.array([4.0, -4.0]), np.array([2.0, -2.0]), np.array([14.0, 14.0])
+    )
+    assert np.allclose(em, np.array([3.5, -3.5]))
+    assert ep[0] > 0.5 and ep[1] < 0.5 and abs(ep[0] + ep[1] - 1.0) < 1e-12
+
+
+def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
+    # Build a synthetic season state and confirm score_h2_game_from_state matches fit_h2_head_with_states
+    rng = np.random.default_rng(314)
+    all_sk = list(
+        dict.fromkeys(
+            list(FACTORS)
+            + list(OFF_SK)
+            + list(DEF_SK)
+            + list(PRESS_SK)
+            + ["o_rating", "d_rating", "net_sd", "pace_impact", "clutch_o", "clutch_d"]
+        )
+    )
+    names = [
+        "basketball_base",
+        *FACTORS,
+        "pace_impact",
+        "uncertainty",
+        "extra_load",
+        *PRESS_SK,
+        "star_max",
+        "crowding",
+        "o_clutch",
+        "d_clutch",
+    ]
+    coeff = np.zeros((2, len(names)), dtype=np.float64)
+    coeff[0, 0] = 1.0
+    coeff[1, 0] = 1.0
+    for i, nm in enumerate(names):
+        if nm in FACTORS:
+            coeff[0, i] = 1.0
+            coeff[1, i] = 1.0
+    off_pl = rng.normal(size=(8, len(OFF_SK)))
+    def_pl = rng.normal(size=(8, len(DEF_SK)))
+    off_tm = (off_pl * 0.5).reshape(4, 2, len(OFF_SK)).sum(axis=1)
+    def_tm = (def_pl * 0.5).reshape(4, 2, len(DEF_SK)).sum(axis=1)
+    state_obj = fit_h2_head_with_states(
+        seasons=np.array([2024, 2025], dtype=np.int64),
+        is_playoffs=np.array([False, False]),
+        y=np.array([[3.0, 220.0], [-2.0, 215.0]]),
+        x_design=np.ones((2, 2, len(names)), dtype=np.float64),
+        b0=coeff,
+        prior_sd=np.full(len(names), 1e-6),
+        names=names,
+        scale_by_sd_names=set(),
+        off_team=off_tm,
+        def_team=def_tm,
+        off_player=off_pl,
+        def_player=def_pl,
+        player_side_idx=np.array([0, 0, 1, 1, 2, 2, 3, 3], dtype=np.int64),
+        player_share=np.full(8, 0.5),
+        player_raw={},
+        player_ids_df=pd.DataFrame(
+            {
+                "game_id": [22300001] * 4 + [22400001] * 4,
+                "player_id": [1, 2, 3, 4] * 2,
+                "team_id": [10, 10, 20, 20] * 2,
+                "minutes": [120.0] * 8,
+            }
+        ),
+        game_ids=np.array([22300001, 22400001], dtype=np.int64),
+        warm_var=170.0,
+        eval_seasons=[2025],
+    )[2][2025]
+
+    rows = []
+    # Home team 10: star player 101 (+6 O, +4 D), 4 solid starters, 3 bench
+    for pid, mins, o_r, d_r in [
+        (101, 36.0, 6.0, 4.0),
+        (102, 34.0, 1.0, 1.0),
+        (103, 32.0, 0.5, 0.5),
+        (104, 30.0, 0.0, 0.0),
+        (105, 28.0, 0.0, 0.0),
+        (106, 28.0, -1.5, -1.0),
+        (107, 26.0, -1.5, -1.0),
+        (108, 26.0, -2.0, -1.5),
+    ]:
+        row = {c: 0.0 for c in all_sk}
+        row.update(
+            {
+                "player_id": pid,
+                "team_id": 10,
+                "minutes": mins,
+                "o_rating": o_r,
+                "d_rating": d_r,
+                "o_shooting": o_r,
+                "d_shooting": d_r,
+                "net_sd": 1.6,
+            }
+        )
+        rows.append(row)
+    for pid, mins in [
+        (201, 36.0),
+        (202, 34.0),
+        (203, 32.0),
+        (204, 30.0),
+        (205, 28.0),
+        (206, 28.0),
+        (207, 26.0),
+        (208, 26.0),
+    ]:
+        row = {c: 0.0 for c in all_sk}
+        row.update(
+            {
+                "player_id": pid,
+                "team_id": 20,
+                "minutes": mins,
+                "o_rating": 0.0,
+                "d_rating": 0.0,
+                "net_sd": 1.6,
+            }
+        )
+        rows.append(row)
+
+    tip = dt.datetime(2026, 12, 26, 23, 0, tzinfo=dt.UTC)
+    frame = GameFeatureFrame(
+        game_id="0022600438",
+        season_end=2027,
+        game_date="2026-12-26",
+        tip_utc=tip,
+        home_team_id=10,
+        away_team_id=20,
+        is_playoffs=False,
+        q_tempo=1.0,
+        ctx_margin_base=2.5,
+        ctx_total_base=220.0,
+        players_df=pd.DataFrame(rows),
+    )
+
+    t30 = score_h2_game_from_state(frame, state_obj)
+    assert t30.closure_err_margin < 1e-12 and t30.closure_err_total < 1e-12
+
+    # Star 101 ruled inactive and replaced by bench 106 in confirmed five
+    fives_raw = {"10": [102, 103, 104, 105, 106], "20": [201, 202, 203, 204, 205]}
+    inact_raw = {"10": [101], "20": []}
+    obs_ok = tip - dt.timedelta(minutes=25)
+    now_ok = tip - dt.timedelta(minutes=20)
+    rec = rescore_game_tipoff(
+        frame,
+        state_obj,
+        Fives(),
+        fives_raw,
+        inact_raw,
+        obs_ok,
+        "stats.nba.com daily lineups",
+        "deadbeef",
+        now_utc=now_ok,
+        enforce_live_freshness=True,
+        jalen_v1_t0_margin=1.5,
+        jalen_v1_t0_prob=0.55,
+    )
+    assert rec.delta_h2_margin < -5.0  # losing +10 star drops home margin substantially
+    assert rec.minutes_l1_shift > 20.0
+    assert rec.t0_closure_err < 1e-12 and rec.t0_ens_v1_margin is not None
+
+    out_p, meta = write_tipoff_receipt(rec, tmp_path / "tipoff")
+    assert out_p.is_file() and len(meta["sha256"]) == 64
+
+    # Post-tip lineup refused
+    with pytest.raises(ValueError, match="post-tip"):
+        rescore_game_tipoff(
+            frame, state_obj, Fives(), fives_raw, inact_raw, tip, "src", "sha", now_utc=now_ok
+        )
+    # Already-tipped game refused in live mode
+    with pytest.raises(ValueError, match="already tipped"):
+        rescore_game_tipoff(
+            frame, state_obj, Fives(), fives_raw, inact_raw, obs_ok, "src", "sha", now_utc=tip
+        )
+    # Pre-tip slate sealing refuses post-tip games
+    with pytest.raises(ValueError, match="after tip"):
+        seal_daily_slate(
+            "2026-12-26",
+            [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+            tmp_path / "slate",
+            now_utc=tip,
+        )
+    s_path, s_meta = seal_daily_slate(
+        "2026-12-26",
+        [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+        tmp_path / "slate",
+        now_utc=now_ok,
+    )
+    assert s_path.is_file() and s_meta["games"] == 1
+
+    # fit_fives_prior_from_panels ignores games on or after before_day
+    panels_dir = tmp_path / "panels"
+    panels_dir.mkdir()
+    d_prev = dt.date(2026, 12, 20).toordinal()
+    d_same = dt.date(2026, 12, 26).toordinal()
+    np.savez(
+        panels_dir / "2026.npz",
+        day=np.array([d_prev, d_same], dtype=np.int64),
+        gid=np.array([22600100, 22600438], dtype=np.int64),
+        reg=np.array([True, True]),
+        ot=np.array([10, 10], dtype=np.int64),
+        dt=np.array([20, 20], dtype=np.int64),
+        idx=np.array([0, 1], dtype=np.int64),
+        off=np.array([[101, 102, 103, 104, 105], [102, 103, 104, 105, 106]], dtype=np.int64),
+        defn=np.array([[201, 202, 203, 204, 205], [201, 202, 203, 204, 205]], dtype=np.int64),
+    )
+    fives_trained = fit_fives_prior_from_panels(
+        panels_dir, {}, dt.date(2026, 12, 26), first_season_start=2026
+    )
+    assert list(fives_trained.history[("10", 101)]) == [True]
+    assert ("10", 106) not in fives_trained.history
+
+
+def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    pin_dir = tmp_path / "pin"
+    pin_dir.mkdir()
+    sched = pd.DataFrame(
+        {
+            "game_id": ["0022600486", "0022600487"],
+            "game_date": [dt.date(2027, 1, 1), dt.date(2027, 1, 2)],
+        }
+    )
+    sched_p = pin_dir / "schedule.parquet"
+    sched.to_parquet(sched_p, index=False)
+    sched_sha = prereg._sha256_file(sched_p)
+    (pin_dir / "pin.json").write_text(
+        '{"files": {"schedule.parquet": "' + sched_sha + '"}}\n', encoding="utf-8"
+    )
+
+    freeze_dir = tmp_path / "freeze-out"
+    # Non-dry freeze with --no-tsa must refuse
+    with pytest.raises(ValueError, match="--no-tsa is forbidden"):
+        prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=False, no_tsa=True)
+    # Freeze at/after first enrolled tip must refuse
+    with pytest.raises(ValueError, match="first enrolled tip"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            dry_run=True,
+            no_tsa=True,
+            now_utc=prereg.FIRST_ENROLLED_TIP_UTC,
+        )
+    # Freeze inside repo_root must refuse
+    with pytest.raises(ValueError, match="outside repo_root"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            repo_root / ".tmp-bad-freeze",
+            dry_run=True,
+            no_tsa=True,
+        )
+
+    rec = prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=True, no_tsa=True)
+    assert rec["status"] == "dry_run_not_enrollable"
+    ver = prereg.verify(freeze_dir, repo_root, allow_no_tsa=True)
+    assert ver["ok"] is True and ver["window_games"] == 2 and ver["pinned_modules_verified"] == 10
+
+    # Tampering with manifest must fail verify loudly
+    m_p = freeze_dir / "manifest.json"
+    m_p.write_text(m_p.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    with pytest.raises(ValueError, match="mismatch"):
+        prereg.verify(freeze_dir, repo_root, allow_no_tsa=True)
