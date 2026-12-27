@@ -1,0 +1,133 @@
+"""Offline & local-server tests for native macOS Foundation.URLSession transport (#944)."""
+
+from __future__ import annotations
+
+import gzip
+import http.server
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bil.data import macos_urlsession as mu
+
+
+def test_allowlist_refuses_disallowed_hosts_before_helper(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mu, "ensure_helper_binary", lambda **_: pytest.fail("should not compile"))
+    with pytest.raises(mu.URLSessionError, match="allow-list"):
+        mu.urlsession_fetch("https://example.com/data.json")
+    with pytest.raises(mu.URLSessionError, match="allow-list"):
+        mu.urlsession_fetch("http://stats.nba.com/stats/leaguegamelog")
+    with pytest.raises(mu.URLSessionError, match="unsupported URL scheme"):
+        mu.urlsession_fetch("file:///etc/passwd", enforce_allowlist=False)
+
+
+def test_unavailable_on_non_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert not mu.is_available()
+    with pytest.raises(mu.URLSessionUnavailableError):
+        mu.ensure_helper_binary()
+
+
+@pytest.fixture
+def local_server() -> Iterator[str]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/json":
+                payload = gzip.compress(b'{"ok":true,"x":42}')
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("X-Echo-Origin", self.headers.get("Origin", ""))
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+            if self.path == "/denied":
+                body = b"Access Denied"
+                self.send_response(403)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path == "/redir":
+                self.send_response(301)
+                self.send_header("Location", "/json")
+                self.end_headers()
+                return
+            if self.path == "/loop":
+                self.send_response(301)
+                self.send_header("Location", "/loop")
+                self.end_headers()
+                return
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}"
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.skipif(not mu.is_available(), reason="requires macOS with swiftc")
+def test_real_urlsession_against_local_http_server(local_server: str, tmp_path: Path) -> None:
+    resp = mu.urlsession_fetch(
+        f"{local_server}/json",
+        headers={"Origin": "https://www.nba.com"},
+        timeout=5.0,
+        enforce_allowlist=False,
+        cache_dir=tmp_path,
+    )
+    assert resp.status == 200
+    assert resp.body == b'{"ok":true,"x":42}'
+    assert resp.headers.get("x-echo-origin") == "https://www.nba.com"
+    assert resp.redirects == 0
+
+    denied = mu.urlsession_fetch(
+        f"{local_server}/denied",
+        timeout=5.0,
+        enforce_allowlist=False,
+        cache_dir=tmp_path,
+    )
+    assert denied.status == 403 and denied.body == b"Access Denied"
+
+    no_redir = mu.urlsession_fetch(
+        f"{local_server}/redir",
+        timeout=5.0,
+        follow_redirects=False,
+        enforce_allowlist=False,
+        cache_dir=tmp_path,
+    )
+    assert no_redir.status == 301 and no_redir.redirects == 0
+
+    followed = mu.urlsession_fetch(
+        f"{local_server}/redir",
+        timeout=5.0,
+        follow_redirects=True,
+        enforce_allowlist=False,
+        cache_dir=tmp_path,
+    )
+    assert (
+        followed.status == 200
+        and followed.body == b'{"ok":true,"x":42}'
+        and followed.redirects == 1
+    )
+
+    with pytest.raises(mu.URLSessionError, match="too many redirects"):
+        mu.urlsession_fetch(
+            f"{local_server}/loop",
+            timeout=5.0,
+            follow_redirects=True,
+            max_redirs=3,
+            enforce_allowlist=False,
+            cache_dir=tmp_path,
+        )

@@ -34,6 +34,7 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -123,26 +124,55 @@ def nullify_placeholder_plus_minus(rows: list[dict[str, Any]]) -> list[dict[str,
     return rows
 
 
-def _fetch(url: str, *, timeout: int = 60) -> bytes:
+_ERA1_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.nba.com/",
+    "Origin": "https://www.nba.com",
+}
+
+
+def _fetch_urllib(url: str, *, timeout: int = 60) -> bytes:
     request = Request(
         url,
         headers={
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-            ),
-            "Accept": "application/json",
-            "Referer": "https://www.nba.com/",
-            "Origin": "https://www.nba.com",
+            **_ERA1_HEADERS,
             "x-nba-stats-origin": "stats",
             "x-nba-stats-token": "true",
         },
     )
     with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed official endpoint
-        return response.read()
+        return bytes(response.read())
 
 
-def guard(argv_env: dict[str, str], confirmed: bool) -> None:
+def _fetch_urlsession(url: str, *, timeout: int = 60) -> bytes:
+    from bil.data.macos_urlsession import URLSessionError, urlsession_fetch
+
+    resp = urlsession_fetch(
+        url,
+        headers=_ERA1_HEADERS,
+        timeout=float(timeout),
+        follow_redirects=False,
+        enforce_allowlist=True,
+    )
+    if resp.status != 200:
+        raise URLSessionError(f"HTTP {resp.status} for {url}")
+    return resp.body
+
+
+def _fetch(url: str, *, timeout: int = 60) -> bytes:
+    from bil.data.macos_urlsession import is_available
+
+    if is_available():
+        return _fetch_urlsession(url, timeout=timeout)
+    return _fetch_urllib(url, timeout=timeout)
+
+
+def guard(argv_env: Mapping[str, str], confirmed: bool) -> None:
     """Refuse agent-side execution. Both the env flag and the CLI flag are required."""
     if not confirmed or argv_env.get("BIL_MAINTAINER_CAPTURE") != "1":
         raise SystemExit(
@@ -169,6 +199,12 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="LeagueGameLog Counter param (nba_api defaults to 0; pilot compares 0 vs 1000)",
     )
+    parser.add_argument(
+        "--transport",
+        choices=("auto", "urlsession", "urllib"),
+        default="auto",
+        help="HTTP transport (auto prefers native macOS Foundation.URLSession when available)",
+    )
     parser.add_argument("--confirm-maintainer-run", action="store_true")
     args = parser.parse_args(argv)
     guard(os.environ, args.confirm_maintainer_run)
@@ -178,13 +214,18 @@ def main(argv: list[str] | None = None) -> int:
     starts = PILOT_SEASON_STARTS if args.pilot_only else range(args.start_year, args.end_year + 1)
     manifest: list[dict[str, Any]] = []
     season_types = ("Regular Season",) if args.pilot_only else ("Regular Season", "Playoffs")
+    fetcher = (
+        _fetch
+        if args.transport == "auto"
+        else (_fetch_urlsession if args.transport == "urlsession" else _fetch_urllib)
+    )
     for start in starts:
         for season_type in season_types:
             for grain in ("P", "T"):
                 url = build_url(start, season_type, grain, counter=args.counter)
                 if manifest:
                     time.sleep(args.interval_seconds)
-                raw_body = _fetch(url)
+                raw_body = fetcher(url)
                 payload = json.loads(raw_body)
                 row_count = len(parse_payload(payload))
                 name = f"leaguegamelog_{grain}_{season_label(start)}_{season_type.replace(' ', '_')}.json"
