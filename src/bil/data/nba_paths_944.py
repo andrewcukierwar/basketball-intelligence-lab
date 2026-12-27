@@ -5,7 +5,8 @@ The maintainer runs this, not agents (ADR-0051), at home and with any VPN off::
     BIL_MAINTAINER_CAPTURE=1 python -m bil.data.nba_paths_944 OUT --confirm-maintainer-run
 
 It asks each address once over HTTP/2 and once over HTTP/1.1, at least three seconds apart. Nothing
-is retried and no redirect is followed. ``OUT/report.json`` gets the status, the protocol spoken, the
+is retried; only ``robots.txt`` follows redirects (up to 5 hops, per RFC 9309 §2.3.1.2), while data
+addresses never follow redirects. ``OUT/report.json`` gets the status, the protocol spoken, the
 times and a few harmless headers. Answers, error texts and other headers are not kept, since they can
 hold cookies or this machine's address.
 
@@ -88,7 +89,22 @@ ADDRESSES = {
 }  # fmt: skip
 
 
-def ask(url: str, protocol: str) -> Result:
+def _final_headers(raw_lines: Sequence[str]) -> dict[str, str]:
+    """Keep harmless headers from the final HTTP response block only."""
+    block: list[str] = []
+    for line in raw_lines:
+        if line.startswith("HTTP/"):
+            block = []
+        else:
+            block.append(line)
+    return {
+        name.lower(): value.strip()[:80]
+        for name, mark, value in (h.partition(":") for h in block)
+        if mark and name.lower() in KEPT
+    }
+
+
+def ask(url: str, protocol: str, *, follow_redirects: bool = False) -> Result:
     """One request with the system's curl. Its body is returned under ``body``."""
     with tempfile.TemporaryDirectory() as folder:
         head, body = Path(folder, "head"), Path(folder, "body")
@@ -97,6 +113,8 @@ def ask(url: str, protocol: str) -> Result:
             "--max-time", str(TIMEOUT), "--dump-header", str(head), "--output", str(body),
             "--write-out", "%{json}",
         ]  # fmt: skip
+        if follow_redirects:
+            command += ["--location", "--max-redirs", "5", "--proto-redir", "=https,http"]
         for name, value in default_headers_for(url).items():
             command += ["--header", f"{name}: {value}"]
         done = subprocess.run([*command, url], capture_output=True, text=True, check=False)  # noqa: S603
@@ -109,11 +127,7 @@ def ask(url: str, protocol: str) -> Result:
             "status": int(said.get("http_code") or 0), "spoke": said.get("http_version"),
             "curl_exit": done.returncode,
             "times": {k: said.get(k) for k in TIMES}, "bytes": said.get("size_download"),
-            "headers": {
-                name.lower(): value.strip()[:80]
-                for name, mark, value in (h.partition(":") for h in headers)
-                if mark and name.lower() in KEPT
-            },
+            "headers": _final_headers(headers),
             "body": body.read_bytes() if body.exists() else b"",
         }  # fmt: skip
 
@@ -215,21 +229,32 @@ def route() -> str:
 def matrix(
     asker: Callable[[str, str], Result] = ask,
     sleep: Callable[[float], None] = time.sleep,
+    robots_asker: Callable[[str, str], Result] | None = None,
 ) -> list[Result]:
     rows: list[Result] = []
     rate_limited: set[str] = set()
     timeouts: Counter[tuple[str, str]] = Counter()
     known: dict[str, Rules | None] = {}
+    fetch_robots = (
+        robots_asker
+        if robots_asker is not None
+        else ((lambda u, p: ask(u, p, follow_redirects=True)) if asker is ask else asker)
+    )
 
-    def look(name: str, url: str, protocol: str) -> Result:
+    def look(
+        name: str,
+        url: str,
+        protocol: str,
+        fetcher: Callable[[str, str], Result] = asker,
+    ) -> Result:
         if rows:
             sleep(SPACE)
-        r = asker(url, protocol)
+        r = fetcher(url, protocol)
         rows.append({"name": name, "url": url, "asked": protocol, "at": utc_now(), **r})
         return rows[-1]
 
     for host in dict.fromkeys(urlsplit(u).netloc for u, _, _ in ADDRESSES.values()):
-        r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2")
+        r = look("robots.txt", f"https://{host}/robots.txt", "HTTP/2", fetcher=fetch_robots)
         known[host], r["verdict"] = rules(r)
         if r["status"] == SLOW_DOWN:
             rate_limited.add(host)
