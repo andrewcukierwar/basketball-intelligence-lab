@@ -16,10 +16,10 @@
 3. **Consistent pre-registration protocol & 19-file module pinning (Blocker 3):**
    - Replaced contradicting `no_window_outcome_refits` with `no_human_or_spec_changes_from_window_outcomes: True` + `scheduled_causal_rolling_updates`, removed un-runnable 2027 `004` Playoff study, pinned all `19` tracked APEX/CLI/JALEN-v1/signing files, added `--last-inspected-date`, and explicitly documented `upstream_dependency_boundary`.
 4. **Live `seal-day` & `live-tipoff` CLI subcommands (Blocker 4):**
-   - Wired `seal-day` (`seal_daily_slate` with real `tip_utc`) and `live-tipoff` (`rescore_live_lineups_file` with strict `enforce_live_freshness=True`, `load_day_player_lookup()`, and optional `--jalen-t0-dir`), plus atomic temp-dir RFC 3161 signing (late signature leaves zero unsigned file) and `t30_closure_err_total`/`t0_closure_err_total` in receipts.
+   - Wired `seal-day` (`seal_daily_slate` with real `tip_utc`, per-game `--game-id`, T-30 wave `--max-lead-minutes`, `--skip-tipped`, and mandatory finite `h2_*`, `apex_total`, `jalen_v1_margin`/`prob`, and `apex_ens_v1_margin`/`prob` on every sealed game) and `live-tipoff` (`rescore_live_lineups_file` with strict `enforce_live_freshness=True`, per-game error isolation on malformed lineups, `load_day_player_lookup()`, and optional `--jalen-t0-dir`), plus atomic temp-dir RFC 3161 signing (late signature leaves zero unsigned file), `t30_closure_err_total`/`t0_closure_err_total` in receipts, and validated `--last-inspected-date < 2027-01-01`.
 5. **Issue #996 scope (`Relates to #996`, Blocker 5):**
    - Kept Issue #996 open for rebuilding upstream `stage41a` `minutes_v2` with `v4` coaches and tracking upstream `stage41a`–`stage42` builders in `src/bil`.
-   - Reported observed vs. forward-carried coach coverage (`98.91%` observed, `318` forward-carried team-games) in `manifest.json`, fixed 4-season RAPM labeling + `FileNotFoundError` on missing panels, persisted `hl_days` (`600/365/240`) sweep in `dev_totals_and_playoffs_sweep.json`, and persisted real FreeTSA dry-run under `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T161342Z-dryrun`.
+   - Reported observed vs. forward-carried coach coverage (`98.91%` observed, `318` forward-carried team-games) in `manifest.json`, fixed 4-season RAPM labeling + `FileNotFoundError` on missing panels, persisted `hl_days` (`600/365/240`) sweep in `dev_totals_and_playoffs_sweep.json`, and persisted real FreeTSA dry-run under `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T162345Z-dryrun`.
 
 ## Verification
 

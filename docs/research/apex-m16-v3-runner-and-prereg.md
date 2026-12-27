@@ -33,7 +33,7 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
 
    - **Weekly ridge decay (`TOTALS_HL_DAYS`) DEV sensitivity at `env_halflife_games = 30.0`** (recorded in `dev_totals_and_playoffs_sweep.json` -> `dev_totals_hl_days_sweep_2019_24`): `600.0` (`18.5319` H4 / **`18.4873`** combined) outperforms `365.0` (`18.5435` / `18.4925`) and `240.0` (`18.5615` / `18.4991`), confirming `TOTALS_HL_DAYS = 600.0`.
 
-   - **Out-of-sample Totals verification on real finals (`v3`: `hl=30` + `v4` coaches vs. `v2`: `hl=90` + null coaches; `2026–27` scored on `nightly-20261227T153806Z` real finals; `retrospective_exposed`):**
+   - **Out-of-sample Totals verification on real finals (`v3`: `hl=30` + `v4` coaches vs. `v2`: `hl=90` + null coaches; `2026–27` scored on `nightly-20261227T153806Z` real finals; all 95% CIs via 10,000-draw Monday-week cluster bootstrap, `seed=535`; `retrospective_exposed`):**
 
 | Cohort (`n`) | Vegas Close | `apex-m16-v2` (`hl=90`) | `apex-m16-v3` (`hl=30` + `v4`) | ΔRMSE `v3 − v2` [95% CI] | ΔRMSE `v3 − Close` [95% CI] | `v3` Bias |
 |---|---:|---:|---:|---:|---:|---:|
@@ -68,8 +68,8 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
   - `tipoff.py`: Reuses `bil.models.starting_fives.Fives`, `bil.live.tipoff.fives`, and `bil.live.tipoff.inactives`; trains `Fives` starter history strictly on prior days (`fit_fives_prior_from_panels`, `day < target_day`); refuses post-tip (`observed_utc >= tip_utc`) or stale (`> 20 min` live) lineups; enforces `1e-8` algebraic closure (`< 1e-14` empirical) on both margin and total (`t30_closure_err_total`, `t0_closure_err_total` written to receipts); writes and RFC 3161-signs atomically inside a temp directory before moving `.json`/`.tsq`/`.tsr` into `out_dir` (a late signature never leaves an unsigned file behind).
   - `runner.py` & `scripts/apex_daily_run.py`: Four CLI subcommands covering every downstream live and replay path:
     - `replay`: Full walk-forward H2 + H4 + Playoff RAPM replay over completed games.
-    - `seal-day`: Produces and atomically seals strictly pre-tip T-30 forecasts for `--day` using real `tip_utc` from `extension.json` (refuses any already-tipped game; optional atomic RFC 3161 signing).
-    - `live-tipoff`: Re-scores `--day` from a live `lineups/<day>.json` file with **`enforce_live_freshness=True`** (`bil.live.tipoff.usable`, `0 <= now - observed <= 20 min`, `now < tip_utc`), full `load_day_player_lookup()` ratings for unlisted confirmed starters, optional `--jalen-t0-dir` pairing for T-0 `APEX + JALEN v1`, and optional atomic RFC 3161 signing.
+    - `seal-day`: Produces and atomically seals strictly pre-tip T-30 forecasts for `--day` using real `tip_utc` from `extension.json`, supporting per-game (`--game-id`), T-30 wave (`--max-lead-minutes`), and `--skip-tipped` modes (recording `already_tipped`/`too_early` skips so late games can be sealed at T-30 after early games tip), requiring finite `h2_*`, `apex_total`, `jalen_v1_margin`/`prob`, and `apex_ens_v1_margin`/`prob` on every sealed game (refusing missing/null primary or control forecasts), with optional atomic RFC 3161 signing.
+    - `live-tipoff`: Re-scores `--day` from a live `lineups/<day>.json` file with **`enforce_live_freshness=True`** (`bil.live.tipoff.usable`, `0 <= now - observed <= 20 min`, `now < tip_utc`), per-game error isolation (a malformed inactive/starter list skips only that game instead of aborting the batch), full `load_day_player_lookup()` ratings for unlisted confirmed starters, optional `--jalen-t0-dir` pairing for T-0 `APEX + JALEN v1`, and optional atomic RFC 3161 signing.
     - `tipoff-replay`: Offline historical replay over `bil-live-865/tipoff/<day>/` (`enforce_live_freshness=False`, still enforcing `observed_utc < tip_utc` and full `player_lookup`).
   - **Scope boundary:** Upstream `minutes_v2`, `ratings_apex_daily`, `team_apex_daily`, and `enrich_v2` builders currently run outside `src/bil` (`phase4_996/stage41a`–`stage42`); automating and tracking those upstream daily builders is required before live prospective enrollment and remains tracked on Issue #996.
 - **Live `2026-12-26` verification (`scripts/apex_daily_run.py tipoff-replay` on real finals):**
@@ -87,12 +87,12 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
   - **Retraining & rolling-update policy:** `code_and_hyperparameters: "frozen_at_manifest_sha256"`, `no_human_or_spec_changes_from_window_outcomes: True`, with explicitly registered scheduled causal rolling updates (H2 daily ratings on strictly prior dates, H4 weekly Monday totals head on strictly prior days, `Fives` starter history on strictly prior dates).
   - **Fail-closed freeze & offline verify:**
     - Exclusive-create outside the repo; refuses at/after `2027-01-01 17:00 ET`, on dirty git trees (non-dry), or with `--no-tsa` (non-dry).
-    - **Pins all `19` tracked files:** `src/bil/models/apex/*.py` (10), `scripts/apex_daily_run.py`, `scripts/apex_enroll_freeze.sh`, `starting_fives.py`, `bil_joint.py`, `bil_joint_context.py`, `bil_xrapm_pure.py`, `bil/live/joint.py`, `bil/live/tipoff.py`, and `rfc3161_receipts.py` — plus explicit `upstream_dependency_boundary` disclosure and configurable `--last-inspected-date`.
+    - **Pins `19` tracked files individually:** `src/bil/models/apex/*.py` (10), `scripts/apex_daily_run.py`, `scripts/apex_enroll_freeze.sh`, `starting_fives.py`, core `JALEN v1` model modules (`bil_joint.py`, `bil_joint_context.py`, `bil_xrapm_pure.py`, `bil/live/joint.py`, `bil/live/tipoff.py`), and `rfc3161_receipts.py` — plus explicit `upstream_dependency_boundary` disclosure (noting that transitive evaluation helpers imported by `bil/live/joint.py` and `M12 Totals` control modules are covered by the pinned git commit rather than individually listed in `code_sha256`) and validated `--last-inspected-date` (`YYYY-MM-DD < 2027-01-01`).
     - Enforces `window_games >= 500`, `window_weeks >= 13`, and baseline exact `725` games / `15` weeks (`enforce_window_gates=True` mandatory for non-dry freezes).
     - Validates any `--repin-dir` via M12 v2's `validate_repin_record` (rejecting baseline-as-repin, Dec 15 rehearsal pins, wrong `pin_kind`, out-of-window timestamps, and bad signing order). Without `--repin-dir`, non-dry status is `spec_frozen_awaiting_eve_repin` (never `enrollable_prospective_frozen`).
 - **Verified persistent real-TSA dry-run rehearsal (2026-12-27):**
-  - Directory: `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T161342Z-dryrun`
-  - Signed by FreeTSA (`2026-12-27T16:13:43.757000+00:00`, `manifest_sha256: 3a2af600527d037a28d764c307d79a27d20d8788ca58c4fb15732567137b5f76`, `tsr_sha256: 9bee4529f19bb2af9f4534c56f1f2c937578100805d853d4fe1d4b45f7374dd6`) and verified offline (`ok: true`, `tsa_verified: true`, `pinned_modules_verified: 19`, `window_games: 725`, `window_weeks: 15`).
+  - Directory: `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T162345Z-dryrun`
+  - Signed by FreeTSA (`2026-12-27T16:23:46.713000+00:00`, `manifest_sha256: b56c0da5bbe027c28b6ebe263fb9e0ebb4d0771fbd3fdc6cbc10ca578effcb53`, `tsr_sha256: d5a29febeb1cddbac8f5e65f3f3a22d2fadab6e42bddb66a23f118236e02ce28`) and verified offline (`ok: true`, `tsa_verified: true`, `pinned_modules_verified: 19`, `window_games: 725`, `window_weeks: 15`).
 - **Post-merge freeze commands (run from clean merged `main`):**
   - Spec freeze immediately after PR merge (`status: spec_frozen_awaiting_eve_repin`):
     `scripts/apex_enroll_freeze.sh`
@@ -108,4 +108,4 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
 - `apex_v3_calendar_2027.parquet`: `a82cabe48ac34f26715d7bcc040cd3872ca0b51c53f50b1a37df519d2252f723`
 - `dev_totals_and_playoffs_sweep.py`: `eeffd1b7b345d4c8b8587dc0c81d6f0d244664c4e0a8380e98c2f0a671fc2a9a`
 - `dev_totals_and_playoffs_sweep.json`: `39800f569266cd93cd8f2fa43f62dc29e9bc3b595c3cdd6434296e95b7d356f1`
-- `prereg-dryrun/20261227T161342Z-dryrun/manifest.json`: `3a2af600527d037a28d764c307d79a27d20d8788ca58c4fb15732567137b5f76`
+- `prereg-dryrun/20261227T162345Z-dryrun/manifest.json`: `b56c0da5bbe027c28b6ebe263fb9e0ebb4d0771fbd3fdc6cbc10ca578effcb53`

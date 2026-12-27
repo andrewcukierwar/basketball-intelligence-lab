@@ -805,17 +805,71 @@ def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
         write_tipoff_receipt(rec, late_tip_dir, sign_rfc3161=True, witness=_late_witness)
     assert list(late_tip_dir.glob("*.json")) == [] and list(late_tip_dir.glob("*.tsr")) == []
 
+    def _full_seal_row(gid_v: str, tip_dt: dt.datetime) -> dict[str, object]:
+        return {
+            "game_id": gid_v,
+            "tip_utc": tip_dt.isoformat(),
+            "home_team_id": 10,
+            "away_team_id": 20,
+            "h2_margin": 1.0,
+            "h2_win_prob": 0.53,
+            "h2_total": 220.0,
+            "apex_total": 221.0,
+            "jalen_v1_margin": 0.8,
+            "jalen_v1_prob": 0.52,
+            "apex_ens_v1_margin": 0.9,
+            "apex_ens_v1_prob": 0.525,
+        }
+
     late_slate_dir = tmp_path / "slate-late"
     with pytest.raises(ValueError, match="after earliest tip"):
         seal_daily_slate(
             "2026-12-26",
-            [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+            [_full_seal_row("0022600438", tip)],
             late_slate_dir,
             now_utc=now_ok,
             sign_rfc3161=True,
             witness=_late_witness,
         )
     assert list((late_slate_dir / "2026-12-26").glob("*.json")) == []
+
+    # Missing primary-arm or control field must be refused loudly
+    bad_row = _full_seal_row("0022600438", tip)
+    bad_row["apex_ens_v1_prob"] = None
+    with pytest.raises(ValueError, match="missing or non-finite required field"):
+        seal_daily_slate("2026-12-26", [bad_row], tmp_path / "slate-bad", now_utc=now_ok)
+
+    # Wave / per-game T-30 sealing: early game tipped, target game in window, late game too early
+    early_tip = now_ok - dt.timedelta(minutes=30)
+    target_tip = now_ok + dt.timedelta(minutes=30)
+    later_tip = now_ok + dt.timedelta(hours=4)
+    multi_rows = [
+        _full_seal_row("0022600438", early_tip),
+        _full_seal_row("0022600441", target_tip),
+        _full_seal_row("0022600445", later_tip),
+    ]
+    w_path, w_meta = seal_daily_slate(
+        "2026-12-26",
+        multi_rows,
+        tmp_path / "slate-wave",
+        now_utc=now_ok,
+        max_lead_minutes=60.0,
+    )
+    assert w_path.is_file() and w_meta["sealed_game_ids"] == ["0022600441"]
+    assert w_meta["skipped"] == {"0022600438": "already_tipped", "0022600445": "too_early"}
+    w_json = json.loads(w_path.read_text(encoding="utf-8"))
+    assert w_json["games"][0]["apex_ens_v1_prob"] == 0.525
+    assert w_json["games"][0]["jalen_v1_margin"] == 0.8
+
+    # Per-game sealing via game_ids succeeds on a late game even after an early game tipped
+    g_path, g_meta = seal_daily_slate(
+        "2026-12-26",
+        multi_rows,
+        tmp_path / "slate-single",
+        now_utc=now_ok,
+        game_ids={"0022600445"},
+    )
+    assert g_path.is_file() and g_meta["sealed_game_ids"] == ["0022600445"]
 
     # Live lineups file: strict freshness + player_lookup scores unlisted starter with real rating
     live_lu_p = tmp_path / "2026-12-26.json"
@@ -848,6 +902,56 @@ def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
     )
     assert len(recs_unk) == 1 and skip_unk == {} and len(recs_lu) == 1 and skip_lu == {}
     assert recs_lu[0].t0_h2_margin > recs_unk[0].t0_h2_margin + 3.0
+
+    # One malformed inactive list skips ONLY that game instead of aborting the batch
+    frame2 = GameFeatureFrame(
+        game_id="0022600439",
+        season_end=frame.season_end,
+        game_date=frame.game_date,
+        tip_utc=frame.tip_utc,
+        home_team_id=frame.home_team_id,
+        away_team_id=frame.away_team_id,
+        is_playoffs=frame.is_playoffs,
+        q_tempo=frame.q_tempo,
+        ctx_margin_base=frame.ctx_margin_base,
+        ctx_total_base=frame.ctx_total_base,
+        players_df=frame.players_df,
+    )
+    mixed_lu_p = tmp_path / "2026-12-26-mixed.json"
+    mixed_lu_p.write_text(
+        json.dumps(
+            {
+                "observed_utc": obs_ok.isoformat(),
+                "source": "stats.nba.com/daily_lineups",
+                "games": {
+                    "0022600438": {
+                        "10": [102, 103, 104, 105, 106],
+                        "20": [201, 202, 203, 204, 205],
+                    },
+                    "0022600439": {
+                        "10": [102, 103, 104, 105, 106],
+                        "20": [201, 202, 203, 204, 205],
+                    },
+                },
+                "inactive": {
+                    # 102 is both starting and inactive -> invalid for 0022600438 only
+                    "0022600438": {"10": [102], "20": []},
+                    "0022600439": {"10": [101], "20": []},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    recs_mix, skip_mix = rescore_live_lineups_file(
+        mixed_lu_p,
+        {"0022600438": frame, "0022600439": frame2},
+        state_obj,
+        Fives(),
+        tmp_path / "live-mixed",
+        now_utc=now_ok,
+    )
+    assert [r.game_id for r in recs_mix] == ["0022600439"]
+    assert "0022600438" in skip_mix and skip_mix["0022600438"].startswith("invalid:")
 
     # Stale lineup (> 20 min old) rejected fail-closed by live_tipoff.usable
     stale_now = obs_ok + dt.timedelta(minutes=25)
@@ -898,17 +1002,17 @@ def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
         rescore_game_tipoff(
             frame, state_obj, Fives(), fives_raw, inact_raw, obs_ok, "src", "sha", now_utc=tip
         )
-    # Pre-tip slate sealing refuses post-tip games
+    # Pre-tip slate sealing refuses post-tip games when skip_tipped=False
     with pytest.raises(ValueError, match="after tip"):
         seal_daily_slate(
             "2026-12-26",
-            [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+            [_full_seal_row("0022600438", tip)],
             tmp_path / "slate",
             now_utc=tip,
         )
     s_path, s_meta = seal_daily_slate(
         "2026-12-26",
-        [{"game_id": "0022600438", "tip_utc": tip.isoformat(), "h2_margin": 1.0}],
+        [_full_seal_row("0022600438", tip)],
         tmp_path / "slate",
         now_utc=now_ok,
     )
@@ -966,6 +1070,27 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
     # Non-dry freeze with --no-tsa must refuse
     with pytest.raises(ValueError, match="--no-tsa is forbidden"):
         prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=False, no_tsa=True)
+    # Invalid or in-window last_inspected_game_date must fail loudly
+    with pytest.raises(ValueError, match="Invalid last_inspected_game_date"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            dry_run=True,
+            no_tsa=True,
+            enforce_window_gates=False,
+            last_inspected_game_date="banana",
+        )
+    with pytest.raises(ValueError, match="must precede window start"):
+        prereg.freeze(
+            repo_root,
+            pin_dir,
+            freeze_dir,
+            dry_run=True,
+            no_tsa=True,
+            enforce_window_gates=False,
+            last_inspected_game_date="2027-02-01",
+        )
     # Short denominator (< MIN_PAIRED_GAMES) must fail when enforce_window_gates=True
     with pytest.raises(ValueError, match="MIN_PAIRED_GAMES"):
         prereg.freeze(

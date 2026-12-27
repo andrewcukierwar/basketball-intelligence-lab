@@ -76,6 +76,24 @@ def main(argv: list[str] | None = None) -> int:
         if name in ("seal-day", "live-tipoff", "tipoff-replay"):
             p.add_argument("--day", required=True, help="Target game date YYYY-MM-DD")
             p.add_argument("--sign-rfc3161", action="store_true")
+        if name == "seal-day":
+            p.add_argument(
+                "--game-id",
+                action="append",
+                default=None,
+                help="Optional game_id(s) to seal individually (repeatable)",
+            )
+            p.add_argument(
+                "--max-lead-minutes",
+                type=float,
+                default=None,
+                help="Seal only games tipping within (0, M] minutes (e.g., 60 for T-30 waves)",
+            )
+            p.add_argument(
+                "--skip-tipped",
+                action="store_true",
+                help="Skip already-tipped games instead of refusing the whole slate",
+            )
         if name == "live-tipoff":
             p.add_argument("--lineups-file", type=Path, required=True)
             p.add_argument(
@@ -119,6 +137,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "seal-day":
         _, slate_tips = read_live_slate(paths.live_refresh_dir)
         day_rows = df[df["game_date"].dt.strftime("%Y-%m-%d") == args.day]
+
+        def _opt_float(row_obj: object, attr: str) -> float | None:
+            val = getattr(row_obj, attr, None)
+            if val is None:
+                return None
+            f_val = float(val)
+            return f_val if f_val == f_val else None
+
         slate_payload: list[dict[str, object]] = []
         for r in day_rows.itertuples(index=False):
             gid = str(r.game_id_str)
@@ -135,18 +161,19 @@ def main(argv: list[str] | None = None) -> int:
                     "h2_win_prob": float(r.h2_win_prob),
                     "h2_total": float(r.h2_total),
                     "apex_total": float(r.apex_total),
-                    "apex_ens_v1_margin": (
-                        float(r.apex_ens_v1_margin)
-                        if hasattr(r, "apex_ens_v1_margin")
-                        and r.apex_ens_v1_margin == r.apex_ens_v1_margin
-                        else None
-                    ),
+                    "jalen_v1_margin": _opt_float(r, "v1_margin"),
+                    "jalen_v1_prob": _opt_float(r, "v1_prob"),
+                    "apex_ens_v1_margin": _opt_float(r, "apex_ens_v1_margin"),
+                    "apex_ens_v1_prob": _opt_float(r, "apex_ens_v1_prob"),
                 }
             )
         _path, meta = seal_daily_slate(
             day_str=args.day,
             slate_rows=slate_payload,
             out_dir=args.out_dir / "sealed",
+            game_ids=set(args.game_id) if args.game_id else None,
+            max_lead_minutes=args.max_lead_minutes,
+            skip_tipped=args.skip_tipped,
             sign_rfc3161=args.sign_rfc3161,
         )
         print(json.dumps(meta, indent=2, sort_keys=True))

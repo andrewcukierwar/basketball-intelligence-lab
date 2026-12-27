@@ -24,7 +24,7 @@ import hashlib
 import json
 import subprocess
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -294,6 +294,18 @@ def build_manifest(
             f"Refusing freeze at/after first enrolled tip: "
             f"{now.isoformat()} >= {FIRST_ENROLLED_TIP_UTC.isoformat()}"
         )
+    try:
+        inspected_d = date.fromisoformat(last_inspected_game_date)
+    except ValueError as err:
+        raise ValueError(
+            f"Invalid last_inspected_game_date {last_inspected_game_date!r}; expected YYYY-MM-DD"
+        ) from err
+    win_start_d = date.fromisoformat(WINDOW_START_ET)
+    if inspected_d >= win_start_d:
+        raise ValueError(
+            f"last_inspected_game_date ({last_inspected_game_date}) must precede "
+            f"window start ({WINDOW_START_ET})"
+        )
 
     git_info = _git_provenance(repo_root)
     if not dry_run and not git_info["clean"]:
@@ -399,7 +411,15 @@ def build_manifest(
             },
         },
         "upstream_dependency_boundary": {
-            "tracked_in_manifest": "game heads (H2/H4), T-0 rescorer, daily sealer, JALEN v1 control, RFC 3161 signing (19 files)",
+            "tracked_in_manifest": (
+                "APEX modules, live CLI/wrapper, starting_fives, core JALEN v1 model modules "
+                "(bil_joint, bil_joint_context, bil_xrapm_pure, live/joint, live/tipoff), "
+                "and rfc3161_receipts (19 files)"
+            ),
+            "covered_by_git_commit_not_individually_pinned": [
+                "transitive evaluation helpers imported by bil/live/joint.py",
+                "M12 Totals control modules (bil/models/totals*)",
+            ],
             "external_upstream_tables": [
                 "minutes_v2",
                 "ratings_apex_daily",

@@ -27,7 +27,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1266,38 +1266,96 @@ def run_full_replay(
     return h2_df, states, frames, manifest
 
 
+REQUIRED_SEAL_NUMERIC_FIELDS: tuple[str, ...] = (
+    "h2_margin",
+    "h2_win_prob",
+    "h2_total",
+    "apex_total",
+    "jalen_v1_margin",
+    "jalen_v1_prob",
+    "apex_ens_v1_margin",
+    "apex_ens_v1_prob",
+)
+
+
 def seal_daily_slate(
     day_str: str,
     slate_rows: list[dict[str, Any]],
     out_dir: Path,
     *,
     now_utc: datetime | None = None,
+    game_ids: set[str] | None = None,
+    max_lead_minutes: float | None = None,
+    skip_tipped: bool = False,
     sign_rfc3161: bool = False,
     witness: Callable[..., Any] = rfc3161_receipts.timestamp_with_fallback,
 ) -> tuple[Path, dict[str, Any]]:
     """Atomically seal strictly pre-tip T-30 forecasts for ``day_str`` with optional RFC 3161.
 
-    When ``sign_rfc3161=True``, signs inside a temporary directory and asserts
-    ``signed_at < earliest_tip`` BEFORE moving ``.json``, ``.tsq``, and ``.tsr`` into ``out_dir``,
-    so a late or failed signature never leaves an unsigned slate file behind.
+    Supports both full-slate and per-game / T-30 wave sealing so late tips can be sealed at
+    their own T-30 window even after early tips on the same date have started:
+      - ``game_ids`` restricts candidates to specific games.
+      - ``max_lead_minutes`` (e.g., ``60.0``) seals only untipped games with
+        ``0 < (tip - now) <= max_lead_minutes`` and records ``already_tipped`` / ``too_early``
+        games in ``skipped``.
+      - ``skip_tipped=True`` skips already-tipped games instead of failing the whole slate
+        (still refusing if zero eligible games remain).
+      - Every sealed game must carry finite values for all ``REQUIRED_SEAL_NUMERIC_FIELDS``
+        (``h2_*``, ``apex_total``, ``jalen_v1_*``, and ``apex_ens_v1_*``).
+      - When ``sign_rfc3161=True``, signs inside a temporary directory and asserts
+        ``signed_at < earliest_sealed_tip`` BEFORE moving ``.json``, ``.tsq``, and ``.tsr`` into
+        ``out_dir``, so a late or failed signature never leaves an unsigned file behind.
     """
     now = datetime.now(UTC) if now_utc is None else now_utc
     if now.tzinfo is None:
         raise ValueError("now_utc must be timezone-aware")
+    if max_lead_minutes is not None and max_lead_minutes <= 0.0:
+        raise ValueError(f"max_lead_minutes must be > 0, got {max_lead_minutes}")
     if not slate_rows:
         raise ValueError(f"No games to seal for {day_str}")
 
+    candidates = slate_rows
+    if game_ids is not None:
+        wanted = {str(g).zfill(10) for g in game_ids}
+        candidates = [r for r in slate_rows if str(r["game_id"]).zfill(10) in wanted]
+        missing_gids = sorted(wanted - {str(r["game_id"]).zfill(10) for r in candidates})
+        if missing_gids:
+            raise ValueError(f"Requested game_ids not found on {day_str}: {missing_gids}")
+
+    allow_skip_tipped = skip_tipped or (max_lead_minutes is not None)
+    max_lead = timedelta(minutes=max_lead_minutes) if max_lead_minutes is not None else None
+    sealed_rows: list[dict[str, Any]] = []
     tips: list[datetime] = []
-    for row in slate_rows:
+    skipped: dict[str, str] = {}
+
+    for row in sorted(candidates, key=lambda r: str(r["game_id"])):
+        gid = str(row["game_id"]).zfill(10)
         tip = datetime.fromisoformat(str(row["tip_utc"]))
         if tip.tzinfo is None:
-            raise ValueError(f"Game {row['game_id']} tip_utc lacks timezone")
-        if now >= tip:
+            raise ValueError(f"Game {gid} tip_utc lacks timezone")
+        lead = tip - now
+        if lead <= timedelta(0):
+            if allow_skip_tipped:
+                skipped[gid] = "already_tipped"
+                continue
             raise ValueError(
-                f"Refusing to seal game {row['game_id']} after tip "
+                f"Refusing to seal game {gid} after tip "
                 f"(now={now.isoformat()} >= tip={tip.isoformat()})"
             )
+        if max_lead is not None and lead > max_lead:
+            skipped[gid] = "too_early"
+            continue
+        for field in REQUIRED_SEAL_NUMERIC_FIELDS:
+            val = row.get(field)
+            if val is None or not np.isfinite(float(val)):
+                raise ValueError(
+                    f"Refusing to seal game {gid}: missing or non-finite required field {field!r}"
+                )
+        sealed_rows.append(dict(row, game_id=gid))
         tips.append(tip)
+
+    if not sealed_rows:
+        raise ValueError(f"No eligible pre-tip games to seal for {day_str} (skipped={skipped})")
 
     day_dir = out_dir / day_str
     day_dir.mkdir(parents=True, exist_ok=True)
@@ -1306,7 +1364,9 @@ def seal_daily_slate(
         "clock": "T-30_pregame",
         "game_date": day_str,
         "sealed_at_utc": now.isoformat(),
-        "games": sorted(slate_rows, key=lambda r: str(r["game_id"])),
+        "max_lead_minutes": max_lead_minutes,
+        "games": sealed_rows,
+        "skipped": skipped,
     }
     raw = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
     digest = hashlib.sha256(raw).hexdigest()
@@ -1316,7 +1376,9 @@ def seal_daily_slate(
     meta: dict[str, Any] = {
         "path": str(path),
         "sha256": digest,
-        "games": len(slate_rows),
+        "games": len(sealed_rows),
+        "sealed_game_ids": [str(r["game_id"]) for r in sealed_rows],
+        "skipped": skipped,
         "signed": False,
     }
     with tempfile.TemporaryDirectory(prefix=".apex-slate-sign-", dir=day_dir) as name:
@@ -1373,28 +1435,33 @@ def rescore_live_lineups_file(
         for fr in frames.values()
     ]
     take, skipped = live_tipoff.usable(slate, lineups, now)
+    skipped_out = dict(skipped)
     receipts: list[TipoffReceipt] = []
     for gid in sorted(take):
         frame = frames[gid]
         j_pair = jalen_t0_by_game.get(gid) if jalen_t0_by_game is not None else None
-        rec = rescore_game_tipoff(
-            frame=frame,
-            state=state,
-            fives_model=fives_model,
-            confirmed_fives_raw=lineups.games[gid],
-            inactive_raw=lineups.inactive.get(gid),
-            observed_utc=lineups.observed,
-            lineup_source=lineups.source,
-            lineup_sha256=lineups.sha256,
-            now_utc=now,
-            enforce_live_freshness=True,
-            player_lookup=player_lookup,
-            jalen_v1_t0_margin=j_pair[0] if j_pair is not None else None,
-            jalen_v1_t0_prob=j_pair[1] if j_pair is not None else None,
-        )
-        write_tipoff_receipt(rec, out_dir, sign_rfc3161=sign_rfc3161)
+        try:
+            rec = rescore_game_tipoff(
+                frame=frame,
+                state=state,
+                fives_model=fives_model,
+                confirmed_fives_raw=lineups.games[gid],
+                inactive_raw=lineups.inactive.get(gid),
+                observed_utc=lineups.observed,
+                lineup_source=lineups.source,
+                lineup_sha256=lineups.sha256,
+                now_utc=now,
+                enforce_live_freshness=True,
+                player_lookup=player_lookup,
+                jalen_v1_t0_margin=j_pair[0] if j_pair is not None else None,
+                jalen_v1_t0_prob=j_pair[1] if j_pair is not None else None,
+            )
+            write_tipoff_receipt(rec, out_dir, sign_rfc3161=sign_rfc3161)
+        except ValueError as err:
+            skipped_out[gid] = f"invalid: {err}"
+            continue
         receipts.append(rec)
-    return receipts, skipped
+    return receipts, skipped_out
 
 
 def rescore_from_live_tipoff_dir(
