@@ -7,7 +7,7 @@ The maintainer runs this, not agents (ADR-0051)::
 It asks ESPN's public game summary for each of today's games from shortly before the tip until a few
 minutes after the end, writes the plays in the league's live format to ``FOLDER/<game id>.json``
 and updates the forecasts at once, so nothing else has to run. ``--source nba`` asks cdn.nba.com
-instead, which is the league's own file but refused this collector's host in November 2026.
+instead, which is the league's own file (pass ``--transport urlsession`` on macOS per ADR-0141).
 
 An answer that is missing, damaged or about another game changes no file. The file then grows old,
 and the page says so.

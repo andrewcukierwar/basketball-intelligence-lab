@@ -132,6 +132,8 @@ def test_validate_parse_and_build(tmp_path: Path) -> None:
     out = tmp_path / "out"
     manifest = pre.build(store, ref_box, out)
     assert manifest["rows"] == 1
+    assert manifest["rows_by_season"] == {2020: 1}
+    assert manifest["unique_games_by_season"] == {2020: 1}
     table = pq.read_table(out / "box.parquet").to_pylist()
     assert len(table) == 1
     row = table[0]
@@ -139,3 +141,28 @@ def test_validate_parse_and_build(tmp_path: Path) -> None:
     assert row["side"] == "away"
     assert row["played_ms"] == 1_080_000
     assert row["points"] == 15 and row["plus_minus"] == 9.0
+    game_rows = pq.read_table(out / "game.parquet").to_pylist()
+    assert game_rows == [{"game_id": "0011900001", "game_date": "2019-10-05"}]
+
+
+def test_validator_rejects_missing_headers_and_parser_rejects_duplicates() -> None:
+    import pytest
+
+    missing_hdr = json.dumps(
+        {
+            "resultSets": [
+                {
+                    "name": "LeagueGameLog",
+                    "headers": ["TEAM_ID", "GAME_ID", "PLAYER_ID"],
+                    "rowSet": [[1610612747, "0011900001", 2544]],
+                }
+            ]
+        }
+    ).encode()
+    ok, err = pre.validate_preseason_payload(missing_hdr)
+    assert not ok and err is not None and "missing required headers" in err
+
+    dup_payload = json.loads(_sample_payload())
+    dup_payload["resultSets"][0]["rowSet"].append(dup_payload["resultSets"][0]["rowSet"][0])
+    with pytest.raises(ValueError, match="duplicate player-game row"):
+        pre.parse_season_rows(dup_payload, 2020)

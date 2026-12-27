@@ -57,6 +57,34 @@ def preseason_url(season_end: int) -> str:
     return f"{ENDPOINT}?{urlencode(params)}"
 
 
+REQUIRED_HEADERS = frozenset(
+    {
+        "PLAYER_ID",
+        "PLAYER_NAME",
+        "TEAM_ID",
+        "GAME_ID",
+        "GAME_DATE",
+        "MATCHUP",
+        "MIN",
+        "FGM",
+        "FGA",
+        "FG3M",
+        "FG3A",
+        "FTM",
+        "FTA",
+        "OREB",
+        "DREB",
+        "AST",
+        "STL",
+        "BLK",
+        "TOV",
+        "PF",
+        "PTS",
+        "PLUS_MINUS",
+    }
+)
+
+
 def validate_preseason_payload(payload: bytes) -> tuple[bool, str | None]:
     try:
         parsed = json.loads(payload)
@@ -72,8 +100,13 @@ def validate_preseason_payload(payload: bytes) -> tuple[bool, str | None]:
     )
     if found is None:
         return False, "missing LeagueGameLog result set"
-    if not isinstance(found.get("headers"), list) or not isinstance(found.get("rowSet"), list):
+    headers = found.get("headers")
+    rows = found.get("rowSet")
+    if not isinstance(headers, list) or not isinstance(rows, list):
         return False, "malformed LeagueGameLog headers/rowSet"
+    missing = sorted(REQUIRED_HEADERS - set(headers))
+    if missing:
+        return False, f"missing required headers: {', '.join(missing)}"
     return True, None
 
 
@@ -119,6 +152,7 @@ def parse_season_rows(
     prefix = f"001{(season_end - 1) % 100:02d}"
     out: list[dict[str, Any]] = []
     dates: dict[str, str] = {}
+    seen: set[tuple[str, int]] = set()
     for raw in table["rowSet"]:
         row = dict(zip(headers, raw, strict=True))
         team_id = _int_or_none(row.get("TEAM_ID"))
@@ -130,6 +164,10 @@ def parse_season_rows(
         player_id = _int_or_none(row.get("PLAYER_ID"))
         if player_id is None:
             continue
+        key = (game_id, player_id)
+        if key in seen:
+            raise ValueError(f"{season_end}: duplicate player-game row {key}")
+        seen.add(key)
         minutes = _float_or_none(row.get("MIN"))
         played_ms = round((minutes or 0.0) * 60_000)
         out.append(
@@ -194,14 +232,19 @@ def build(store: Path, box_schema_ref: Path, out: Path) -> dict[str, Any]:
         pa.table({"game_id": games, "game_date": [dates[g] for g in games]}),
         out / "game.parquet",
     )
+    games_by_season: dict[int, set[str]] = {}
+    for r in rows:
+        games_by_season.setdefault(int(r["season_end"]), set()).add(str(r["game_id"]))
     manifest = {
         "version": VERSION,
         "attribution": "NBA.com (stats.nba.com LeagueGameLog Pre Season)",
         "inputs": inputs,
         "outputs": {n: ps.sha256_file(out / n) for n in ("box.parquet", "game.parquet")},
         "rows": len(rows),
-        "games_by_season": dict(sorted(Counter(r["season_end"] for r in rows).items())),
-        "unique_games_by_season": dict(sorted(Counter(int(g[3:5]) for g in games).items())),
+        "rows_by_season": dict(sorted(Counter(int(r["season_end"]) for r in rows).items())),
+        "unique_games_by_season": {
+            season_end: len(gids) for season_end, gids in sorted(games_by_season.items())
+        },
         "built_at": ps.utc_now(),
     }
     ps.write_json(out / "manifest.json", manifest)
