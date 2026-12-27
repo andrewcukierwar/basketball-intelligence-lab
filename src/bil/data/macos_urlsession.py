@@ -227,6 +227,10 @@ _SOURCE_HASH = hashlib.sha256(_SWIFT_SOURCE.encode("utf-8")).hexdigest()[:16]
 class URLSessionError(RuntimeError):
     """Raised when a macOS URLSession request fails or violates policy."""
 
+    def __init__(self, message: str, *, error_code: int = 0) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+
 
 class URLSessionUnavailableError(URLSessionError):
     """Raised when native macOS Foundation.URLSession cannot be used on this host."""
@@ -261,11 +265,13 @@ def ensure_helper_binary(cache_dir: Path | None = None) -> Path:
             "Foundation.URLSession transport requires macOS with swiftc installed"
         )
     root = cache_dir or _default_cache_dir()
+    existed = root.exists()
     root.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(root, 0o700)
-    except OSError:
-        pass
+    if not existed:
+        try:
+            os.chmod(root, 0o700)
+        except OSError:
+            pass
     binary = root / f"bil-urlsession-{_SOURCE_HASH}"
     if binary.is_file() and os.access(binary, os.X_OK):
         return binary
@@ -275,12 +281,18 @@ def ensure_helper_binary(cache_dir: Path | None = None) -> Path:
         src = Path(tmp) / "main.swift"
         out = Path(tmp) / "helper"
         src.write_text(_SWIFT_SOURCE, encoding="utf-8")
-        done = subprocess.run(  # noqa: S603
-            [swiftc, "-O", "-o", str(out), str(src)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        try:
+            done = subprocess.run(  # noqa: S603
+                [swiftc, "-O", "-o", str(out), str(src)],
+                capture_output=True,
+                text=True,
+                timeout=60.0,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise URLSessionError(
+                "compiling URLSession helper timed out", error_code=-1001
+            ) from exc
         if done.returncode != 0:
             raise URLSessionError(f"failed to compile URLSession helper: {done.stderr.strip()}")
         os.chmod(out, 0o700)
@@ -296,34 +308,46 @@ def urlsession_fetch(
     follow_redirects: bool = False,
     max_redirs: int = 5,
     enforce_allowlist: bool = True,
+    https_only: bool | None = None,
+    extra_allowed_hosts: tuple[str, ...] = (),
     cache_dir: Path | None = None,
 ) -> URLSessionResponse:
     """Execute one HTTP GET via Apple's native ``Foundation.URLSession``."""
     parsed = urlparse(url)
+    require_https = enforce_allowlist if https_only is None else https_only
     if parsed.scheme not in ("https", "http"):
         raise URLSessionError(f"unsupported URL scheme: {url}")
-    if enforce_allowlist and not host_allowed(url):
+    if require_https and parsed.scheme != "https":
+        raise URLSessionError(f"HTTPS required: {url}")
+    extra_lower = frozenset(h.lower() for h in extra_allowed_hosts)
+    if enforce_allowlist and not (
+        host_allowed(url) or (parsed.hostname or "").lower() in extra_lower
+    ):
         raise URLSessionError(f"host not in ADR-0051 allow-list: {url}")
     binary = ensure_helper_binary(cache_dir=cache_dir)
+    allowed_list = sorted(ALLOWED_HOSTS | extra_lower) if enforce_allowlist else None
     spec: dict[str, Any] = {
         "url": url,
         "headers": dict(headers or {}),
         "timeout": float(timeout),
         "follow_redirects": bool(follow_redirects),
         "max_redirs": int(max_redirs),
-        "allowed_hosts": sorted(ALLOWED_HOSTS) if enforce_allowlist else None,
+        "allowed_hosts": allowed_list,
         "allowed_suffixes": list(ALLOWED_HOST_SUFFIXES) if enforce_allowlist else None,
-        "https_only": bool(enforce_allowlist),
+        "https_only": bool(require_https),
     }
     with tempfile.TemporaryDirectory(prefix="bil-urlsession-resp-") as tmp:
         body_path = Path(tmp) / "body.bin"
-        done = subprocess.run(  # noqa: S603
-            [str(binary), "--body-out", str(body_path)],
-            input=json.dumps(spec).encode("utf-8"),
-            capture_output=True,
-            timeout=max(timeout + 15.0, 20.0),
-            check=False,
-        )
+        try:
+            done = subprocess.run(  # noqa: S603
+                [str(binary), "--body-out", str(body_path)],
+                input=json.dumps(spec).encode("utf-8"),
+                capture_output=True,
+                timeout=max(timeout + 15.0, 20.0),
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise URLSessionError("URLSession helper timed out", error_code=-1001) from exc
         if done.returncode != 0:
             stderr = done.stderr.decode("utf-8", errors="replace").strip()
             raise URLSessionError(f"URLSession helper exited {done.returncode}: {stderr}")
@@ -332,9 +356,11 @@ def urlsession_fetch(
         except ValueError as exc:
             raise URLSessionError("URLSession helper emitted invalid JSON") from exc
         if meta.get("error"):
-            raise URLSessionError(f"URLSession error ({meta.get('error_code')}): {meta['error']}")
+            code = int(meta.get("error_code") or 0)
+            raise URLSessionError(f"URLSession error ({code}): {meta['error']}", error_code=code)
         final_url = str(meta.get("final_url") or url)
-        if enforce_allowlist and not host_allowed(final_url):
+        final_host = (urlparse(final_url).hostname or "").lower()
+        if enforce_allowlist and not (host_allowed(final_url) or final_host in extra_lower):
             raise URLSessionError(f"final URL outside ADR-0051 allow-list: {final_url}")
         body = body_path.read_bytes() if body_path.exists() else b""
         hdrs = {str(k).lower(): str(v) for k, v in (meta.get("headers") or {}).items()}

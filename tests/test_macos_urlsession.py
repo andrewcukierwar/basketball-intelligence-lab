@@ -18,7 +18,7 @@ def test_allowlist_refuses_disallowed_hosts_before_helper(monkeypatch: pytest.Mo
     monkeypatch.setattr(mu, "ensure_helper_binary", lambda **_: pytest.fail("should not compile"))
     with pytest.raises(mu.URLSessionError, match="allow-list"):
         mu.urlsession_fetch("https://example.com/data.json")
-    with pytest.raises(mu.URLSessionError, match="allow-list"):
+    with pytest.raises(mu.URLSessionError, match="HTTPS required"):
         mu.urlsession_fetch("http://stats.nba.com/stats/leaguegamelog")
     with pytest.raises(mu.URLSessionError, match="unsupported URL scheme"):
         mu.urlsession_fetch("file:///etc/passwd", enforce_allowlist=False)
@@ -58,6 +58,11 @@ def local_server() -> Iterator[str]:
             if self.path == "/redir":
                 self.send_response(301)
                 self.send_header("Location", "/json")
+                self.end_headers()
+                return
+            if self.path == "/redir-external":
+                self.send_response(301)
+                self.send_header("Location", "https://evil.example/steal")
                 self.end_headers()
                 return
             if self.path == "/loop":
@@ -131,3 +136,16 @@ def test_real_urlsession_against_local_http_server(local_server: str, tmp_path: 
             enforce_allowlist=False,
             cache_dir=tmp_path,
         )
+
+    # Verify Swift RedirectDelegate refuses a redirect outside allowed hosts.
+    with pytest.raises(mu.URLSessionError, match="outside allowed hosts") as exc_info:
+        mu.urlsession_fetch(
+            f"{local_server}/redir-external",
+            timeout=5.0,
+            follow_redirects=True,
+            enforce_allowlist=True,
+            https_only=False,
+            extra_allowed_hosts=("127.0.0.1",),
+            cache_dir=tmp_path,
+        )
+    assert exc_info.value.error_code == 47

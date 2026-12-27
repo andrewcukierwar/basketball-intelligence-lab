@@ -17,9 +17,12 @@ converts those to NULL by season (see ``ERA_NULL_FROM``): rebounds from
 from 1973-74, player TOV from 1977-78 (team TOV from 1973-74 - maintainer pilot
 must verify), 3PT from 1979-80. PLUS_MINUS handling is data-dependent
 (placeholder-zero seasons become NULL) and must be audited on the maintainer
-pilot before the full run. This script stores the exact HTTP response bytes
-verbatim (SHA-256 in the manifest is over those bytes, so an external verifier
-hashing the true response reproduces it); the era null-map below
+pilot before the full run. Under ``--transport urllib`` (the default), this
+script stores the exact HTTP response bytes verbatim; under ``--transport
+urlsession`` (macOS ``Foundation.URLSession``, ADR-0141), ``URLSession``
+transparently decompresses ``gzip``/``br`` HTTP responses so stored bytes are
+the decoded JSON payload, and ``manifest.json`` records both ``transport`` and
+``body_encoding`` for provenance. The era null-map below
 (``canonical_row``/``nullify_placeholder_plus_minus``) is retained as the
 downstream ingest's executable spec and is applied there, not persisted here -
 row counts printed are ``parse_payload`` shape/count diagnostics only.
@@ -124,11 +127,19 @@ def nullify_placeholder_plus_minus(rows: list[dict[str, Any]]) -> list[dict[str,
     return rows
 
 
-_ERA1_HEADERS = {
+_URLLIB_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
     ),
+    "Accept": "application/json",
+    "Referer": "https://www.nba.com/",
+    "Origin": "https://www.nba.com",
+    "x-nba-stats-origin": "stats",
+    "x-nba-stats-token": "true",
+}
+_URLSESSION_HEADERS = {
+    "User-Agent": _URLLIB_HEADERS["User-Agent"],
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://www.nba.com/",
@@ -136,15 +147,8 @@ _ERA1_HEADERS = {
 }
 
 
-def _fetch_urllib(url: str, *, timeout: int = 60) -> bytes:
-    request = Request(
-        url,
-        headers={
-            **_ERA1_HEADERS,
-            "x-nba-stats-origin": "stats",
-            "x-nba-stats-token": "true",
-        },
-    )
+def _fetch(url: str, *, timeout: int = 60) -> bytes:
+    request = Request(url, headers=_URLLIB_HEADERS)
     with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed official endpoint
         return bytes(response.read())
 
@@ -154,7 +158,7 @@ def _fetch_urlsession(url: str, *, timeout: int = 60) -> bytes:
 
     resp = urlsession_fetch(
         url,
-        headers=_ERA1_HEADERS,
+        headers=_URLSESSION_HEADERS,
         timeout=float(timeout),
         follow_redirects=False,
         enforce_allowlist=True,
@@ -162,14 +166,6 @@ def _fetch_urlsession(url: str, *, timeout: int = 60) -> bytes:
     if resp.status != 200:
         raise URLSessionError(f"HTTP {resp.status} for {url}")
     return resp.body
-
-
-def _fetch(url: str, *, timeout: int = 60) -> bytes:
-    from bil.data.macos_urlsession import is_available
-
-    if is_available():
-        return _fetch_urlsession(url, timeout=timeout)
-    return _fetch_urllib(url, timeout=timeout)
 
 
 def guard(argv_env: Mapping[str, str], confirmed: bool) -> None:
@@ -201,9 +197,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--transport",
-        choices=("auto", "urlsession", "urllib"),
-        default="auto",
-        help="HTTP transport (auto prefers native macOS Foundation.URLSession when available)",
+        choices=("urllib", "urlsession", "auto"),
+        default="urllib",
+        help="HTTP transport (default urllib; urlsession uses macOS Foundation.URLSession per ADR-0141)",
     )
     parser.add_argument("--confirm-maintainer-run", action="store_true")
     args = parser.parse_args(argv)
@@ -214,11 +210,17 @@ def main(argv: list[str] | None = None) -> int:
     starts = PILOT_SEASON_STARTS if args.pilot_only else range(args.start_year, args.end_year + 1)
     manifest: list[dict[str, Any]] = []
     season_types = ("Regular Season",) if args.pilot_only else ("Regular Season", "Playoffs")
-    fetcher = (
-        _fetch
-        if args.transport == "auto"
-        else (_fetch_urlsession if args.transport == "urlsession" else _fetch_urllib)
-    )
+    chosen_transport = args.transport
+    if chosen_transport == "auto":
+        from bil.data.macos_urlsession import URLSessionError, ensure_helper_binary
+
+        try:
+            ensure_helper_binary()
+            chosen_transport = "urlsession"
+        except URLSessionError:
+            chosen_transport = "urllib"
+    fetcher = _fetch_urlsession if chosen_transport == "urlsession" else _fetch
+    body_encoding = "decoded_json_bytes" if chosen_transport == "urlsession" else "raw_wire_bytes"
     for start in starts:
         for season_type in season_types:
             for grain in ("P", "T"):
@@ -241,7 +243,17 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 print(f"{name}: {row_count} rows")
     (args.output / "manifest.json").write_text(
-        json.dumps({"schema_version": 1, "issue": 492, "requests": manifest}, indent=2) + "\n",
+        json.dumps(
+            {
+                "schema_version": 1,
+                "issue": 492,
+                "transport": chosen_transport,
+                "body_encoding": body_encoding,
+                "requests": manifest,
+            },
+            indent=2,
+        )
+        + "\n",
         encoding="utf-8",
     )
     return 0

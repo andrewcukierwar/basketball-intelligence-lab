@@ -227,7 +227,7 @@ def route() -> str:
 
 
 def ask_urlsession(url: str, protocol: str, *, follow_redirects: bool = False) -> Result:
-    """One request with native macOS Foundation.URLSession (#944)."""
+    """One request with native macOS Foundation.URLSession (#944, ADR-0141)."""
     from bil.data.macos_urlsession import URLSessionError, urlsession_fetch
 
     try:
@@ -237,11 +237,12 @@ def ask_urlsession(url: str, protocol: str, *, follow_redirects: bool = False) -
             timeout=float(TIMEOUT),
             follow_redirects=follow_redirects,
             max_redirs=5,
-            enforce_allowlist=False,
+            enforce_allowlist=True,
+            https_only=True,
+            extra_allowed_hosts=("www.nba.com",) if follow_redirects else (),
         )
     except URLSessionError as exc:
-        msg = str(exc).lower()
-        code = 28 if "timed out" in msg else (47 if "redirect" in msg else 1)
+        code = 28 if exc.error_code == -1001 else (47 if exc.error_code == 47 else 1)
         return {
             "status": 0,
             "spoke": None,
