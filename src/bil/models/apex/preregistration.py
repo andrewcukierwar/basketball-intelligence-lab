@@ -418,7 +418,7 @@ def build_manifest(
             ),
             "covered_by_git_commit_not_individually_pinned": [
                 "transitive evaluation helpers imported by bil/live/joint.py",
-                "M12 Totals control modules (bil/models/totals*)",
+                "M12 Totals control modules (src/bil/evaluation/m12_totals.py, m12_totals_v2.py)",
             ],
             "external_upstream_tables": [
                 "minutes_v2",

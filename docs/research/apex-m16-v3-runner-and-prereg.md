@@ -91,8 +91,8 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
     - Enforces `window_games >= 500`, `window_weeks >= 13`, and baseline exact `725` games / `15` weeks (`enforce_window_gates=True` mandatory for non-dry freezes).
     - Validates any `--repin-dir` via M12 v2's `validate_repin_record` (rejecting baseline-as-repin, Dec 15 rehearsal pins, wrong `pin_kind`, out-of-window timestamps, and bad signing order). Without `--repin-dir`, non-dry status is `spec_frozen_awaiting_eve_repin` (never `enrollable_prospective_frozen`).
 - **Verified persistent real-TSA dry-run rehearsal (2026-12-27):**
-  - Directory: `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T162345Z-dryrun`
-  - Signed by FreeTSA (`2026-12-27T16:23:46.713000+00:00`, `manifest_sha256: b56c0da5bbe027c28b6ebe263fb9e0ebb4d0771fbd3fdc6cbc10ca578effcb53`, `tsr_sha256: d5a29febeb1cddbac8f5e65f3f3a22d2fadab6e42bddb66a23f118236e02ce28`) and verified offline (`ok: true`, `tsa_verified: true`, `pinned_modules_verified: 19`, `window_games: 725`, `window_weeks: 15`).
+  - Directory: `/Volumes/Mini SSD/bil-nextgen-out/apex_v3_replay/prereg-dryrun/20261227T162707Z-dryrun`
+  - Signed by FreeTSA (`2026-12-27T16:27:08.601000+00:00`, `manifest_sha256: c18f77d94c21084fe3573c479bbc75d85845e3f23713bdefe55d1cdec47b36a9`, `tsr_sha256: 083f01087f24c7039efe4692f2d970bc32af21a4619191a04a3a407a8d7c77b5`) and verified offline (`ok: true`, `tsa_verified: true`, `pinned_modules_verified: 19`, `window_games: 725`, `window_weeks: 15`).
 - **Post-merge freeze commands (run from clean merged `main`):**
   - Spec freeze immediately after PR merge (`status: spec_frozen_awaiting_eve_repin`):
     `scripts/apex_enroll_freeze.sh`
@@ -108,4 +108,4 @@ Building on PR #997 (`apex-m16-v2`), this release resolves the downstream H4 coa
 - `apex_v3_calendar_2027.parquet`: `a82cabe48ac34f26715d7bcc040cd3872ca0b51c53f50b1a37df519d2252f723`
 - `dev_totals_and_playoffs_sweep.py`: `eeffd1b7b345d4c8b8587dc0c81d6f0d244664c4e0a8380e98c2f0a671fc2a9a`
 - `dev_totals_and_playoffs_sweep.json`: `39800f569266cd93cd8f2fa43f62dc29e9bc3b595c3cdd6434296e95b7d356f1`
-- `prereg-dryrun/20261227T162345Z-dryrun/manifest.json`: `b56c0da5bbe027c28b6ebe263fb9e0ebb4d0771fbd3fdc6cbc10ca578effcb53`
+- `prereg-dryrun/20261227T162707Z-dryrun/manifest.json`: `c18f77d94c21084fe3573c479bbc75d85845e3f23713bdefe55d1cdec47b36a9`
