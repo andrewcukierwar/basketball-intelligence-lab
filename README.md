@@ -4,6 +4,8 @@
 
 Basketball Intelligence Lab (BIL) is an independent, research-first Python project for reproducible basketball player-impact estimation, statistical forecasting, and model comparison.
 
+The [APEX daily build guide](docs/research/apex-upstream-daily.md) covers the 2026–27 research inputs, coach updates and replay command.
+
 ## Current focus — M12 original model research
 
 The [updated targets](docs/research/sub13-readiness.md#updated-research-targets) are to beat **Ten + Return** on the same games and track the gap to the closing spread toward zero. Ten + Return uses the full ten-arm ensemble with minutes projected from injury reports 30 minutes before scheduled tip. Closing spreads are evaluated only after the model decision. Sub-13 RMSE remains a stretch goal.
