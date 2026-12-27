@@ -118,6 +118,7 @@ def test_player_index_and_draft_history_exclude_2026_27_rookies() -> None:
     assert len(rows) == 1
     assert rows[0]["player_id"] == 203999
     assert rows[0]["height_in"] == 83.0
+    assert "to_year" not in rows[0]
 
     dh = json.dumps(
         {
@@ -365,6 +366,17 @@ def test_ptdefend_normalizes_categories_and_rejects_missing_headers() -> None:
     assert srows[0]["gp"] == 57
     assert srows[0]["d_fgm"] == 162
     assert srows[0]["d_fga"] == 346
+    assert srows[0]["freq"] == pytest.approx(1.0)
+
+    # Same-position duplicate must still be rejected even if GP/FGA differ.
+    same_pos_dup = json.loads(split_raw)
+    same_pos_dup["resultSets"][0]["rowSet"][1][4] = "F"
+    with pytest.raises(nec.NbaEnrichError):
+        nec.parse_ptdefend(json.dumps(same_pos_dup).encode(), 2014, "regular", "Overall")
+
+    # Season bound must be enforced in parsers too (no 2027 rows).
+    with pytest.raises(nec.NbaEnrichError):
+        nec.parse_ptdefend(raw, 2027, "regular", "Less Than 6Ft")
 
     bad = json.dumps(
         {
@@ -466,3 +478,43 @@ def test_capture_refuses_without_maintainer_guard(
     monkeypatch.delenv("BIL_MAINTAINER_CAPTURE", raising=False)
     with pytest.raises(SystemExit):
         nec.main(["capture", str(tmp_path / "store"), "--families", "bio"])
+
+
+def test_build_rejects_season_end_2027_and_clutch_parser(tmp_path: Path) -> None:
+    store = tmp_path / "raw2027"
+    out = tmp_path / "out2027"
+    clutch_raw = json.dumps(
+        {
+            "parameters": {"Season": "2025-26"},
+            "resultSets": [
+                {
+                    "name": "LeagueDashPlayerClutch",
+                    "headers": ["PLAYER_ID", "PLAYER_NAME", "TEAM_ID", *nec.CLUTCH_BASE_COLS],
+                    "rowSet": [
+                        [203999, "Nikola Jokic", 1610612743, *[1.0] * len(nec.CLUTCH_BASE_COLS)]
+                    ],
+                }
+            ],
+        }
+    ).encode()
+    assert len(nec.parse_player_clutch(clutch_raw, 2026, "regular", "Base")) == 1
+    with pytest.raises(nec.NbaEnrichError):
+        nec.parse_player_clutch(clutch_raw, 2025, "regular", "Base")  # echoed Season mismatch
+
+    _write_fake_store(
+        store,
+        [
+            (
+                "clutch:2027:regular:base",
+                {
+                    "family": "clutch",
+                    "season_end": 2027,
+                    "season_type": "regular",
+                    "measure_type": "Base",
+                },
+                clutch_raw,
+            )
+        ],
+    )
+    with pytest.raises(nec.NbaEnrichError):
+        nec.build(store, out)

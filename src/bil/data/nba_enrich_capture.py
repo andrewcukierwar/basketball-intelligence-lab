@@ -4,9 +4,13 @@ Captures six strictly completed-season (``season_end <= 2026``) NBA.com datasets
 :func:`bil.data.maintainer_capture.run_capture`:
 
 1. ``bio``: ``playerindex`` (``Historical=1, Season=2025-26``) and ``drafthistory``
-   (``LeagueID=00``), filtered on build to ``from_year <= 2025`` / ``draft_year <= 2025`` so
-   no 2026-27 rookie rows enter modeling tables.
-2. ``combine``: ``draftcombinestats`` for ``2000-01`` through ``2025-26``.
+   (``LeagueID=00``), filtered on build to ``from_year <= 2025`` / ``draft_year <= 2025``
+   with ``to_year`` omitted so zero 2026-27 participation or career-length information enters
+   modeling tables. Note: biographical ``height``/``weight``/``position`` reflect NBA.com's
+   December 2026 snapshot.
+2. ``combine``: ``draftcombinestats`` for ``2000-01`` through ``2025-26`` (each row is
+   labelled with the rookie NBA season following that summer's combine, so ``combine_year=2025``
+   carries ``season_end=2026`` and is known before the 2025-26 opening night).
 3. ``ptdefend``: ``leaguedashptdefend`` for ``2013-14`` through ``2025-26`` (Regular Season
    and Playoffs, all six ``DefenseCategory`` values), normalized to one canonical schema.
 4. ``shotloc``: ``leaguedashplayershotlocations`` (Base) and ``leaguedashteamshotlocations``
@@ -18,8 +22,9 @@ Captures six strictly completed-season (``season_end <= 2026``) NBA.com datasets
    ``Possessions``, ``Rebounding``, ``PostTouch``, ``PaintTouch``) for ``2013-14`` through
    ``2025-26`` (RS + PO).
 
-All season-level tables are retrospective lag-1 priors: rows for ``season_end`` may only
-enter pregame features in seasons strictly after ``season_end``.
+All season-level performance tables (``ptdefend``, ``shotloc``, ``clutch``, ``ptstats``) are
+retrospective lag-1 priors: rows for ``season_end`` may only enter pregame features in
+seasons strictly after ``season_end``.
 """
 
 from __future__ import annotations
@@ -481,6 +486,18 @@ def _extract_list_result_set(payload: Any, name: str) -> tuple[list[str], list[l
     return [str(h) for h in headers], rows
 
 
+def _check_season_bound(season_end: int, payload: Any | None = None) -> str:
+    expected = season_string(season_end)
+    if isinstance(payload, Mapping):
+        params = payload.get("parameters")
+        if isinstance(params, Mapping):
+            for key in ("Season", "SeasonYear"):
+                val = params.get(key)
+                if val is not None and str(val).strip() and str(val).strip() != expected:
+                    raise NbaEnrichError(f"payload echoed {key}={val!r}, expected {expected!r}")
+    return expected
+
+
 def parse_player_index(raw: bytes) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
     headers, rows = _extract_list_result_set(payload, "PlayerIndex")
@@ -497,7 +514,6 @@ def parse_player_index(raw: bytes) -> list[dict[str, Any]]:
         "DRAFT_ROUND",
         "DRAFT_NUMBER",
         "FROM_YEAR",
-        "TO_YEAR",
     }
     missing = sorted(required - set(headers))
     if missing:
@@ -519,13 +535,11 @@ def parse_player_index(raw: bytes) -> list[dict[str, Any]]:
         from_year = _int_or_none(row.get("FROM_YEAR"))
         draft_year = _int_or_none(row.get("DRAFT_YEAR"))
         # Strictly exclude 2026-27 debut players (from_year >= 2026 or draft_year > 2025).
+        # TO_YEAR is intentionally omitted because it leaks 2026-27 participation and career length.
         if (from_year is not None and from_year > MAX_DRAFT_YEAR) or (
             draft_year is not None and draft_year > MAX_DRAFT_YEAR
         ):
             continue
-        to_year = _int_or_none(row.get("TO_YEAR"))
-        if to_year is not None and to_year > MAX_SEASON_END:
-            to_year = MAX_SEASON_END
         out.append(
             {
                 "player_id": pid,
@@ -541,7 +555,6 @@ def parse_player_index(raw: bytes) -> list[dict[str, Any]]:
                 "draft_round": _int_or_none(row.get("DRAFT_ROUND")),
                 "draft_number": _int_or_none(row.get("DRAFT_NUMBER")),
                 "from_year": from_year,
-                "to_year": to_year,
             }
         )
     return out
@@ -604,6 +617,7 @@ def parse_draft_history(raw: bytes) -> list[dict[str, Any]]:
 
 def parse_draft_combine(raw: bytes, season_end: int) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     headers, rows = _extract_list_result_set(payload, "DraftCombineStats")
     required = {"SEASON", "PLAYER_ID", "PLAYER_NAME", "POSITION", "HEIGHT_WO_SHOES", "WINGSPAN"}
     missing = sorted(required - set(headers))
@@ -638,6 +652,7 @@ def parse_ptdefend(
     raw: bytes, season_end: int, season_type: str, defense_category: str
 ) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     headers, rows = _extract_list_result_set(payload, "LeagueDashPTDefend")
     fgm_c, fga_c, pct_c, norm_c, pm_c = DEFENSE_CATEGORIES[defense_category]
     required = {
@@ -659,7 +674,7 @@ def parse_ptdefend(
             f"LeagueDashPTDefend({season_end},{season_type},{defense_category}) missing {missing}"
         )
     grouped: dict[int, list[dict[str, Any]]] = {}
-    seen_exact: set[tuple[int, str | None, int | None, int | None]] = set()
+    seen_pos: set[tuple[int, str | None]] = set()
     for vals in rows:
         if len(vals) != len(headers):
             raise NbaEnrichError("LeagueDashPTDefend row width mismatch")
@@ -672,12 +687,13 @@ def parse_ptdefend(
         pos = _str_or_none(row.get("PLAYER_POSITION"))
         gp = _int_or_none(row.get("GP"))
         d_fga = _int_or_none(row.get(fga_c))
-        sig = (pid, pos, gp, d_fga)
-        if sig in seen_exact:
+        # Only legitimate mid-season position splits (distinct PLAYER_POSITION) may be merged.
+        pos_key = (pid, pos)
+        if pos_key in seen_pos:
             raise NbaEnrichError(
-                f"LeagueDashPTDefend({season_end},{season_type},{defense_category}) duplicate {sig}"
+                f"LeagueDashPTDefend({season_end},{season_type},{defense_category}) duplicate {pos_key}"
             )
-        seen_exact.add(sig)
+        seen_pos.add(pos_key)
         grouped.setdefault(pid, []).append(
             {
                 "season_end": int(season_end),
@@ -719,11 +735,13 @@ def parse_ptdefend(
         )
         norm_den = sum(r["d_fga"] or 0 for r in parts if r["normal_fg_pct"] is not None)
         norm_pct = (norm_num / norm_den) if norm_den > 0 else primary["normal_fg_pct"]
-        freq_num = sum(
-            (r["freq"] or 0.0) * (r["d_fga"] or 0) for r in parts if r["freq"] is not None
+        # Pooled category frequency = total category FGA / sum(part FGA / part freq).
+        tot_implied = sum(
+            (r["d_fga"] or 0) / r["freq"]
+            for r in parts
+            if (r["d_fga"] or 0) > 0 and r["freq"] is not None and r["freq"] > 0
         )
-        freq_den = sum(r["d_fga"] or 0 for r in parts if r["freq"] is not None)
-        freq = (freq_num / freq_den) if freq_den > 0 else primary["freq"]
+        freq = (tot_fga / tot_implied) if (tot_fga > 0 and tot_implied > 0) else primary["freq"]
         pm = (
             (d_pct - norm_pct)
             if d_pct is not None and norm_pct is not None
@@ -778,6 +796,7 @@ def parse_player_shot_locations(
     raw: bytes, season_end: int, season_type: str
 ) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     rs = payload.get("resultSets") if isinstance(payload, Mapping) else None
     if not isinstance(rs, Mapping):
         raise NbaEnrichError("PlayerShotLocations resultSets is not a dict")
@@ -820,6 +839,7 @@ def parse_team_shot_locations(
     raw: bytes, season_end: int, season_type: str, measure_type: str
 ) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     rs = payload.get("resultSets") if isinstance(payload, Mapping) else None
     if not isinstance(rs, Mapping):
         raise NbaEnrichError("TeamShotLocations resultSets is not a dict")
@@ -859,6 +879,7 @@ def parse_player_clutch(
     raw: bytes, season_end: int, season_type: str, measure_type: str
 ) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     headers, rows = _extract_list_result_set(payload, "LeagueDashPlayerClutch")
     cols = CLUTCH_BASE_COLS if measure_type == "Base" else CLUTCH_ADV_COLS
     required = {"PLAYER_ID", "PLAYER_NAME", "TEAM_ID", *cols}
@@ -901,6 +922,7 @@ def parse_ptstats(
     raw: bytes, season_end: int, season_type: str, pt_measure: str
 ) -> list[dict[str, Any]]:
     payload = json.loads(raw.decode("utf-8"))
+    _check_season_bound(season_end, payload)
     headers, rows = _extract_list_result_set(payload, "LeagueDashPtStats")
     _, cols = PTSTATS_MEASURES[pt_measure]
     required = {"PLAYER_ID", "PLAYER_NAME", "TEAM_ID", "GP", "W", "L", "MIN", *cols}
@@ -1110,7 +1132,8 @@ def build(store: Path, out: Path) -> dict[str, Any]:
     obs = first_valid_observations(store)
     if not obs:
         raise NbaEnrichError(f"no valid observations in {store}")
-    out.mkdir(parents=True)
+    if out.exists():
+        raise NbaEnrichError(f"output directory already exists: {out}")
 
     buckets: dict[str, list[dict[str, Any]]] = {}
     inputs: dict[str, str] = {}
@@ -1123,6 +1146,8 @@ def build(store: Path, out: Path) -> dict[str, Any]:
             raise NbaEnrichError(f"corrupt object for {key}")
         inputs[key] = sha
         fam = str(rec.get("family") or "")
+        if "season_end" in rec:
+            _check_season_bound(int(rec["season_end"]))
         if fam == "bio":
             tbl = str(rec["table"])
             rows = parse_player_index(raw) if tbl == "player_index" else parse_draft_history(raw)
@@ -1172,6 +1197,7 @@ def build(store: Path, out: Path) -> dict[str, Any]:
         else:
             raise NbaEnrichError(f"unrecognized observation family {fam!r} for {key}")
 
+    out.mkdir(parents=True)
     outputs: dict[str, str] = {}
     row_counts: dict[str, int] = {}
     season_counts: dict[str, dict[str, int]] = {}
