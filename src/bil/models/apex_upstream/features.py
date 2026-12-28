@@ -197,6 +197,38 @@ def _live_panel(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     )
 
 
+def _resolve_box_sides(c: duckdb.DuckDBPyConnection, context: Path, season_end: int) -> None:
+    """Validate both team sides before filling neutral-court player flags."""
+    c.execute(
+        """CREATE TEMP TABLE box_sides AS
+        SELECT game_id::INT game_id,team_id::BIGINT team_id,game_date::DATE game_date,
+               designated_home,neutral_site
+        FROM read_parquet(?) WHERE season=?""",
+        [str(context), season_end - 1],
+    )
+    mismatch = c.execute(
+        """WITH sides AS (
+        SELECT DISTINCT game_id,game_date,team_id,home FROM logs WHERE season_end=?
+    )
+    SELECT game_id FROM sides l LEFT JOIN box_sides b USING(game_id,game_date,team_id)
+    GROUP BY game_id HAVING count(*)<>2 OR count(DISTINCT team_id)<>2
+        OR count(designated_home)<>2 OR countif(designated_home)<>1
+        OR bool_or(CASE WHEN home IS NULL THEN neutral_site IS NOT TRUE
+                        ELSE home<>designated_home END)
+    """,
+        [season_end],
+    ).fetchone()
+    if mismatch:
+        raise ValueError(f"Invalid player box sides for {mismatch[0]}")
+    c.execute(
+        """UPDATE logs l SET home=b.designated_home FROM box_sides b
+        WHERE l.season_end=? AND l.game_id=b.game_id AND l.team_id=b.team_id
+        AND l.game_date=b.game_date AND l.home IS NULL""",
+        [season_end],
+    )
+    c.execute("DROP TABLE box_sides")
+
+
 def _box_logs(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     sql = []
     for y in range(1996, 2026):
@@ -210,13 +242,14 @@ def _box_logs(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
         )
     sql.append(
         f"SELECT 2027::INT season_end, game_date::DATE game_date, game_id::INT game_id, "
-        f"team_id::BIGINT team_id, player_id::BIGINT player_id, COALESCE(home, FALSE)::BOOL home, "
+        f"team_id::BIGINT team_id, player_id::BIGINT player_id, home::BOOL home, "
         f"FALSE is_playoffs, min::DOUBLE m, pts::DOUBLE pts, "
         f"fg3a, fg3m, fga, fgm, ftm, fta, oreb, dreb, tov, ast, stl, blk, pf "
         f"FROM '{cfg.refresh}/season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet' "
         f"WHERE lpad(game_id::VARCHAR, 10, '0') LIKE '00226%' AND min > 0 AND played(game_id, game_date)"
     )
     c.execute("CREATE TABLE logs AS " + " UNION ALL ".join(sql))
+    _resolve_box_sides(c, cfg.context, AUTHORIZED_LIVE_SEASON_END)
     c.execute(f"COPY logs TO '{cfg.out}/logs_2027.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)")
 
 

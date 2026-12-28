@@ -1,0 +1,7 @@
+# #1000 · APEX snapshot and rotation boundaries
+
+feat/m15-historical-gaps from 990cd634. Four Factors now close after the last snapshot of each populated week even if that snapshot has no possessions. The live player box builder checks for exactly two teams and one designated home side, fills nulls only on neutral courts, and rejects conflicts. No frozen artifacts or enrollment changed.
+
+Historical boundary replay over 2015–16 through 2025–26 phase3 panels with v4 game dates found a single populated week closing without possessions (June 7, 2019). Each possession was included once, inside its own week. Applied fast_block and four isolated zero-prior ScalarKalman updates on June 5's 195 possessions. Offense norm changes were 0.02268, 0.04326, 0.03073 and 0.04070. June 10 possessions are outside the interval. In-memory helper validation on historical player logs filled 118 of 28,107 and 102 of 28,570 home flags in 2024–25 and 2025–26 with no residual nulls. Production call only affects the live season.
+
+`pytest -q tests/test_m15_apex_boundaries.py` passed six cases. Ruff and mypy passed on the changed source files. Opus 5.6 approved static review. This was an isolated block replay, not a full ratings replay. Before adoption, independently compare downstream historical forecasts and verify the live neutral-site case when allowed. No 2026–27 training or tests. Existing trade-uncertainty logic still uses closing-day moves only. Track separately before modifying the model.
