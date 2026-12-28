@@ -43,9 +43,19 @@ Through player ratings alone, that moves a team by 0.14 points per 100 possessio
 - **Possessions, box logs, rosters, rotations and 101 enrichment columns** were rebuilt as of December 15. All 3,053,288 player-days, 377,249 rotation rows and 73,357 possessions up to that day equal those of the December 27 build. Eight roster rows differ, all from one player who has two games dated 2007-12-19 (a replayed game). They touch no season that the head uses.
 - **Ratings.** All 31 seasons were replayed with every possession result and box score from 2024-02-01 on multiplied by 1.5, and later enrichment altered too. All 1,112,823 player ratings and 51,960 team ratings up to that day are identical. All 397,994 and 17,730 after it moved, so the change did reach the model.
 
-- **Minutes model.** From 2024-02-01 on, each team's minutes were turned round (the most went to the player with the fewest) and starters swapped with the bench. Injury reports of later days were removed. Rebuilt that way, all 460,040 player rows up to that day have the same 71 inputs, and all 406,993 forecasts of chance to play, minutes, chance to start and T−30 minutes are identical. After it, every input row and all but 2 of 152,965 forecasts moved.
+- **Minutes model.** From 2024-02-01 on, each team's minutes were turned round (the most went to the player with the fewest) and starters swapped with the bench. Injury reports of later days were removed. Rebuilt that way, all 460,040 player rows up to that day have the same 71 inputs, and all 406,993 forecasts of chance to play, minutes, chance to start and T−30 minutes are identical. After it, every input row and all but 2 of 152,965 forecasts moved, and 6,454 more dropped out with the reports.
+- **A stronger run by the independent reviewer** covered the inputs of 2022–24. It also removed 15% of the later box players at random, marked everybody inactive, and altered later contract marks, rest and seeds. All 86,980 rows up to the day stayed the same, and all 27,058 after it moved.
 
-Two inputs of the minutes model were taken as they are, not rebuilt: the minutes projection of the older shared model, and the standings, rest and coach table. Both still need the same test.
+Some inputs of the minutes model were read as they are, so these runs say nothing about how they were made:
+
+| Input | Dated? |
+|---|---|
+| Minutes projection of the older shared model | By game; its own build was not tested |
+| Standings, rest and coach table | By game. The reviewer recomputed wins and losses for 23,958 team-games and all agree. Seed, elimination, rest and coach were not checked |
+| Injury submissions and two-way marks | Yes, published by T−30 |
+| Position and height | **No**, one list for all seasons |
+| Pick protections | By season only |
+| Birth dates | No, but they do not change |
 
 ## Sources behind the season's inputs
 
