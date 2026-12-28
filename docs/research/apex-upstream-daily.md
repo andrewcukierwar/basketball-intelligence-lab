@@ -51,7 +51,7 @@ If the fetch fails, the job uses the newest earlier files and says so. `upstream
 
 | When | What | Time |
 |---|---|---:|
-| After the live runner's first finished pass | Source files, coach release and a whole bundle | about 25 min |
+| After the live runner's first finished pass | Source files, coach release and a whole bundle | 25 to 40 min |
 | 45 minutes before each tip | Minutes, features and forecasts again from the newest injury reports and JALEN pass, with the morning's ratings. Only the due games are sealed | about 3 min |
 | When starting fives, scratches or the paired JALEN forecast change | The T−0 forecast | seconds |
 
@@ -65,6 +65,8 @@ If the fetch fails, the job uses the newest earlier files and says so. `upstream
 - **Problems** are written once to standard error, which the ops watchdog reads, and kept in the day's `problems.json`. They include every scheduled game that passes 25 minutes without a T−30 receipt or tips without a T−0 receipt, a late signature, a refused receipt, a failed download, and a day without a bundle two hours before its first tip.
 - A wave's bundle and replay are deleted when it ends. Morning bundles, source files and T−0 states go after three days. Receipts, the minutes of each wave and `upstream.json` stay.
 
-**What it cannot save:** the whole bundle needs a finished live pass and about 25 minutes. The nightly pass was done at 8:39 on December 25 but only at 14:18 on December 28, because the source was late. On such a day, tips up to about 15:00 are missed. That would be 46 of the 725 trial games if it happened on every day with early games.
+**What the new inputs change.** The day of December 27 was built twice from the same refresh, without and with the draft class, the combine, and the fresh hustle and shot-clock files. Only 2026–27 moved, apart from four postponed games of 2025–26 that an earlier fix covers (#1002). Over the 477 games of 2026–27, H2 margins moved by 0.17 points on average and 1.7 at most, H2 totals by 0.17 and 1.1, and the blend's margins by 0.09 and 0.9. Whether this is better cannot be said without scoring games of this season, which was not done.
+
+**What it cannot save:** the whole bundle needs a finished live pass and 25 to 40 minutes. The nightly pass was done at 8:39 on December 25 but only at 14:18 on December 28, because the source was late. On such a day, tips up to about 15:00 are missed. That would be 46 of the 725 trial games if it happened on every day with early games.
 
 `scripts/install_apex_live_launchd.sh --config ABS --revision REV --install` installs it in a worktree of its own. The config is a JSON object with the paths named in `live.Config`. To stop it: `launchctl bootout gui/$(id -u)/com.basketball-intelligence-lab.apex-live`.
