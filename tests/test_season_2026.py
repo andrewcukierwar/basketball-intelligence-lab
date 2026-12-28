@@ -428,3 +428,26 @@ def test_the_committed_record_is_complete_and_clean() -> None:
     assert needed <= record["extension"]["files"].keys()
     assert all(len(r["sha256"]) == 64 for r in record["extension"]["capture"].values())
     assert "prices" not in json.dumps(record["market_lines"]).lower()
+
+
+def test_matchups_of_the_newest_nights_may_be_late(tmp_path: Path) -> None:
+    def build(absent: int, holes: int = 0) -> tuple[list[str], float]:
+        """Ten nights of ten rows. The newest ``absent`` have none, and one older night has holes."""
+        file = tmp_path / "matchups.parquet"
+        with duckdb.connect() as db:
+            db.execute(f"""COPY (
+                SELECT DATE '2026-12-01' + n::INT AS game_date, n >= {10 - absent} AS gone,
+                    CASE WHEN gone OR (n = 0 AND i < {holes}) THEN 'missing' ELSE 'observed' END
+                        AS status,
+                    CASE WHEN status = 'observed' THEN 1.0::DOUBLE END AS rating_pp
+                FROM range(10) a(n), range(10) b(i)) TO '{file}' (FORMAT parquet)""")
+            late = audit.unpublished(db, file)
+            return [str(d) for d in late], audit._shape(db, file, late)[1]["rating_pp"]
+
+    assert build(0) == ([], 0.0)
+    assert build(1) == (["2026-12-10"], 0.0)
+    assert build(2) == (["2026-12-09", "2026-12-10"], 0.0)
+    nights, share = build(2, holes=8)  # holes in a published night still count
+    assert len(nights) == 2 and share == pytest.approx(8 / 80)
+    assert build(3) == ([], 0.3)  # later than that is a broken source
+    assert build(10) == ([], 1.0)

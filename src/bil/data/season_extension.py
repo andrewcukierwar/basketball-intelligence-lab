@@ -183,10 +183,12 @@ def _matchups(data: Path, capture: Path, cutoff: date) -> dict[str, Any]:
             f"TO {_q(out)}"
         )
         rows = db.sql("SELECT status, count(*) FROM defender_game GROUP BY 1").fetchall()
-        # The source publishes a night's matchups later than its box scores.
+        # The source publishes a night's matchups later than its box scores, sometimes by two nights.
         late = db.sql("""
             SELECT count(*) FROM defender_game WHERE status = 'missing'
-            AND game_date::DATE = (SELECT max(game_date::DATE) FROM defender_game)
+            AND (game_date::DATE = (SELECT max(game_date::DATE) FROM defender_game)
+                 OR game_date::DATE > (SELECT max(game_date::DATE) FROM defender_game
+                                       WHERE status <> 'missing'))
         """).fetchall()[0][0]
     counts: dict[str, Any] = {str(k): int(v) for k, v in sorted(rows)}
     return counts | {"not_yet_published": {"missing": int(late)}}
