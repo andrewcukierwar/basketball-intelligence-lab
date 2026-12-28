@@ -1,5 +1,7 @@
 # M15 · Historical APEX development screen (#1006 and #1007)
 
+These results use archived forecasts generated before the #1000 Four Factor week boundary fix.
+
 Plan written before computing the comparisons. Prior APEX studies exposed these seasons. This is exploratory. No promotion or future-season claims.
 
 Use the archived regular-season replay. Train corrections on season ends 2019 onward strictly before each target season (2022, 2023 and 2024). Fit no market data. Compare pooled and annual margin RMSE against H2. Check game-level ledger closure before removing one contribution group at a time with coefficients fixed. These are sensitivities, not refitted feature ablations. Include JALEN v1 and the 50/50 blend as controls.
