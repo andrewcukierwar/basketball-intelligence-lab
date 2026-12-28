@@ -118,15 +118,16 @@ def known(
 
     First each source is reduced to its newest bulletin. A source that took its word back then drops
     out, unless nobody else speaks. Of the others the highest rank wins, then the latest publication.
+    A bulletin without a published time is ordered by the time it was saved.
     Different bulletins of equal rank and publication time are a ``conflict`` and name nobody.
     """
     if cutoff.utcoffset() is None:
         raise ValueError("the cutoff has no time zone")
-    by_source: dict[str, list[Bulletin]] = {}
+    by_source: dict[tuple[str, str], list[Bulletin]] = {}
     for b in news:
         at = _clock(b, proof)
         if (b.game_id, b.team_id, b.kind) == (game_id, team_id, kind) and at and at < cutoff:
-            by_source.setdefault(b.source, []).append(b)
+            by_source.setdefault((b.source, b.rank), []).append(b)
     if not by_source:
         return Known("missing", proof=proof)
 
