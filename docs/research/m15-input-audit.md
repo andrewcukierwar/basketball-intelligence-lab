@@ -1,0 +1,52 @@
+# M15 · Audit of the APEX inputs (#1001, #1003)
+
+## Which inputs are really there
+
+`scripts/m15_lineage.py` traces the 38 skill inputs that reach a forecast: those of the head and those of the two learned rating priors. The builder writes a missing value as zero, so the script repeats that step without it and counts the rows with positive T−30 minutes. The full table by season and phase is [m15-feature-lineage.csv](m15-feature-lineage.csv).
+
+Share of regular-season player-games with a missing value:
+
+| Inputs | 2017–18 to 2025–26 | 2026–27 to Dec 27 |
+|---|---:|---:|
+| Rolling box, hustle and shot-clock inputs | 0.1–3.1% | 1.5–2.2% |
+| Prior-season tracking and shot zones | 15–22% | 13–14% |
+| Clutch | 20–25% | 20% |
+| Isolation attack / defence | 48–59% / 27–41% | 50% / 29% |
+| Combine size | 33–39% | 40% |
+| College | 88–93% | 90% |
+| G League | 79–97% | 81% |
+| EuroLeague | 98–100% | 99.5% |
+
+- **No input collapsed this season.** Every joined player had a rating.
+- Missing tracking values mean a rookie or a player without minutes last season. The head reads them as average.
+- Box-outs do not exist before 2017–18. The G League peak of 96.5% is 2022–23, from the lost 2021–22 season. A repaired copy exists and is not used (#1003).
+
+## Two gaps to act on
+
+**1. Hustle and shot-clock data stop without a word.** Both come from files built by hand on December 25. They hold 452 of 465 games, up to December 23. A daily run from January 1 would keep reading them while deflections, screens, contests, box-outs and late-clock shots slowly turn into zeros. As a test, the files were stopped on 2024-01-01 with the ratings unchanged. H2 margins then moved by 0.11 points on average from February to April and 0.73 at most. RMSE rose by 0.006 [−0.005, +0.016], so there is no clear loss. The builder now counts the missing games, prints a warning and records them as `source_gaps` in `upstream.json`. Refreshing the files daily still needs a job.
+
+**2. The 2026 draft class is rated as undrafted.** RATING_RESULT
+
+## Do later games change earlier inputs?
+
+`scripts/m15_future_rows.py` repeats the builds instead of reasoning about them.
+
+- **Possessions, box logs, rosters, rotations and 101 enrichment columns** were rebuilt as of December 15. All 3,053,288 player-days, 377,249 rotation rows and 73,357 possessions up to that day equal those of the December 27 build. Eight roster rows differ, all from one player who has two games dated 2007-12-19 (a replayed game). They touch no season that the head uses.
+- **Ratings.** FUTURE_RESULT
+
+The minutes model is not covered here. #1000 and #1018 checked parts of it.
+
+## Sources behind the season's inputs
+
+| Source | Coverage 2026–27 | Lag | Join to a forecast |
+|---|---|---|---|
+| Box logs | 465 of 465 games | Next morning | Earlier days only, tested above |
+| Play-by-play possessions | 454 of 465 | Next morning, some later | As above |
+| Matchups | All but the newest nights | One night, once two (#1020) | Not an APEX input |
+| Hustle, shot clock | 452 of 465 | Until rebuilt by hand | As above |
+| Player tracking (touches, speed) | 0 processed | – | Not an input |
+| Prior-season tracking, zones, Synergy | Last season | Yearly | Season before only |
+| Draft, combine | Through the 2025 draft | Yearly, by hand | Gap 2 above |
+| College, G League, EuroLeague | Through summer 2026 | Yearly | Season before only |
+
+All are free and for private, noncommercial research ([data sources](../data-sources.md)).
