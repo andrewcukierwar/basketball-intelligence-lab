@@ -406,3 +406,55 @@ def test_replacement_requires_complete_team_minutes(tmp_path: Path) -> None:
     assert pn._recover_historical_log(tmp_path, rows)["status"] == "valid replacement"
     with pytest.raises(pn.PreNbaError, match="incomplete replacement"):
         pn._recover_historical_log(tmp_path, rows[1:])
+
+
+def test_box_reconciliation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(pn, "_EVENTS", {"2022100402": 1234})
+    obs = {"observed_utc": "2022-04-02T01:00:00Z", "received_utc": "2022-04-02T01:00:01Z"}
+    excluded = [
+        dict(
+            GAME_ID="2022100402",
+            GAME_DATE="2022-03-16",
+            PLAYER_ID=i,
+            TEAM_ID=i // 8 + 100,
+            MATCHUP="A vs. B" if i < 8 else "B @ A",
+            PLAYER_NAME=f"Player {chr(65 + i)}",
+            PTS=0,
+            MIN=-7,
+        )
+        for i in range(16)
+    ]
+    boxes = [
+        dict(
+            event_id=1234,
+            game_date=x["GAME_DATE"],
+            athlete_name=x["PLAYER_NAME"],
+            espn_athlete_id=i + 40,
+            nba_player_id=i if i else None,
+            home=i < 8,
+            team_espn_id=i // 8,
+            minutes=30,
+            sha256="espn",
+            observed_utc="2022-03-17T01:00:00Z",
+            received_utc="2022-03-17T01:00:01Z",
+            **{k.lower(): 1 for k in pn.GLEAGUE_COUNT_FIELDS},
+        )
+        for i, x in enumerate(excluded)
+    ]
+    rows, links = pn._match_boxes(excluded, boxes.copy(), obs)
+    assert len(rows) == 16 and rows[0]["pts"] == 1 and rows[0]["minutes"] == 30
+    assert rows[0]["received_utc"] == obs["received_utc"] and rows[0]["sha256"] == "espn"
+    assert links[0]["points_changed"] and not links[0]["id_confirmed"]
+    for changes in (
+        {"home": False},
+        {"nba_player_id": 55},
+        {"game_date": "2022-03-17"},
+        {"minutes": 1},
+        {"ast": None},
+    ):
+        with pytest.raises(pn.PreNbaError):
+            pn._match_boxes(excluded, [{**boxes[0], **changes}, *boxes[1:]], obs)
+    archive = tmp_path / "invalid.parquet"
+    archive.write_bytes(b"bad")
+    with pytest.raises(pn.PreNbaError, match="unexpected ESPN"):
+        pn._replace_boxes(archive, excluded, obs)

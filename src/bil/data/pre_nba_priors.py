@@ -658,7 +658,104 @@ _REJECTED_SPEC = GLeagueSpec(2022, "regular-season")
 _INCOMPLETE = {"2022100402", "2022100417", "2022100457", "2022100498", "2022100503"}
 
 
-def _recover_historical_log(store: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
+_ESPN_PIN = "158f133cb4561965b098b9c80eeeb53b828b668f59aa4bfe464f46cffad8a9fe"
+_EVENTS = {
+    "2022100402": 401369014,
+    "2022100417": 401369029,
+    "2022100457": 401369069,
+    "2022100498": 401369110,
+    "2022100503": 401369115,
+}
+
+
+def _replace_boxes(
+    path: Path, excluded: list[dict[str, Any]], obs: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Only use the archived ESPN boxes as complete, separately attributed replacements."""
+    import duckdb
+
+    if _sha256(path.read_bytes()) != _ESPN_PIN:
+        raise PreNbaError("unexpected ESPN box archive")
+    with duckdb.connect() as db:
+        result = db.execute(
+            """select * from read_parquet(?) where season_end=2022
+            and season_type='regular-season' and event_id in (select unnest(?))""",
+            [str(path), list(_EVENTS.values())],
+        )
+        cols = [c[0] for c in result.description]
+        boxes = [dict(zip(cols, v, strict=True)) for v in result.fetchall()]
+    return _match_boxes(excluded, boxes, obs)
+
+
+def _match_boxes(
+    excluded: list[dict[str, Any]], boxes: list[dict[str, Any]], obs: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    kept, links = [], []
+    teams: dict[tuple[str, bool], set[tuple[int, int]]] = {}
+    for x in excluded:
+        gid, pid = x["GAME_ID"], x["PLAYER_ID"]
+        home = "vs." in x["MATCHUP"]
+        matches = [
+            y
+            for y in boxes
+            if y["event_id"] == _EVENTS[gid]
+            and y["home"] == home
+            and _as_date(y["game_date"]) == _as_date(x["GAME_DATE"])
+            and (
+                "".join(name_tokens(x["PLAYER_NAME"])) == "".join(name_tokens(y["athlete_name"]))
+                or (pid, y["espn_athlete_id"]) == (1630787, 4066315)
+            )
+        ]  # Cameron / Cam McGriff
+        if len(matches) != 1 or matches[0]["nba_player_id"] not in (None, pid):
+            raise PreNbaError(f"ambiguous ESPN identity for {gid}/{pid}")
+        y = matches[0]
+        boxes.remove(y)
+        teams.setdefault((gid, home), set()).add((x["TEAM_ID"], y["team_espn_id"]))
+        minutes = _minutes(y["minutes"])
+        stats = {k.lower(): y[k.lower()] for k in GLEAGUE_COUNT_FIELDS}
+        if minutes is None or any(v is None or v < 0 for v in stats.values()):
+            raise PreNbaError("incomplete ESPN box")
+        kept.append(
+            dict(
+                season_end=2022,
+                season_type="regular-season",
+                game_date=x["GAME_DATE"],
+                game_id=gid,
+                team_id=x["TEAM_ID"],
+                player_id=pid,
+                minutes=minutes,
+                **stats,
+                observed_utc=max(obs["observed_utc"], y["observed_utc"], key=parse_utc),
+                received_utc=max(obs["received_utc"], y["received_utc"], key=parse_utc),
+                sha256=y["sha256"],
+            )
+        )
+        links.append(
+            dict(
+                game_id=gid,
+                player_id=pid,
+                event_id=y["event_id"],
+                athlete_id=y["espn_athlete_id"],
+                id_confirmed=y["nba_player_id"] is not None,
+                points_changed=x["PTS"] != y["pts"],
+            )
+        )
+    if boxes or len(teams) != 2 * len(_EVENTS) or any(len(v) != 1 for v in teams.values()):
+        raise PreNbaError("incomplete ESPN team alignment")
+    for (gid, _), pairs in teams.items():
+        team, _espn = next(iter(pairs))
+        if (
+            not 235
+            <= sum(r["minutes"] for r in kept if r["game_id"] == gid and r["team_id"] == team)
+            <= 245
+        ):
+            raise PreNbaError("invalid regulation minutes")
+    return kept, links
+
+
+def _recover_historical_log(
+    store: Path, rows: list[dict[str, Any]], espn: Path | None = None
+) -> dict[str, Any]:
     """Prefer a valid replacement. Otherwise quarantine entire games in the pinned object."""
     replacement = [
         r for r in rows if r["season_end"] == 2022 and r["season_type"] == "regular-season"
@@ -706,9 +803,15 @@ def _recover_historical_log(store: Path, rows: list[dict[str, Any]]) -> dict[str
         row.update(
             observed_utc=obs["observed_utc"], received_utc=obs["received_utc"], sha256=_REJECTED_SHA
         )
+    details: dict[str, Any] = {}
+    if espn is not None:
+        replacements, links = _replace_boxes(espn, excluded, obs)
+        rows.extend(replacements)
+        details.update(espn_archive_sha256=_ESPN_PIN, espn_links=links)
     rows.extend(kept)
     return {
-        "status": "partial",
+        **details,
+        "status": "partial" if espn is None else "supplemented",
         "source_sha256": _REJECTED_SHA,
         "source_rows": len(source),
         "recovered_rows": len(kept),
@@ -850,11 +953,14 @@ def build(
     gleague_store: Path | None,
     appearances: Path | None,
     recover_2021_22: bool = False,
+    espn_replacements: Path | None = None,
     pins: Mapping[tuple[str, int], tuple[str, int, int]] = MIRROR_PINS,
 ) -> dict[str, Any]:
     """Write the requested tables and ``coverage.json`` into a new directory."""
     if output.exists():
         raise PreNbaError(f"output already exists: {output}")
+    if espn_replacements and not recover_2021_22:
+        raise PreNbaError("ESPN replacements require --recover-2021-22")
     if recover_2021_22 and gleague_store is None:
         raise PreNbaError("recovery requires a G League store")
     if mirror_dir is None and gleague_store is None:
@@ -899,7 +1005,9 @@ def build(
         if gleague_store is not None:
             g_rows = read_gleague_rows(gleague_store)
             if recover_2021_22:
-                record["recovery_2021_22"] = _recover_historical_log(gleague_store, g_rows)
+                record["recovery_2021_22"] = _recover_historical_log(
+                    gleague_store, g_rows, espn_replacements
+                )
             if not g_rows:
                 raise PreNbaError("no valid G League observations in store")
             _write_parquet(
@@ -961,6 +1069,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Recover pinned log excluding five incomplete games",
     )
+    b.add_argument(
+        "--espn-replacements", type=Path, help="Pinned ESPN boxes for five quarantined games"
+    )
     b.add_argument("--appearances", type=Path, default=None)
 
     args = parser.parse_args(argv)
@@ -995,6 +1106,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         gleague_store=args.gleague_store,
         appearances=args.appearances,
         recover_2021_22=args.recover_2021_22,
+        espn_replacements=args.espn_replacements,
     )
     print(json.dumps(record, indent=2, sort_keys=True, default=str))
     return 0
