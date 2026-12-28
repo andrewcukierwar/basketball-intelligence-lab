@@ -327,6 +327,6 @@ def test_the_trial_command_runs_once_from_its_folders(monkeypatch, tmp_path):
     said = json.loads(out.read_text())
     assert said["evidence"] == "prospective" and said["scheduled_games"] == 12
     assert said["receipts"]["t30"]["reasons"] == {"no receipt": 12}
-    assert said["result"] == "inconclusive: not enough paired games"
+    assert said["result"] == "inconclusive: no forecasts"
     with pytest.raises(FileExistsError):
         s.main(command)
