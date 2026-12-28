@@ -96,7 +96,9 @@ def main() -> None:
         at = datetime.fromisoformat(said["lineups"]["observed_utc"])
         for team, five in said["fives"].items():
             lists = {"fives": five}
-            if "inactive" in said:  # receipts before #987 did not carry the list
+            # Receipts before #987 did not carry the list. An empty one is left out too: the live job
+            # writes it both for nobody and for a list that it did not get.
+            if said.get("inactive", {}).get(team):
                 lists["inactive"] = said["inactive"][team]
             for kind, ids in lists.items():
                 news.append(
@@ -119,8 +121,10 @@ def main() -> None:
                 seen[f"{kind} by {label}"][found.state] += 1
                 unresolved |= set(found.unresolved)
                 at[f"{kind} {label}"] = found  # type: ignore[index]
-        for old, new in changes(at["status t30"], at["status tip"]).values():  # type: ignore[index]
-            moved[f"{old} -> {new}"] += 1
+        reports = at["status t30"], at["status tip"]  # type: ignore[index]
+        if all(r.state in ("listed", "empty") for r in reports):
+            for old, new in changes(*reports).values():
+                moved[f"{old} -> {new}"] += 1
         out = {e.player_id for e in at["inactive tip"].entries}  # type: ignore[index]
         final = {e.player_id: e.value for e in at["status t30"].entries}  # type: ignore[index]
         for p in out:

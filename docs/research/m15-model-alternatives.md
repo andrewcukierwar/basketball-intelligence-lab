@@ -14,18 +14,19 @@ The unchanged head scores 13.1843 on margin and 18.3255 on total in the regular 
 | Nine tactical matchups | **+0.0147 [+0.0016, +0.0281]** | +0.010 [−0.016, +0.039] | 0 of 3 |
 | Fixed 50/50 blend with JALEN v1 | −0.0276 [−0.0550, −0.0010] | – | 2 of 3 |
 | Learned blend with JALEN v1 | −0.0223 [−0.0523, +0.0072] | – | 2 of 3 |
+| Learned blend with own arm | +0.0012 [−0.0185, +0.0219] | – | 1 of 3 |
 | Learned blend with JALEN v1 and own arm | −0.0269 [−0.0574, +0.0032] | – | 2 of 3 |
 
 **No arm passes its rule.**
 
 - **Schedule.** Direction adds nothing beyond rest, back-to-backs and miles. The body clock could hardly show anything: under the assumed one hour a day, a team is out of step in about 1% of games. Arrival times are assumed, not known.
-- **Monthly refits** change the regular season by almost nothing. Playoff totals improved by 0.117 [−0.200, −0.042]. The rule covers the regular season only, so this is a lead for its own registered test, not a result.
-- **Win calibration.** A learned slope and home shift made log loss worse, by 0.0005 [+0.0002, +0.0009]. The home side's chance was 1.0 point too high on average, but the sign changed from season to season (+2.9, −1.5, +1.7), so past seasons do not correct it.
+- **Monthly refits** change the regular season by almost nothing. Log loss was level (−0.0001 [−0.0003, +0.0001]). Playoff totals improved by 0.117 [−0.200, −0.042]. The rule covers the regular season only, so this is a lead for its own registered test, not a result. Among the other arms, playoff totals got worse with tactics (+0.194 [+0.011, +0.387]) and with density (+0.021 [+0.004, +0.035]).
+- **Win calibration.** A learned slope and home shift made log loss worse, by 0.0005 [+0.0002, +0.0009], and Brier by 0.0002. The home side's chance was 1.0 point too high on average, but the sign changed from season to season (+2.9, −1.5, +1.7), so past seasons do not correct it.
 - **Tactical matchups** hurt margin forecasts. The head's own nine interactions added nothing either (#1016). Switch and drop coverage has no source.
-- **The own arm**, team strength from final margins alone, scores 13.77. Its errors correlate 0.958 with the head's, and blends give it about no weight.
-- **Learned weights do not beat 50/50** (+0.005 [−0.005, +0.017]). They land near half and half.
+- **The own arm**, team strength from final margins alone, scores 13.77. Its errors correlate 0.958 with the head's, and blends give it no positive weight to speak of: +0.02, −0.04 and −0.03 beside the head, −0.06 to −0.13 beside both.
+- **Learned weights do not beat 50/50** (+0.005 [−0.005, +0.017]). For 2021–22 they were 0.60 and 0.36, fitted on JALEN's first three seasons. After that they land near half and half.
 
-What still helps is JALEN v1, by about 0.03 points. That is the arm already registered in the trial.
+What still helps on average is JALEN v1, by about 0.03 points, though not in 2023–24 (+0.008). That is the arm already registered in the trial.
 
 A possession simulator, a lineup-first model and a player-scoring model were not built. Each is a project of its own, and the results above give no sign that a further arm on the same data would add much.
 

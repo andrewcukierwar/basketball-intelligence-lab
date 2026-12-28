@@ -77,6 +77,30 @@ def test_sources_that_disagree():
     assert ask([official, says(before=60, source="C")]).state == "listed"  # the same words
 
 
+def test_one_source_cannot_take_back_the_word_of_another():
+    official = says(before=60)
+    other = says(before=50, source="C", entries=(Entry("A", 1, "available"),))
+    gone = withdraw(other, at(30), at(29))
+    found = ask([official, other, gone])
+    assert found.bulletin == official and found.others == (gone,)
+    rumour = says(before=70, source="B", rank="reporter")
+    assert ask([rumour, says(), withdraw(says(), at(9), at(8))]).bulletin == rumour
+
+
+def test_a_conflict_does_not_depend_on_who_was_saved_first():
+    one = says(before=60, saved=at(58))
+    two = says(before=60, saved=at(57), source="C", entries=(Entry("A", 1, "available"),))
+    assert ask([one, two]).state == "conflict"
+    assert ask([one, two], 57.5).bulletin == one  # the other was not saved yet
+
+
+def test_only_lists_can_be_compared():
+    for other in (ask([]), ask([says("pending")]), ask([withdraw(says(), at(9), at(8))])):
+        with pytest.raises(ValueError, match="no list"):
+            changes(ask([says()]), other)
+    assert changes(ask([says()]), ask([says("empty")])) == {"1": ("out", "-")}
+
+
 def test_a_name_that_fits_nobody_is_shown():
     assert ask([says(entries=(Entry("X", None, "out"),))]).unresolved == ("X",)
 

@@ -2,7 +2,7 @@
 
 ## Which inputs are really there
 
-`scripts/m15_lineage.py` traces the 38 skill inputs that reach a forecast: those of the head and those of the two learned rating priors. The builder writes a missing value as zero, so the script repeats that step without it and counts the rows with positive T−30 minutes. The full table by season and phase is [m15-feature-lineage.csv](m15-feature-lineage.csv).
+`scripts/m15_lineage.py` traces the 38 skill inputs that reach a forecast: those of the head and those of the two learned rating priors. The builder writes a missing value as zero, so the script repeats that step without it and counts the rows with positive T−30 minutes (bundle `check-1000-82e80533`). The full table by season and phase is [m15-feature-lineage.csv](m15-feature-lineage.csv).
 
 Share of regular-season player-games with a missing value:
 
@@ -17,13 +17,14 @@ Share of regular-season player-games with a missing value:
 | G League | 79–97% | 81% |
 | EuroLeague | 98–100% | 99.5% |
 
-- **No input collapsed this season.** Every joined player had a rating.
+- **None of these inputs collapsed this season.** Every joined player had a rating.
+- **Draft strength is the exception.** The builder gives an undrafted player and one whom its draft file lacks the same zero, so its missing share is blank in the table. Zeros rose to 29% of rows, from 16–24% before: gap 2 below.
 - Missing tracking values mean a rookie or a player without minutes last season. The head reads them as average.
 - Box-outs do not exist before 2017–18. The G League peak of 96.5% is 2022–23, from the lost 2021–22 season. A repaired copy exists and is not used (#1003).
 
 ## Two gaps to act on
 
-**1. Hustle and shot-clock data stop without a word.** Both come from files built by hand on December 25. They hold 452 of 465 games, up to December 23. A daily run from January 1 would keep reading them while deflections, screens, contests, box-outs and late-clock shots slowly turn into zeros. As a test, the files were stopped on 2024-01-01 with the ratings unchanged. H2 margins then moved by 0.11 points on average from February to April and 0.73 at most. RMSE rose by 0.006 [−0.005, +0.016], so there is no clear loss. The builder now counts the missing games, prints a warning and records them as `source_gaps` in `upstream.json`. Refreshing the files daily still needs a job.
+**1. Hustle and shot-clock data stop without a word.** Both come from files built by hand on December 25. They hold 452 of 465 games, up to December 23. A daily run from January 1 would keep reading them while deflections, screens, contests, box-outs and late-clock shots slowly turn into zeros. As a test, `scripts/m15_stopped_sources.py` stops the files on 2024-01-01 with the ratings unchanged. H2 margins then moved by 0.11 points on average from February to April and 0.73 at most. RMSE rose by 0.006 [−0.005, +0.016], so there is no clear loss. The builder now counts the missing games, prints a warning and records them as `source_gaps` in `upstream.json`. Refreshing the files daily still needs a job.
 
 **2. The 2026 draft class is rated as undrafted.** RATING_RESULT
 

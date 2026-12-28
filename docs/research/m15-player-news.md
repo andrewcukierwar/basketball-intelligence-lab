@@ -6,7 +6,8 @@
 
 - Only bulletins **saved before the cutoff** count. A published time alone is not proof. It can be allowed for studies of old seasons, and the answer says so.
 - **Missing, pending, empty, withdrawn and listed are different answers.** Only `empty` means that nobody is out. The live tip-off job treats a missing inactive list as an empty one. That file is pinned, so this is left for the maintainer.
-- The higher-ranked source wins, then its newest bulletin. Other sources that disagree are shown. Two different bulletins of equal rank and time are a conflict and name nobody.
+- Each source counts with its newest bulletin. A source that takes its word back drops out unless nobody else speaks. Then the higher rank wins, then the later publication. Others that disagree are shown. Two different bulletins of equal rank and publication time are a conflict and name nobody.
+- Two answers can be compared only if both are lists.
 - A minutes cap needs a number that the source states. An inferred limit cannot carry one.
 
 Nothing uses the module yet. It changes no forecast.
@@ -25,7 +26,7 @@ Nothing uses the module yet. It changes no forecast.
 - Receipts carry the inactive list only since the reinstall of December 26, so 26 is not a rate of the source.
 - After T−30 the reports changed five times, each from questionable to available. Nobody was newly ruled out.
 - Of 125 officially inactive players, the T−30 report had listed 114 as out. It did not mention the other 11.
-- Every printed name matched one player.
+- Every printed name matched one player. An empty inactive list in a receipt would count as missing, because the job cannot tell the two apart. None occurred.
 
 Three days are too few for a rate. No playoff games have been covered.
 

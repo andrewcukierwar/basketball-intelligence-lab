@@ -1,4 +1,4 @@
-feature,used_by,season_end,phase,player_games,missing_pct,true_zero_pct,distinct_values
+feature,used_by,season_end,phase,player_games,missing_pct,zero_pct,distinct_values
 box_out36,tracking prior,2017,playoffs,2269,100.0,0.0,0
 box_out36,tracking prior,2017,regular,35862,100.0,0.0,0
 box_out36,tracking prior,2018,playoffs,2386,0.0,1.6,1799
@@ -230,27 +230,27 @@ deflections,head + tracking prior,2025,regular,32720,0.7,1.9,25987
 deflections,head + tracking prior,2026,playoffs,2546,0.0,0.1,1991
 deflections,head + tracking prior,2026,regular,31815,0.1,1.1,26317
 deflections,head + tracking prior,2027,regular,13160,1.5,2.1,10458
-draft_strength,rookie prior,2017,playoffs,2269,0.0,11.5,58
-draft_strength,rookie prior,2017,regular,35862,0.0,16.3,60
-draft_strength,rookie prior,2018,playoffs,2386,0.0,12.3,55
-draft_strength,rookie prior,2018,regular,37216,0.0,19.3,60
-draft_strength,rookie prior,2019,playoffs,2404,0.0,18.0,57
-draft_strength,rookie prior,2019,regular,37381,0.0,19.4,61
-draft_strength,rookie prior,2020,playoffs,2380,0.0,24.9,59
-draft_strength,rookie prior,2020,regular,27936,0.0,21.8,61
-draft_strength,rookie prior,2021,playoffs,2529,0.0,20.1,56
-draft_strength,rookie prior,2021,regular,29806,0.0,23.4,61
-draft_strength,rookie prior,2022,playoffs,2514,0.0,26.7,55
-draft_strength,rookie prior,2022,regular,33216,0.0,24.0,61
-draft_strength,rookie prior,2023,playoffs,2476,0.0,24.2,58
-draft_strength,rookie prior,2023,regular,32493,0.0,21.3,60
-draft_strength,rookie prior,2024,playoffs,2429,0.0,19.0,58
-draft_strength,rookie prior,2024,regular,33742,0.0,21.6,60
-draft_strength,rookie prior,2025,playoffs,2533,0.0,18.4,58
-draft_strength,rookie prior,2025,regular,32720,0.0,21.0,60
-draft_strength,rookie prior,2026,playoffs,2546,0.0,21.1,59
-draft_strength,rookie prior,2026,regular,31815,0.0,19.8,61
-draft_strength,rookie prior,2027,regular,13160,0.0,29.2,61
+draft_strength,rookie prior,2017,playoffs,2269,,11.5,58
+draft_strength,rookie prior,2017,regular,35862,,16.3,60
+draft_strength,rookie prior,2018,playoffs,2386,,12.3,55
+draft_strength,rookie prior,2018,regular,37216,,19.3,60
+draft_strength,rookie prior,2019,playoffs,2404,,18.0,57
+draft_strength,rookie prior,2019,regular,37381,,19.4,61
+draft_strength,rookie prior,2020,playoffs,2380,,24.9,59
+draft_strength,rookie prior,2020,regular,27936,,21.8,61
+draft_strength,rookie prior,2021,playoffs,2529,,20.1,56
+draft_strength,rookie prior,2021,regular,29806,,23.4,61
+draft_strength,rookie prior,2022,playoffs,2514,,26.7,55
+draft_strength,rookie prior,2022,regular,33216,,24.0,61
+draft_strength,rookie prior,2023,playoffs,2476,,24.2,58
+draft_strength,rookie prior,2023,regular,32493,,21.3,60
+draft_strength,rookie prior,2024,playoffs,2429,,19.0,58
+draft_strength,rookie prior,2024,regular,33742,,21.6,60
+draft_strength,rookie prior,2025,playoffs,2533,,18.4,58
+draft_strength,rookie prior,2025,regular,32720,,21.0,60
+draft_strength,rookie prior,2026,playoffs,2546,,21.1,59
+draft_strength,rookie prior,2026,regular,31815,,19.8,61
+draft_strength,rookie prior,2027,regular,13160,,29.2,61
 drb,head,2017,playoffs,2269,0.0,0.0,1804
 drb,head,2017,regular,35862,0.5,0.7,26133
 drb,head,2018,playoffs,2386,0.0,0.0,1812

@@ -2,6 +2,8 @@
 
 The builder writes a missing value as zero. This reruns its enrichment step without that, so that
 the two can be told apart, and counts the rows the head really uses (positive T-30 minutes).
+For draft strength the two cannot be told apart: the builder gives an undrafted player and one whom
+its draft file lacks the same zero. Its missing share is left blank.
 Run: ``python scripts/m15_lineage.py BUNDLE NEW_FOLDER OUT.csv``.
 """
 
@@ -20,6 +22,9 @@ from bil.models.apex.config import ROOKIE_GATED_COLS, TRACKING_CURATED_COLS
 from bil.models.apex_upstream import features
 
 ZEROED = re.compile(r"coalesce\((\w+),0\)::FLOAT")
+
+
+UNKNOWN = {"draft_strength"}  # zero is written inside the feature itself
 
 
 class KeepMissing:
@@ -75,8 +80,9 @@ def main() -> None:
         parts = [
             f"""SELECT '{c}' AS feature, '{use}' AS used_by, season_end,
                 if(playoffs, 'playoffs', 'regular') AS phase, count(*) AS player_games,
-                round(100 * avg(({c} IS NULL)::INT), 1) AS missing_pct,
-                round(100 * avg(coalesce({c} = 0, false)::INT), 1) AS true_zero_pct,
+                {"NULL" if c in UNKNOWN else f"round(100 * avg(({c} IS NULL)::INT), 1)"}::DOUBLE
+                    AS missing_pct,
+                round(100 * avg(coalesce({c} = 0, false)::INT), 1) AS zero_pct,
                 count(DISTINCT {c}) AS distinct_values
             FROM used GROUP BY ALL"""
             for c, use in chosen.items()

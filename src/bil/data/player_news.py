@@ -69,7 +69,11 @@ class Bulletin:
         ids = [e.player_id for e in self.entries if e.player_id is not None]
         if len(ids) != len(set(ids)):
             raise ValueError("a player is listed twice")
-        if self.kind == "fives" and self.entries and len(set(self.entries)) != 5:
+        if (
+            self.kind == "fives"
+            and self.entries
+            and not (len(self.entries) == len({e.name for e in self.entries}) == 5)
+        ):
             raise ValueError("a five must name five players")
         for e in self.entries:
             if self.kind == "status" and e.value not in STATUSES:
@@ -110,42 +114,41 @@ def known(
     cutoff: datetime,
     proof: Proof = "captured",
 ) -> Known:
-    """The best word before ``cutoff``: the highest rank, and of that source the newest bulletin.
+    """The best word before ``cutoff``.
 
-    Two different bulletins of equal rank and equal clocks are a ``conflict`` and name nobody.
+    First each source is reduced to its newest bulletin. A source that took its word back then drops
+    out, unless nobody else speaks. Of the others the highest rank wins, then the latest publication.
+    Different bulletins of equal rank and publication time are a ``conflict`` and name nobody.
     """
     if cutoff.utcoffset() is None:
         raise ValueError("the cutoff has no time zone")
-    usable = [
-        b
-        for b in news
-        if (b.game_id, b.team_id, b.kind) == (game_id, team_id, kind)
-        and (at := _clock(b, proof)) is not None
-        and at < cutoff
-    ]
-    if not usable:
+    by_source: dict[str, list[Bulletin]] = {}
+    for b in news:
+        at = _clock(b, proof)
+        if (b.game_id, b.team_id, b.kind) == (game_id, team_id, kind) and at and at < cutoff:
+            by_source.setdefault(b.source, []).append(b)
+    if not by_source:
         return Known("missing", proof=proof)
 
-    def newest(b: Bulletin) -> tuple[datetime, datetime]:
-        at = _clock(b, proof)
+    def said_at(b: Bulletin) -> datetime:
+        at = b.published_at or _clock(b, proof)
         assert at is not None
-        return b.published_at or at, at
+        return at
 
-    best = min(RANK[b.rank] for b in usable)
-    top = [b for b in usable if RANK[b.rank] == best]
-    last = max(newest(b) for b in top)
-    said = [b for b in top if newest(b) == last]
-    first = min(said, key=lambda b: (b.source, b.sha256))
-    if len({_content(b) for b in said}) > 1:
-        return Known("conflict", proof=proof, others=tuple(said))
-    latest: dict[str, Bulletin] = {}
-    for b in usable:
-        if b.source != first.source and (
-            b.source not in latest or newest(b) > newest(latest[b.source])
-        ):
-            latest[b.source] = b
-    others = tuple(latest[s] for s in sorted(latest) if _content(latest[s]) != _content(first))
-    return Known(first.state, first, proof, others)
+    latest: list[Bulletin] = []
+    for source in sorted(by_source):
+        held = by_source[source]
+        last = max((said_at(b), _clock(b, proof) or said_at(b)) for b in held)
+        latest += [b for b in held if (said_at(b), _clock(b, proof) or said_at(b)) == last]
+    standing = [b for b in latest if b.state != "withdrawn"] or latest
+    best = min(RANK[b.rank] for b in standing)
+    top = [b for b in standing if RANK[b.rank] == best]
+    newest = max(said_at(b) for b in top)
+    top = sorted((b for b in top if said_at(b) == newest), key=lambda b: (b.source, b.sha256))
+    if len({_content(b) for b in top}) > 1:
+        return Known("conflict", proof=proof, others=tuple(top))
+    others = tuple(b for b in latest if _content(b) != _content(top[0]))
+    return Known(top[0].state, top[0], proof, others)
 
 
 def _content(b: Bulletin) -> tuple[str, tuple[tuple[str, str, float], ...]]:
@@ -157,7 +160,13 @@ def _content(b: Bulletin) -> tuple[str, tuple[tuple[str, str, float], ...]]:
 
 
 def changes(before: Known, after: Known) -> dict[str, tuple[str, str]]:
-    """Players whose word changed between two cutoffs. ``-`` means not on the list."""
+    """Players whose word changed between two cutoffs. ``-`` means not on the list.
+
+    Both answers must be lists. A missing or pending one does not say that anybody was taken off.
+    """
+    for answer in (before, after):
+        if answer.state not in ("listed", "empty"):
+            raise ValueError(f"no list to compare: {answer.state}")
     was, now = (
         {str(e.player_id or e.name): e.value or "listed" for e in k.entries}
         for k in (before, after)
