@@ -1,6 +1,6 @@
 # Daily APEX inputs for 2026–27
 
-[Issue #996](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/996) adds the upstream stages for the [APEX v3 runner](apex-m16-v3-runner-and-prereg.md). The command builds research artifacts only. It does not install a job, enroll games, sign forecasts or change JALEN.
+[Issue #996](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/996) adds the upstream stages for the [APEX v3 runner](apex-m16-v3-runner-and-prereg.md). The command builds research artifacts only. [The daily job](#the-daily-job) runs it and seals forecasts. Neither enrolls games nor changes JALEN.
 
 ## Run from the repository
 
@@ -14,11 +14,13 @@ day=2026-12-27
 refresh="$disk/bil-live-865/runs/$day/refresh-20261227T160806Z"
 base="$disk/bil-nextgen-out/apex-upstream"
 bundle="$base/$day/$(basename "$refresh")"
+games="$base/$day/games"
+python -m bil.models.apex_upstream.sources games "$base/clone" "$games"
 python -m bil.models.apex_upstream \
   --day "$day" --live-refresh-dir "$refresh" \
   --snapshots "$HOME/Library/Application Support/Basketball Intelligence Lab/availability-55/snapshots" \
   --panels "$disk/bil-nextgen-out/phase3/panels" \
-  --ft-dir "$disk/bil-m15-out/splits-v5/ftaware/2026-27" \
+  --newcomers data/processed/m15-newcomers-2027-v1 --games "$games" \
   --coach-cache "$base/coaches" --out-dir "$bundle"
 python scripts/apex_daily_run.py replay --allow-authorized-2027 \
   --artifacts-dir "$bundle" --live-refresh-dir "$bundle/refresh" \
@@ -31,6 +33,34 @@ Use the same pair of directory arguments for the downstream T-30 and T-0 command
 
 - The builder checks the slate against team logs and the refresh digests, rejects incomplete game lengths, and excludes all stand-ins from box and possession history. The slate remains in the forecast schedule. For a neutral venue only, a missing box home flag uses the designated side from game context. Explicit conflicts stop the build. Box checks cannot independently certify every final score.
 - The historical source is `game-context-v4-coach-two-column-r3`. For missing live assignments the command captures the [SportsDataverse coach roster](https://github.com/sportsdataverse/sportsdataverse-data/releases/download/nba_stats_coaches/coaches_2027.parquet), including interim heads, and applies the latest snapshot published **before** each ET game date. Keep the cache across runs. Use `--offline-coaches` with previously captured snapshots to replay offline. A first run requires at least one eligible snapshot. Same-day releases become eligible the next day. A roster is evidence of the expected head coach, not game-night attendance. The context records the source and roster date. Missing observations use the last known team coach for minutes and the runner's own forward carry for H4.
-- Minutes use prior-season training, up to 40 prior games per coach, and a T-30 report cutoff. For availability snapshots both publication and capture must meet the cutoff. The player pool uses pre-tip candidates, prior appearances within 450 days and draft cohorts. Only the prior roster and available draft cohorts set the daily enrichment scale. A late report can add candidates without moving the scale for earlier tips. The pinned draft history ends with the 2025 draft, so 2026 rookies enter through the other candidate sources. The daily ratings engine emits snapshots before absorbing that day's play. Historical possession panels are copied into the bundle. Live games prefer FT-aware possessions, then reviewed stints. Missing PBP games can still have box history and forecasts. The shot-quality fallback is selected per game. Through 2004–05, the final weekly block includes all seven days. This recovers 16 playoff games skipped in the earlier research script. These input changes mean historical outputs can differ from the published retrospective study.
+- Minutes use prior-season training, up to 40 prior games per coach, and a T-30 report cutoff. For availability snapshots both publication and capture must meet the cutoff. The player pool uses pre-tip candidates, prior appearances within 450 days and draft cohorts. Only the prior roster and available draft cohorts set the daily enrichment scale. A late report can add candidates without moving the scale for earlier tips. The frozen draft, combine and player tables end with the 2025 class. `--newcomers` adds the 2026 class (60 picks, 78 combine rows) and the position and height of 77 players whom the player index lacks. The daily ratings engine emits snapshots before absorbing that day's play. Historical possession panels are copied into the bundle. Without `--ft-dir`, the FT-aware split of this season is made from the refresh itself in under a second. It gives the same weights as the frozen split for all 442 games that both hold. A given `--ft-dir` is used first, then reviewed stints. Missing PBP games can still have box history and forecasts. The shot-quality fallback is selected per game. Through 2004–05, the final weekly block includes all seven days. This recovers 16 playoff games skipped in the earlier research script. These input changes mean historical outputs can differ from the published retrospective study.
 - Publication requires 240 minutes on both sides, no stand-in labels, varying coach features and one matching player rating, team residual and enrichment row per projected player. A successful build publishes the whole directory and `upstream.json` together. Choose a new target for every run.
-- The original signed baseline and 19 pinned files remain unchanged. Its description of external builders reflects the baseline date. The enrollment-eve Git commit covers the new package. Keep the daily builder and artifact hashes alongside any later receipts. The enrollment-eve re-pin remains a separate operation under the original protocol.
+- The signed baseline of December 27 pins an earlier protocol version and is replaced by the enrollment freeze, which pins this builder too (ADR-0145). Keep the daily builder and artifact hashes alongside any later receipts. The enrollment-eve re-pin remains a separate operation under the original protocol.
+
+## Fresh source files
+
+Hustle and shot-clock data used to be frozen files that ended in December. `sources games` now builds this season's rows again from the publisher's GitHub repository, with the code that made the frozen tables. It takes about 13 seconds and contacts no NBA host. On December 28 it reproduced every one of the 443,087 old hustle rows and 3,000,111 old shots, and covered all 478 games. The builder and the game model both read the new files.
+
+`sources newcomers` was run once, on December 28. It needs no second run unless a player without a position or height matters.
+
+If the fetch fails, the job uses the newest earlier files and says so. `upstream.json` lists under `source_gaps` how many games lack each source.
+
+## The daily job
+
+`python -m bil.models.apex_upstream.live CONFIG` runs every five minutes and does whatever is due:
+
+| When | What | Time |
+|---|---|---:|
+| After the live runner's first finished pass | Source files, coach release and a whole bundle | about 25 min |
+| 45 minutes before each tip | Minutes, features and forecasts again from the newest injury reports and JALEN pass, with the morning's ratings. Only the due games are sealed | about 3 min |
+| When starting fives, scratches or the paired JALEN forecast change | The T−0 forecast | seconds |
+
+- **Every group of tips gets its own receipt.** The [receipt rule](../agent-runs/2026-12-28-m15-receipt-admission.md) admits a T−30 receipt signed 25 to 60 minutes before tip. A wave starts at 45 minutes, so four more tries fit before the window closes.
+- A wave waits up to ten minutes for a live pass that is late, then uses the last finished one.
+- Ratings depend only on completed games. If a result comes in after the morning, the bundle is made again when no tip is near. Otherwise `ratings_know_every_game` is false in the wave's record.
+- A player who joins the slate after the morning has no rating. The game model uses its default for unknown players, and `players_without_rating` counts them.
+- Receipts are signed in `staging` and copied to `store`, which never replaces a file. A game that was not sealed in time stays missing.
+- Bundles are dropped after three days. Receipts, minutes of each wave and `upstream.json` stay.
+- A failure ends the run with status 1, which the ops watchdog reports. `status.json` holds the last error.
+
+`scripts/install_apex_live_launchd.sh --config ABS --revision REV --install` installs it in a worktree of its own. The config is a JSON object with the paths named in `live.Config`. To stop it: `launchctl bootout gui/$(id -u)/com.basketball-intelligence-lab.apex-live`.

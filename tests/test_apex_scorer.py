@@ -44,13 +44,40 @@ def primary(t):
 
 def test_results_follow_the_registered_gates():
     result, found = primary(table(gain=0.1))
-    assert result == "meets the registered gates" and found["failed_gates"] == []
-    result, found = primary(table(gain=0.003))  # a real but small gain
-    assert result == "better than the control, but fails a registered gate"
-    assert "relative_improvement_below_1pct" in found["failed_gates"]
-    assert primary(table(gain=0.0))[0] == "inconclusive"
+    assert result == s.PASSED and found["failed_gates"] == [] and found["better_beyond_chance"]
+    result, found = primary(table(gain=0.003))  # far less than the 1% that version 1 asked for
+    assert result == s.PASSED
+    result, found = primary(table(gain=0.0))  # the same forecast is not better
+    assert result == "inconclusive" and found["failed_gates"] == ["lower_rmse"]
     assert primary(table(gain=-0.1))[0] == "worse than the control"
     assert primary(table(n=490, gain=0.1))[0] == "inconclusive: not enough paired games"
+
+
+def test_a_lower_rmse_is_not_enough_when_a_loss_stays_possible():
+    t = table(gain=0.0)
+    noise = np.random.default_rng(3).normal(0, 4, len(t))
+    t["t30_apex_ens_v1_margin"] += noise + 0.12 * (t.margin - t.t30_jalen_v1_margin)
+    t["t30_apex_ens_v1_margin"] -= 0.05 * noise
+    result, found = primary(t)
+    low, high = found["rmse_ci95"]
+    assert high - low > 0.1
+    assert (result == s.PASSED) == (found["rmse_difference"] < 0 and high < 0.05)
+    t = table(gain=0.1)
+    t["t30_apex_ens_v1_prob"] = 0.999  # a good margin with a careless probability
+    result, found = primary(t)
+    assert result == "inconclusive" and found["failed_gates"] == ["log_loss_loss_excluded"]
+    t = table(gain=0.1)
+    t[["margin", "t30_jalen_v1_margin"]] -= 2.0
+    t["t30_apex_ens_v1_margin"] -= 0.5
+    assert "mean_margin_error" in primary(t)[1]["failed_gates"]
+
+
+def test_h2_counts_only_after_the_blend():
+    t = table(gain=0.1)
+    assert s.score(t)["results"] == {"apex_ens_v1": s.PASSED, "apex_h2": s.PASSED}
+    t["t30_apex_ens_v1_margin"] = t.t30_jalen_v1_margin
+    found = s.score(t)["results"]
+    assert found["apex_ens_v1"] == "inconclusive" and "does not count" in found["apex_h2"]
 
 
 def test_missing_forecasts_lower_the_coverage():
@@ -152,9 +179,11 @@ def test_quotes_must_be_of_one_book_and_of_their_clock(tmp_path):
 
 def test_totals_need_a_sealed_control():
     t = table(n=30)
-    assert isinstance(s.totals(t, None)["against_m12_totals_full"], str)
-    control = pd.DataFrame({"game_id": t.game_id, "control": t.total})
-    assert s.totals(t, control)["against_m12_totals_full"]["difference"] > 0
+    assert isinstance(s.totals(t)["against_m12_totals_full"], str)
+    t["t30_m12_totals_full"] = t.total
+    t.loc[0, "t30_m12_totals_full"] = np.nan
+    found = s.totals(t)["against_m12_totals_full"]
+    assert found["n"] == 29 and found["difference"] > 0
 
 
 def window():
@@ -252,8 +281,9 @@ def test_power_grows_with_the_gain(tmp_path, capsys):
     found = s.power(t, 15, draws=2000)
     assert found["trial_games"] == pytest.approx(15 * 49, rel=0.02)
     chance = found["chance_of_passing"]
-    assert chance["0.0"]["margin_gates"] < 0.02 < 0.9 < chance["0.3"]["margin_gates"]
-    assert all(c["all_gates"] <= c["margin_gates"] for c in chance.values())
+    assert chance["-0.1"]["rmse_gates"] < 0.05 < 0.9 < chance["0.2"]["rmse_gates"]
+    assert all(c["all_gates"] <= c["rmse_gates"] for c in chance.values())
+    assert s.power(t, 15, "apex_h2", 2000)["margins"]["rmse_points"] == 0.10
     f = t.assign(
         game_id_str=t.game_id, game_date=pd.to_datetime(t.day), is_playoffs=False, is_standin=False,
         apex_ens_v1_margin=t.t30_apex_ens_v1_margin, apex_ens_v1_prob=t.t30_apex_ens_v1_prob,

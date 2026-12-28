@@ -37,10 +37,7 @@ import pandas as pd  # type: ignore[import-untyped]
 
 from bil.evaluation import apex_admission as admission
 from bil.evaluation.m12_preregistration import (
-    CONTRACT_FLOOR_POINTS,
-    MAX_ABS_HOME_WIN_BIAS,
     MAX_ABS_MEAN_MARGIN_ERROR,
-    MAX_WIN_LOGLOSS_DEGRADATION,
     MIN_PAIRED_COVERAGE,
     score_sealed_forecasts,
 )
@@ -49,16 +46,17 @@ from bil.models.apex import preregistration
 from bil.models.apex.preregistration import (
     MIN_NONEMPTY_WEEKS,
     MIN_PAIRED_GAMES,
+    NON_INFERIORITY,
     WINDOW_END_ET,
     WINDOW_START_ET,
 )
-from bil.models.m12_frozen_candidate import BOOTSTRAP_DRAWS, BOOTSTRAP_SEED, MIN_REL_IMPROVEMENT
+from bil.models.m12_frozen_candidate import BOOTSTRAP_DRAWS, BOOTSTRAP_SEED
 
-VERSION = "apex-scorer-v1"
+VERSION = "apex-scorer-v2"
 ROOT = Path(__file__).resolve().parents[3]
 WINDOW = (date.fromisoformat(WINDOW_START_ET), date.fromisoformat(WINDOW_END_ET))
 PRIMARY = ("t30", "apex_ens_v1", "jalen_v1")
-# (clock, candidate, control). Only the first one decides; the others are described.
+# (clock, candidate, control). The first two are registered, in this order. The others are described.
 CONTRASTS = (
     PRIMARY,
     ("t30", "apex_h2", "jalen_v1"),
@@ -67,6 +65,7 @@ CONTRASTS = (
 )
 ARMS = ("apex_ens_v1", "apex_h2", "jalen_v1")
 CLOCKS = ("t30", "t0")
+PASSED = "meets the registered gates"
 LINE_CLOCKS = ("open", "t30", "close")
 SAME_CLOCK = {("t30", "t30"), ("t0", "close")}  # the closing line is the nearest to T−0
 MOVED = 0.25  # points; a game whose blend moved more than this between the clocks had news
@@ -95,6 +94,7 @@ def from_receipts(folders: Mapping[str, Path], schedule: Mapping[str, admission.
             "jalen_v1_margin": "t30_jalen_v1_margin",
             "jalen_v1_prob": "t30_jalen_v1_prob",
             "apex_total": "t30_apex_total",
+            admission.TOTALS: "t30_m12_totals_full",
         },
         "t0": {
             "ens_v1_margin": "t0_apex_ens_v1_margin",
@@ -256,22 +256,28 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
     finals = {g: {"margin": m} for g, m in zip(pair.game_id, pair.margin, strict=True)}
     said = score_sealed_forecasts(rows, finals, control_arms=(control,), expected_games=len(table))
     found = said["contrasts_vs_controls"][f"{candidate}_minus_{control}"]
-    # That scorer asks for 20 weeks, the count of an earlier trial. This one registered 13.
-    reasons = [r for r in found["gate_reasons"] if r != "fewer_than_20_nonempty_weeks"]
+    # That scorer still judges by the gates of an earlier trial. This one has its own (ADR-0145).
+    margins = NON_INFERIORITY[candidate]
+    low, high = found["delta_rmse_ci95"] or (None, None)
+    worst = (found["delta_log_loss_ci95"] or (None, None))[1]
+    bias = found["safeguards_on_paired_subset"]["mean_margin_error"]
+    gates = {
+        "lower_rmse": found["delta_rmse"] < 0,
+        "rmse_loss_excluded": high is not None and high < margins["rmse_points"],
+        "log_loss_loss_excluded": worst is not None and worst < margins["log_loss"],
+        "mean_margin_error": abs(bias) <= MAX_ABS_MEAN_MARGIN_ERROR,
+    }
     enough = {
         "weeks": found["n_nonempty_weeks"] >= MIN_NONEMPTY_WEEKS,
         "paired_games": len(pair) >= MIN_PAIRED_GAMES,
         "coverage": len(pair) / len(table) >= MIN_PAIRED_COVERAGE,
     }
-    low, high = found["delta_rmse_ci95"] or (None, None)
     if not all(enough.values()):
         result = "inconclusive: not enough paired games"
-    elif not reasons:
-        result = "meets the registered gates"
+    elif all(gates.values()):
+        result = PASSED
     elif low is not None and low > 0:
         result = "worse than the control"
-    elif high is not None and high < 0:
-        result = "better than the control, but fails a registered gate"
     else:
         result = "inconclusive"
     return {
@@ -281,10 +287,11 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
         "scheduled_games": len(table),
         "coverage": len(pair) / len(table),
         "sample_gates": enough,
-        "failed_gates": reasons,
+        "failed_gates": [name for name, held in gates.items() if not held],
+        "better_beyond_chance": high is not None and high < 0,
         "rmse_difference": found["delta_rmse"],
         "rmse_ci95": [low, high],
-        "rmse_reduction_needed": found["required_reduction_points"],
+        "margins": margins,
         "log_loss_difference": found["delta_log_loss"],
         "log_loss_ci95": found["delta_log_loss_ci95"],
         "safeguards": found["safeguards_on_paired_subset"],
@@ -292,8 +299,8 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
     }
 
 
-def totals(table: Any, control: Any | None) -> dict[str, Any]:
-    """The registered totals arm. Its control needs its own sealed forecasts, which may be absent."""
+def totals(table: Any) -> dict[str, Any]:
+    """The registered totals arm. Its control is sealed in the same receipt when it was made."""
     have = table.dropna(subset=["t30_apex_total", "total"])
     error = have.t30_apex_total - have.total
     out: dict[str, Any] = {
@@ -303,11 +310,13 @@ def totals(table: Any, control: Any | None) -> dict[str, Any]:
         "bias": float(error.mean()) if len(have) else None,
         "against_m12_totals_full": "no forecasts of the registered control",
     }
-    if control is not None:
-        both = have.merge(control, on="game_id", validate="one_to_one").dropna(subset=["control"])
+    if "t30_m12_totals_full" in have and have.t30_m12_totals_full.notna().any():
+        both = have.dropna(subset=["t30_m12_totals_full"])
         out["against_m12_totals_full"] = interval(
-            both.t30_apex_total - both.total, both.control - both.total, _weeks(both.day)
-        ) | {"control_receipts": "not checked by this scorer"}
+            both.t30_apex_total - both.total,
+            both.t30_m12_totals_full - both.total,
+            _weeks(both.day),
+        )
     return out
 
 
@@ -423,19 +432,27 @@ def _against_moneyline(pair: Any, column: str) -> dict[str, Any]:
 # --- Everything -------------------------------------------------------------------------------------
 
 
-def score(table: Any, *, quotes: Any | None = None, control: Any | None = None) -> dict[str, Any]:
+def score(table: Any, *, quotes: Any | None = None) -> dict[str, Any]:
     if table.game_id.duplicated().any():
         raise ValueError("a game is listed twice")
     found = {f"{c}:{a}-{b}": contrast(table, c, a, b) for c, a, b in CONTRASTS}
     first = f"{PRIMARY[0]}:{PRIMARY[1]}-{PRIMARY[2]}"
+    results, before = {}, True
+    for arm in NON_INFERIORITY:  # in the registered order
+        said = found[f"{PRIMARY[0]}:{arm}-{PRIMARY[2]}"].get("result", "inconclusive: no forecasts")
+        passed = said == PASSED
+        if passed and not before:
+            said = "meets its gates, but an earlier arm did not, so it does not count"
+        results[arm], before = said, before and passed
     out: dict[str, Any] = {
         "version": VERSION,
         "scheduled_games": len(table),
         "finals": int(table.margin.notna().sum()),
         "primary": first,
-        "result": found[first].get("result", "inconclusive: no forecasts"),
+        "result": results[PRIMARY[1]],
+        "results": results,
         "contrasts": found,
-        "totals": totals(table, control),
+        "totals": totals(table),
         "tipoff_against_t30": clocks(table),
         "by_month": {},
     }
@@ -452,21 +469,21 @@ def score(table: Any, *, quotes: Any | None = None, control: Any | None = None) 
     return out
 
 
-def power(table: Any, weeks: int, draws: int = 20_000) -> dict[str, Any]:
-    """How often the primary test would pass for a true gain, by resampling whole past weeks.
+def power(table: Any, weeks: int, arm: str = PRIMARY[1], draws: int = 20_000) -> dict[str, Any]:
+    """How often ``arm`` would pass for a true gain in RMSE, by resampling whole past weeks.
 
-    A trial is ``weeks`` past weeks drawn with replacement. Its RMSE difference is shifted so that
-    the mean gain is the one asked for; the two forecasts stay as close to each other as they were,
-    and the win probabilities stay as they were. The weekly interval uses the linearized standard
-    error of each drawn trial.
+    A trial is ``weeks`` past weeks drawn with replacement. Its RMSE and log-loss differences are
+    shifted so that their means are the ones asked for; the two forecasts stay as close to each other
+    as they were. The log-loss gain is taken in the proportion of the two margins. The weekly intervals
+    use the linearized standard errors of each drawn trial.
     """
-    names = ["t30_apex_ens_v1_margin", "t30_jalen_v1_margin", "margin"]
-    pair = table.dropna(subset=names)
-    a, b = pair[names[0]] - pair.margin, pair[names[1]] - pair.margin
-    week = _weeks(pair.day)
+    margins, control = NON_INFERIORITY[arm], PRIMARY[2]
+    pair = table.dropna(subset=[f"t30_{arm}_margin", f"t30_{control}_margin", "margin"])
+    a, b = (pair[f"t30_{x}_margin"] - pair.margin for x in (arm, control))
     win = (pair.margin > 0).to_numpy()
-    p = [pair[f"t30_{arm}_prob"].to_numpy() for arm in PRIMARY[1:]]
+    p = [pair[f"t30_{x}_prob"].to_numpy() for x in (arm, control)]
     loss = [-np.log(np.where(win, x, 1 - x)) for x in p]
+    week = _weeks(pair.day)
     values = np.column_stack([np.ones(len(a)), a**2, b**2, loss[0] - loss[1], a, p[0] - win])
     _, at = np.unique(week, return_inverse=True)
     sums = np.stack([np.bincount(at, v) for v in values.T], axis=1)
@@ -477,35 +494,32 @@ def power(table: Any, weeks: int, draws: int = 20_000) -> dict[str, Any]:
     n = total[:, 0]
     mean = total / n[:, None]
     ra, rb = np.sqrt(mean[:, 1]), np.sqrt(mean[:, 2])
-    pull = (
-        (trial[..., 1] - mean[:, [1]] * trial[..., 0]) / (2 * ra[:, None])
-        - (trial[..., 2] - mean[:, [2]] * trial[..., 0]) / (2 * rb[:, None])
-    ) / n[:, None]
-    error = np.sqrt((pull**2).sum(axis=1) * weeks / (weeks - 1))
-    safe = {
-        "log_loss": mean[:, 3] <= MAX_WIN_LOGLOSS_DEGRADATION,
-        "mean_margin_error": np.abs(mean[:, 4]) <= MAX_ABS_MEAN_MARGIN_ERROR,
-        "home_win_bias": np.abs(mean[:, 5]) <= MAX_ABS_HOME_WIN_BIAS,
-    }
-    every = np.stack(list(safe.values())).all(axis=0)
+    pull = [
+        (trial[..., k] - mean[:, [k]] * trial[..., 0]) / (scale * n)[:, None]
+        for k, scale in ((1, 2 * ra), (2, 2 * rb), (3, np.ones(draws)))
+    ]
+    wide = [1.959964 * np.sqrt((x**2).sum(axis=1) * weeks / (weeks - 1))
+            for x in (pull[0] - pull[1], pull[2])]  # fmt: skip
+    level = np.abs(mean[:, 4]) <= MAX_ABS_MEAN_MARGIN_ERROR
     past = interval(a, b, week)
     chance = {}
-    for gain in sorted({0.0, 0.05, 0.1, 0.15, 0.2, 0.3, round(-past["difference"], 4)}):
+    for gain in sorted({-0.1, -0.05, 0.0, 0.05, 0.1, 0.15, 0.2, round(-past["difference"], 4)}):
         delta = ra - rb - float((ra - rb).mean()) - gain
-        margin = (-delta >= np.maximum(CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * rb)) & (
-            delta + 1.959964 * error < 0
-        )
-        chance[str(gain)] = {
-            "margin_gates": float(margin.mean()),
-            "all_gates": float((margin & every).mean()),
-        }
+        worse = mean[:, 3] - float(mean[:, 3].mean())
+        worse -= gain * margins["log_loss"] / margins["rmse_points"]
+        rmse = (delta < 0) & (delta + wide[0] < margins["rmse_points"])
+        every = rmse & (worse + wide[1] < margins["log_loss"]) & level
+        chance[str(gain)] = {"rmse_gates": float(rmse.mean()), "all_gates": float(every.mean())}
     return {
         "past": past,
+        "past_log_loss": interval(loss[0], loss[1], week, "mean"),
+        "margins": margins,
         "trial_weeks": weeks,
         "trial_games": float(n.mean()),
-        "standard_error_of_the_difference": float((ra - rb).std()),
+        "standard_error": {"rmse": float((ra - rb).std()), "log_loss": float(mean[:, 3].std())},
         "chance_of_passing": chance,
-        "chance_of_each_safeguard": {k: float(v.mean()) for k, v in safe.items()},
+        "chance_of_the_mean_margin_gate": float(level.mean()),
+        "home_win_bias_beyond_0.02_by_chance": float((np.abs(mean[:, 5]) > 0.02).mean()),
     }
 
 
@@ -516,7 +530,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in ("--freeze", "--t30", "--t0", "--jalen-t0", "--schedule", "--finals", "--adoption"):
         t.add_argument(name, type=Path, required=True)
     t.add_argument("--not-played", type=Path, help="JSON object of game id to reason")
-    t.add_argument("--totals-control", type=Path, help="parquet of game_id and control")
     r = sub.add_parser("rehearsal")
     r.add_argument("--forecasts", type=Path, required=True)
     r.add_argument("--start", type=date.fromisoformat, required=True)
@@ -526,7 +539,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         p.add_argument("--lines", type=Path)
         p.add_argument("--out", type=Path, required=True, help="a new file")
     a = parser.parse_args(argv)
-    control = None
     if a.mode == "trial":
         every = admission.pinned_schedule(a.schedule)
         schedule = {k: g for k, g in every.items() if WINDOW[0] <= g.day <= WINDOW[1]}
@@ -544,8 +556,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         table = from_receipts({"t30": a.t30, "t0": a.t0, "jalen_t0": a.jalen_t0}, schedule)
         skipped = json.loads(a.not_played.read_text()) if a.not_played else {}
         table = with_finals(table, a.finals, skipped)
-        if a.totals_control:
-            control = pd.read_parquet(a.totals_control)[["game_id", "control"]]
         said: dict[str, Any] = {"evidence": "prospective", "not_played": skipped, "freeze": checked}
         said["receipts"] = {
             kind: {
@@ -561,16 +571,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         table = from_replay(a.forecasts, a.start, a.end)
         said = {"evidence": "retrospective rehearsal, no prospective claim"}
-        said["power"] = power(table, a.trial_weeks)
+        said["power"] = {arm: power(table, a.trial_weeks, arm) for arm in NON_INFERIORITY}
         inputs = [a.forecasts]
     quotes = read_lines(a.lines, table) if a.lines else None
-    inputs += [p for p in (a.lines, getattr(a, "totals_control", None)) if p]
-    said |= score(table, quotes=quotes, control=control)
+    inputs += [a.lines] if a.lines else []
+    said |= score(table, quotes=quotes)
     said["inputs"] = {str(p): _sha256(p) for p in inputs}
     said["scorer_sha256"] = _sha256(Path(__file__))
     with a.out.open("x") as handle:
         json.dump(said, handle, indent=1, sort_keys=True, default=str)
-    print(json.dumps({k: said[k] for k in ("evidence", "primary", "result")}))
+    print(json.dumps({k: said[k] for k in ("evidence", "primary", "results")}))
     return 0
 
 

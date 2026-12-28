@@ -2230,3 +2230,18 @@ V2 remains the event source of record.
   - **Register `apex-preregistration-2027-v1` (`preregistration.py`, `scripts/apex_enroll_freeze.sh`):** Standalone, fail-closed RFC 3161 pre-registration freeze & offline verifier for `2027-01-01`–`2027-04-11` regular-season (`002`) games (`725` games, `15` weeks; 2027 `004` Playoffs excluded). Individually pins `19` tracked files (APEX modules, live CLI/wrapper, `starting_fives`, core `JALEN v1` model modules, and `rfc3161_receipts`, with transitive evaluation imports and `M12 Totals` control modules covered by the pinned git commit); enforces `window_games >= 500`, `window_weeks >= 13`, baseline `725`/`15` counts, and validated `--last-inspected-date < 2027-01-01`; delegates enrollment-eve re-pin checks read-only to M12 v2's `validate_repin_record` (rejecting baseline-as-repin and Dec 15 rehearsal pins; status is `spec_frozen_awaiting_eve_repin` without a valid re-pin); discloses `scheduled_causal_rolling_updates` and `upstream_dependency_boundary` explicitly.
 - **Unchanged:** Live `JALEN v1`, all 72 `pulse-freeze-v2.json` pinned files, frozen `m12_preregistration_v2.py`, and daily operational jobs.
 - **Links:** [#996](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/996), [APEX v3 report](research/apex-m16-v3-runner-and-prereg.md), ADR-0143, ADR-0080, ADR-0084
+
+## ADR-0145 — APEX 2027 trial: non-inferiority rule, sealing before each tip, and fresh inputs
+
+- **Date:** 2026-12-28
+- **Status:** Accepted. The maintainer approved the five points in session on December 28, 2026. Two steps are still open: the written adoption of the receipt rule and the enrollment freeze on December 31. **Evidence class:** Original protocol; margins and chances from retrospective, exposed seasons. No game of the window was read.
+- **Context.** Version 1 of the protocol asked for a 1% lower RMSE, which a trial of 725 games shows in 0.1% of cases for the gain seen before. No job sealed the APEX arms. The builder read hustle, shot-clock and draft files that had stopped being updated.
+- **Decision.**
+  - **Rule.** `apex-preregistration-2027-v2` registers the 50/50 blend and then APEX H2, each against JALEN v1 at T−30. An arm needs a lower RMSE, and its 95% intervals must exclude a loss of 0.05 points and 0.005 log loss (blend) or 0.10 and 0.010 (H2). H2 counts only after the blend. The 1% gain and the 0.02 home-win-bias limit are gone; the bias is reported. The mean margin error keeps its limit of 1.0. Market lines at the same clock stay a diagnostic (ADR-0084).
+  - **Clocks.** The receipt window stays at 25 to 60 minutes. The job runs every five minutes and seals each group of tips from 45 minutes out, so the window is not widened to fit one daily seal.
+  - **Totals.** Each T−30 receipt also holds the live runner's `full` total as `m12_totals_full`, so the totals comparison stays in the trial.
+  - **Inputs.** The 2026 draft class, its combine and missing player heights are added. Hustle, shot-clock and the FT-aware split are rebuilt every morning.
+  - **Pins.** The freeze now also pins the seven upstream builder modules (26 files). The timer itself is covered by the commit.
+- **Alternatives.** A superiority test without the 1% needs far more than 725 games for a gain of 0.03. A looser window would admit forecasts that miss late injury news.
+- **Consequences.** A pass means that the arm did better in this trial and that a larger loss is unlikely. It does not prove that the arm is better: an equally good arm passes about one time in three. Promotion still needs the maintainer.
+- **Links:** [scorer and chances](research/m15-apex-scorer.md), [daily job](research/apex-upstream-daily.md), ADR-0144, ADR-0084, #1001, #1004, #1008, #1020
