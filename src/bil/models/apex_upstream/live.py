@@ -9,12 +9,15 @@ A timer starts this every five minutes. One run does whatever is due and stops:
 2. **When a game is 45 minutes from tip**: the minutes, features and forecasts again, from the newest
    injury reports and the newest JALEN pass, around the morning's ratings. That takes about three
    minutes. Only the games that are due are sealed, so every group of tips has its own receipt, and
-   four more runs follow before the window of ``apex_admission`` closes at 25 minutes.
+   three more runs follow while a wave can still end inside the window of ``apex_admission``, which
+   closes 25 minutes before tip.
 3. **When starting fives are out**: the forecast at T−0. It is made again when the fives, the scratches
-   or the JALEN forecast it is blended with have changed.
+   or the JALEN forecast it is blended with have changed. It uses the wave that was made for that game.
 
-Signed receipts go to ``staging`` and from there into ``store``, which never replaces a file. A game
-that could not be sealed in time stays missing. No earlier forecast is put in its place.
+Signed receipts go to ``staging`` and from there into ``store``, which never replaces a file. Every run
+first publishes what an earlier one left in ``staging``. A game that could not be sealed in time stays
+missing. No earlier forecast is put in its place. Whatever went wrong is written once to standard
+error, which the ops watchdog reads, and kept in the day's ``problems.json``.
 """
 
 from __future__ import annotations
@@ -38,8 +41,11 @@ import duckdb
 import pandas as pd  # type: ignore[import-untyped]
 
 from bil.evaluation import apex_admission as admission
-from bil.live.tipoff import Lineups
+from bil.live.tipoff import FRESH, Lineups
 from bil.models.apex.config import AUTHORIZED_LIVE_SEASON_END as SEASON
+from bil.models.apex.runner import (
+    REQUIRED_SEAL_NUMERIC_FIELDS as NEEDED,
+)
 from bil.models.apex.runner import (
     RunnerPaths,
     load_day_player_lookup,
@@ -56,9 +62,10 @@ from .config import BuildConfig
 from .daily import build, games_known
 
 START = timedelta(minutes=45)
-STOP = timedelta(minutes=26)  # the rule needs a signature at least 25 minutes before tip
-WAIT = timedelta(minutes=35)  # until here a wave waits for a pass that is due but not done
-FRESH_PASS = timedelta(minutes=30)
+STOP = timedelta(minutes=29)  # a wave takes over three minutes, and the rule needs 25 at its end
+WAIT = timedelta(minutes=35)  # until here a wave waits for a pass that is being made
+RUNNING = timedelta(minutes=15)  # an unfinished pass that is older than this has failed
+EARLY = timedelta(hours=2)  # a day without a bundle this long before the first tip is a problem
 BASE = timedelta(minutes=35)  # a whole bundle, with some room
 KEEP_DAYS = 3
 TOTALS = admission.TOTALS
@@ -136,7 +143,7 @@ def slate_rows(
             "apex_ens_v1_margin": number(r, "apex_ens_v1_margin"),
             "apex_ens_v1_prob": number(r, "apex_ens_v1_prob"),
         }
-        if game in totals:
+        if totals.get(game) is not None and math.isfinite(totals[game]):
             row[TOTALS] = float(totals[game])
         out.append(row)
     return out
@@ -184,11 +191,31 @@ def newest_pass(live: Path, day: date) -> Pass | None:
     return max(found, key=lambda p: p.started, default=None)
 
 
+def pass_is_running(live: Path, day: date, at: datetime) -> bool:
+    """Whether the live runner is still making a pass that started a short time ago."""
+    for folder in (live / "runs" / str(day)).glob("*-*Z"):
+        stamp = datetime.strptime(folder.name.rpartition("-")[2], "%Y%m%dT%H%M%SZ")
+        young = timedelta(0) <= at - stamp.replace(tzinfo=UTC) <= RUNNING
+        if young and not (folder / "done.json").is_file():
+            return True
+    return False
+
+
 class Day:
     def __init__(self, cfg: Config, day: date) -> None:
         self.cfg, self.day = cfg, day
         self.home = cfg.out / "days" / str(day)
         self.staging = {k: cfg.out / "staging" / k for k in ("t30", "t0")}
+
+    def problem(self, text: str) -> None:
+        """Say it once a day where the ops watchdog looks."""
+        self.home.mkdir(parents=True, exist_ok=True)
+        path = self.home / "problems.json"
+        said = json.loads(path.read_text()) if path.is_file() else {}
+        if text not in said:
+            now = f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}"
+            path.write_text(json.dumps(said | {text: now}, indent=1) + "\n")
+            print(f"{now} {self.day}: {text}", file=sys.stderr, flush=True)
 
     def sealed(self) -> set[str]:
         """Games whose signed slate is in staging."""
@@ -231,11 +258,11 @@ class Day:
         try:
             sources.games(self.cfg.root, self.cfg.out / "clone", self.home / f"games-{stamp}")
         except Exception as error:  # the newest earlier files are better than no forecast
-            say(f"WARNING: no new hustle and shot files, using {self.games()}: {error!r}")
+            self.problem(f"no new hustle and shot files, using {self.games()}: {error!r}")
         try:
             coaches.capture(self.cfg.coaches)
         except Exception as error:
-            say(f"WARNING: no new coach release, using the captured ones: {error!r}")
+            self.problem(f"no new coach release, using the captured ones: {error!r}")
         out = self.home / f"base-{stamp}"
         build(self.build_config(now, out, self.games()), self.cfg.coaches, offline=True)
         say(f"built {out}")
@@ -246,9 +273,7 @@ class Day:
     def wave(self, now: Pass, base: Path, due: set[str]) -> None:
         stamp = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
         room = self.home / f"wave-{stamp}"
-        games = self.games()
-        bundle = self.build_config(now, room / "bundle", games)
-        build(bundle, self.cfg.coaches, offline=True, base=base)
+        bundle = self.build_config(now, room / "bundle", self.games())
         paths = RunnerPaths(
             repo_root=self.cfg.root,
             artifacts_dir=bundle.out,
@@ -256,7 +281,17 @@ class Day:
             live_refresh_dir=now.folder,
             shot_clock=bundle.shots,
         )
-        day = str(self.day)
+        try:
+            build(bundle, self.cfg.coaches, offline=True, base=base)
+            self.seal(now, stamp, due, bundle, paths)
+        finally:  # over half a gigabyte, and all of it can be made again
+            for folder in (bundle.out, paths.out_dir):
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def seal(
+        self, now: Pass, stamp: str, due: set[str], bundle: BuildConfig, paths: RunnerPaths
+    ) -> None:
+        room, day = paths.out_dir.parent, str(self.day)
         forecasts, states, frames, _ = run_full_replay(
             paths,
             max_season_end=SEASON,
@@ -264,26 +299,6 @@ class Day:
             frame_dates={day},
             max_game_date=day,
         )
-        _, meta = seal_daily_slate(
-            day_str=day,
-            slate_rows=slate_rows(forecasts, read_live_slate(now.folder)[1], day, now.totals),
-            out_dir=self.staging["t30"],
-            game_ids=due,
-            max_lead_minutes=60.0,
-            sign_rfc3161=self.cfg.sign,
-        )
-        say(f"sealed {meta['sealed_game_ids']} from {now.folder.name}, skipped {meta['skipped']}")
-        self.publish("t30")
-        ready = {
-            "wave": stamp,
-            "state": states[SEASON],
-            "frames": frames,
-            "fives": train_fives(paths, self.day),
-            "lookup": load_day_player_lookup(paths, SEASON, day),
-        }
-        part = self.home / "tipoff.part"
-        part.write_bytes(pickle.dumps(ready))
-        part.replace(self.home / "tipoff.pkl")
         shutil.copyfile(bundle.out / "upstream.json", room / "upstream.json")
         with duckdb.connect() as db:
             db.execute(
@@ -291,69 +306,117 @@ class Day:
                 TO '{room / "minutes.parquet"}' (FORMAT parquet)""",
                 [str(bundle.out / paths.minutes_filename), self.day],
             )
-        shutil.rmtree(bundle.out)  # half a gigabyte, and all of it can be made again
+        rows = slate_rows(forecasts, read_live_slate(now.folder)[1], day, now.totals)
+        # One game without a JALEN forecast must not hold up the others that tip with it.
+        whole = {r["game_id"] for r in rows if all(r[k] is not None for k in NEEDED)}
+        for game in sorted(due - whole):
+            self.problem(f"{game} has no whole forecast in {now.folder.name}")
+        if not due & whole:
+            raise ValueError(f"no due game has a whole forecast: {sorted(due)}")
+        path, meta = seal_daily_slate(
+            day_str=day,
+            slate_rows=rows,
+            out_dir=self.staging["t30"],
+            game_ids=due & whole,
+            max_lead_minutes=60.0,
+            sign_rfc3161=self.cfg.sign,
+        )
+        say(f"sealed {meta['sealed_game_ids']} from {now.folder.name}, skipped {meta['skipped']}")
+        if self.cfg.sign:
+            signed = datetime.fromisoformat(meta["signed_at_utc"])
+            for game in json.loads(path.read_text())["games"]:
+                if datetime.fromisoformat(game["tip_utc"]) - signed < admission.T30_LEAD[0]:
+                    self.problem(f"{game['game_id']} was signed too late to count")
+        self.publish()
+        ready = {
+            "games": sorted(meta["sealed_game_ids"]),
+            "state": states[SEASON],
+            "frames": frames,
+            "fives": train_fives(paths, self.day),
+            "lookup": load_day_player_lookup(paths, SEASON, day),
+        }
+        part = room / "tipoff.part"
+        part.write_bytes(pickle.dumps(ready))
+        part.replace(room / "tipoff.pkl")
 
-    def publish(self, kind: str) -> None:
-        """Copy verified receipts into the store that never replaces a file."""
-        if not self.cfg.sign:
-            return
-        every = admission.pinned_schedule(self.cfg.schedule)
-        folder = self.staging[kind] / str(self.day)
-        store = self.cfg.out / "store" / kind / str(self.day)
-        said = admission.keep(folder, store, kind, every)
-        for stem, what in said.items():
-            if what not in ("kept", "already kept"):
-                say(f"WARNING: {stem}: {what}")
+    def publish(self) -> None:
+        """Copy signed receipts that ``store`` lacks into it. It never replaces a file."""
+        for kind, staging in self.staging.items():
+            folder, store = (p / str(self.day) for p in (staging, self.cfg.out / "store" / kind))
+            left = {p.name for p in folder.glob("*.tsr") if not (store / p.name).is_file()}
+            if not left:
+                continue
+            every = admission.pinned_schedule(self.cfg.schedule)
+            for stem, what in admission.keep(folder, store, kind, every).items():
+                if what not in ("kept", "already kept"):
+                    self.problem(f"{stem}: {what}")
 
     # 3. T−0
 
+    def waves(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """For each sealed game, the newest wave that was made for it."""
+        out: dict[str, tuple[str, dict[str, Any]]] = {}
+        for path in sorted(self.home.glob("wave-*/tipoff.pkl")):
+            ready = pickle.loads(path.read_bytes())  # our own file, written above
+            out |= {game: (path.parent.name, ready) for game in ready["games"]}
+        return out
+
     def tipoff(self, at: datetime) -> None:
-        file, ready = self.cfg.lineups / f"{self.day}.json", self.home / "tipoff.pkl"
-        if not file.is_file() or not ready.is_file():
+        file = self.cfg.lineups / f"{self.day}.json"
+        if not file.is_file():
             return
         sent = Lineups.read(file)
-        have = pickle.loads(ready.read_bytes())  # our own file, written above
+        if not timedelta(0) <= at - sent.observed <= FRESH:
+            return
         jalen = jalen_t0(self.cfg.live / "tipoff" / str(self.day))
         log = self.home / "tipoff-done.json"
         done = json.loads(log.read_text()) if log.is_file() else {}
+        by_wave: dict[str, tuple[dict[str, Any], dict[str, str]]] = {}
+        for game, (wave, ready) in self.waves().items():
+            known = [wave, sent.games.get(game), sent.inactive.get(game), jalen.get(game)]
+            mark = hashlib.sha256(json.dumps(known, sort_keys=True).encode()).hexdigest()[:16]
+            new = done.get(game, {}).get("mark") != mark
+            if game in sent.games and ready["frames"][game].tip_utc > at and new:
+                by_wave.setdefault(wave, (ready, {}))[1][game] = mark
+        for wave, (ready, marks) in by_wave.items():
+            made, skipped = rescore_live_lineups_file(
+                lineups_path=file,
+                frames={g: ready["frames"][g] for g in marks},
+                state=ready["state"],
+                fives_model=ready["fives"],
+                out_dir=self.staging["t0"] / str(self.day),
+                player_lookup=ready["lookup"],
+                jalen_t0_by_game=jalen or None,
+                sign_rfc3161=self.cfg.sign,
+            )
+            for game, why in skipped.items():
+                if why.startswith("invalid"):
+                    self.problem(f"{game} at T-0: {why}")
+            if made:
+                done |= {r.game_id: {"mark": marks[r.game_id], "wave": wave} for r in made}
+                log.write_text(json.dumps(done, indent=1) + "\n")
+                say(f"sealed at T-0 {[r.game_id for r in made]} from {wave}")
+        self.publish()
 
-        def mark(game: str) -> str:
-            known = [have["wave"], sent.games.get(game), sent.inactive.get(game), jalen.get(game)]
-            return hashlib.sha256(json.dumps(known, sort_keys=True).encode()).hexdigest()[:16]
-
-        frames = {
-            g: f
-            for g, f in have["frames"].items()
-            if g in sent.games and f.tip_utc > at and done.get(g) != mark(g)
-        }
-        if not frames:
-            return
-        made, _ = rescore_live_lineups_file(
-            lineups_path=file,
-            frames=frames,
-            state=have["state"],
-            fives_model=have["fives"],
-            out_dir=self.staging["t0"] / str(self.day),
-            player_lookup=have["lookup"],
-            jalen_t0_by_game=jalen or None,
-            sign_rfc3161=self.cfg.sign,
-        )
-        if made:
-            log.write_text(json.dumps(done | {r.game_id: mark(r.game_id) for r in made}, indent=1))
-            say(f"sealed at T-0 {[r.game_id for r in made]}")
-            self.publish("t0")
+    def look_back(self, at: datetime) -> None:
+        """Name every scheduled game that has passed its time without a receipt."""
+        games = admission.pinned_schedule(self.cfg.schedule, {self.day}).values()
+        sealed = self.sealed()
+        for g in games:
+            if g.tip - at < admission.T30_LEAD[0] and g.game_id not in sealed:
+                self.problem(f"{g.game_id} has no T-30 receipt")
+        if games and min(g.tip for g in games) - at < EARLY and self.base() is None:
+            self.problem("there is no bundle two hours before the first tip")
 
 
 # One run ----------------------------------------------------------------------------------------
 
 
-def due_games(
-    tips: Mapping[str, str], sealed: set[str], at: datetime, started: datetime
-) -> set[str]:
-    """Games to seal now. A stale pass is not used while a fresh one can still arrive."""
+def due_games(tips: Mapping[str, str], sealed: set[str], at: datetime, running: bool) -> set[str]:
+    """Games to seal now. With a pass in the making, a wave waits for it while there is time."""
     lead = {g: datetime.fromisoformat(t) - at for g, t in tips.items() if g not in sealed}
     due = {g for g, left in lead.items() if STOP <= left <= START}
-    if at - started > FRESH_PASS and all(lead[g] > WAIT for g in due):
+    if running and all(lead[g] > WAIT for g in due):
         return set()
     return due
 
@@ -361,32 +424,43 @@ def due_games(
 def tick(cfg: Config, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
     at = clock()
     today = Day(cfg, at.astimezone(coaches.ET).date())
-    now = newest_pass(cfg.live, today.day)
-    if now is None:
-        return
+    try:
+        today.publish()
+    except Exception as error:  # it is tried again every five minutes and must not stop a wave
+        today.problem(f"receipts wait in staging: {error!r}")
+    try:
+        now = newest_pass(cfg.live, today.day)
+        if now is not None:
+            forecast(cfg, today, now, clock)
+    finally:
+        try:
+            today.tipoff(clock())
+        finally:
+            today.look_back(clock())
+
+
+def forecast(cfg: Config, today: Day, now: Pass, clock: Callable[[], datetime]) -> None:
+    """The morning's bundle and the wave that is due, if any."""
+    at = clock()
     _, tips = read_live_slate(now.folder)
+    lead = {g: datetime.fromisoformat(t) - at for g, t in tips.items()}
     sealed = today.sealed()
-    ahead = [datetime.fromisoformat(t) - at for g, t in tips.items() if g not in sealed]
-    if not any(left >= STOP for left in ahead):
-        today.tipoff(at)
+    if not any(left >= STOP for g, left in lead.items() if g not in sealed):
         return
     base = today.base()
     if base is None:
         base = today.morning(now)
     elif games_known(now.folder) != json.loads((base / "upstream.json").read_text())["games_known"]:
-        # A result came late. Rate it too, unless a wave is due before that would be done.
-        if (
-            all(left < timedelta(0) or left > START + BASE for left in ahead)
-            and len(today.bases()) < 3
-        ):
+        # A result came late. Rate it too, unless a wave or a tip is due before that would be done.
+        calm = all(left < timedelta(0) or left > START + BASE for left in lead.values())
+        if calm and len(today.bases()) < 3:
             say("completed games have changed since the morning")
             base = today.morning(now)
-    due = due_games(tips, sealed, clock(), now.started)
-    try:
-        if due:
-            today.wave(now, base, due)
-    finally:
-        today.tipoff(clock())
+        else:
+            today.problem("a result came in after the ratings were made")
+    running = pass_is_running(cfg.live, today.day, clock())
+    if due := due_games(tips, sealed, clock(), running):
+        today.wave(newest_pass(cfg.live, today.day) or now, base, due)
 
 
 def tidy(cfg: Config, day: date) -> None:
@@ -395,7 +469,8 @@ def tidy(cfg: Config, day: date) -> None:
         if date.fromisoformat(folder.name) < day - timedelta(days=KEEP_DAYS):
             for old in (*folder.glob("base-*"), *folder.glob("games-*")):
                 shutil.rmtree(old)
-            (folder / "tipoff.pkl").unlink(missing_ok=True)
+            for old in folder.glob("wave-*/tipoff.pkl"):
+                old.unlink()
 
 
 def main(argv: list[str] | None = None) -> int:

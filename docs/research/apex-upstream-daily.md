@@ -55,12 +55,16 @@ If the fetch fails, the job uses the newest earlier files and says so. `upstream
 | 45 minutes before each tip | Minutes, features and forecasts again from the newest injury reports and JALEN pass, with the morning's ratings. Only the due games are sealed | about 3 min |
 | When starting fives, scratches or the paired JALEN forecast change | The T−0 forecast | seconds |
 
-- **Every group of tips gets its own receipt.** The [receipt rule](../agent-runs/2026-12-28-m15-receipt-admission.md) admits a T−30 receipt signed 25 to 60 minutes before tip. A wave starts at 45 minutes, so four more tries fit before the window closes.
-- A wave waits up to ten minutes for a live pass that is late, then uses the last finished one.
+- **Every group of tips gets its own receipt.** The [receipt rule](../agent-runs/2026-12-28-m15-receipt-admission.md) admits a T−30 receipt signed 25 to 60 minutes before tip. Waves start from 45 down to 29 minutes, so a wave can fail once or twice and still be made again in time, whatever the minute of the tip.
+- A wave waits only for a live pass that is being made at that moment, and at most until 35 minutes before tip. The live runner refreshes once an hour, at :08.
 - Ratings depend only on completed games. If a result comes in after the morning, the bundle is made again when no tip is near. Otherwise `ratings_know_every_game` is false in the wave's record.
 - A player who joins the slate after the morning has no rating. The game model uses its default for unknown players, and `players_without_rating` counts them.
-- Receipts are signed in `staging` and copied to `store`, which never replaces a file. A game that was not sealed in time stays missing.
-- Bundles are dropped after three days. Receipts, minutes of each wave and `upstream.json` stay.
-- A failure ends the run with status 1, which the ops watchdog reports. `status.json` holds the last error.
+- A game without a JALEN forecast is reported and left out. The others of its group are sealed.
+- The T−0 forecast uses only the wave that was made for that game. `tipoff-done.json` names it.
+- Receipts are signed in `staging` and copied to `store`, which never replaces a file. Every run first publishes what an earlier run left behind. A game that was not sealed in time stays missing.
+- **Problems** are written once to standard error, which the ops watchdog reads, and kept in the day's `problems.json`. They include every scheduled game that passes 25 minutes without a receipt, a late signature, a refused receipt, a failed download, and a day without a bundle two hours before its first tip.
+- A wave's bundle and replay are deleted when it ends. Morning bundles, source files and T−0 states go after three days. Receipts, the minutes of each wave and `upstream.json` stay.
+
+**What it cannot save:** the whole bundle needs a finished live pass and about 25 minutes. The nightly pass was done at 8:39 on December 25 but only at 14:18 on December 28, because the source was late. On such a day, tips up to about 15:00 are missed. That would be 46 of the 725 trial games if it happened on every day with early games.
 
 `scripts/install_apex_live_launchd.sh --config ABS --revision REV --install` installs it in a worktree of its own. The config is a JSON object with the paths named in `live.Config`. To stop it: `launchctl bootout gui/$(id -u)/com.basketball-intelligence-lab.apex-live`.

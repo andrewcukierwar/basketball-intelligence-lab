@@ -1,6 +1,7 @@
 """The timer that seals APEX: what is due, from which inputs, and what a failure leaves behind."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from bil.evaluation.apex_admission import Game
 from bil.models.apex_upstream import live
 
 DAY = date(2026, 12, 30)
@@ -36,13 +38,24 @@ def _pass(cfg: live.Config, started: datetime, done: bool = True) -> Path:
 
 
 @pytest.fixture
-def ran(cfg: live.Config, monkeypatch: pytest.MonkeyPatch) -> list[object]:
+def games(monkeypatch: pytest.MonkeyPatch) -> dict[str, Game]:
+    """The pinned schedule of the day."""
+    found = {
+        A: Game(A, DAY, TIP, "1", "2"),
+        B: Game(B, DAY, TIP + timedelta(hours=2), "3", "4"),
+    }
+    monkeypatch.setattr(live.admission, "pinned_schedule", lambda *a: found)
+    return found
+
+
+@pytest.fixture
+def ran(cfg: live.Config, games: object, monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """What a tick did, with the slow parts replaced."""
     out: list[object] = []
 
     def morning(self: live.Day, now: live.Pass) -> Path:
         out.append("morning")
-        base = self.home / f"base-{len(out)}"
+        base = self.home / f"base-{len(self.bases())}"
         base.mkdir(parents=True)
         (base / "upstream.json").write_text(
             json.dumps({"games_known": live.games_known(now.folder)})
@@ -60,9 +73,12 @@ def _at(minutes: float) -> datetime:
     return TIP - timedelta(minutes=minutes)
 
 
+def _problems(cfg: live.Config) -> list[str]:
+    path = cfg.out / "days" / str(DAY) / "problems.json"
+    return list(json.loads(path.read_text())) if path.is_file() else []
+
+
 def test_each_wave_seals_only_its_own_games(cfg, ran):
-    live.tick(cfg, lambda: _at(600))
-    assert ran == []  # no pass yet
     _pass(cfg, _at(610))
     live.tick(cfg, lambda: _at(600))
     assert ran == ["morning", "tipoff"]
@@ -73,11 +89,26 @@ def test_each_wave_seals_only_its_own_games(cfg, ran):
     live.tick(cfg, lambda: _at(45))
     assert ran[1] == {A}
     ran.clear()
-    live.tick(cfg, lambda: _at(25))  # too late for A, too early for B
+    live.tick(cfg, lambda: _at(28))  # too late for A, too early for B
     assert ran == ["tipoff"]
     _pass(cfg, _at(-68))
     live.tick(cfg, lambda: _at(-80))
     assert ran[1] == {B}
+
+
+@pytest.mark.parametrize("phase", range(5))
+@pytest.mark.parametrize("minute", [0, 10, 30, 40])
+def test_a_failed_first_try_leaves_two_more_whatever_the_minute_of_the_tip(minute, phase):
+    """Live passes start at :08 and take six minutes. A wave takes four."""
+    tip = datetime(2027, 1, 5, 0, minute, tzinfo=UTC)
+    tries = []
+    for k in range(20):
+        at = tip - timedelta(minutes=60 + phase) + timedelta(minutes=5 * k)
+        running = 8 <= at.minute < 14
+        if live.due_games({A: tip.isoformat()}, set(), at, running):
+            tries.append(tip - at - timedelta(minutes=4))
+    assert len(tries) >= 3
+    assert all(timedelta(minutes=25) <= t <= timedelta(minutes=60) for t in tries)
 
 
 def test_a_sealed_game_is_not_due_again(cfg, ran):
@@ -89,13 +120,17 @@ def test_a_sealed_game_is_not_due_again(cfg, ran):
     assert ran == ["morning", "tipoff"]
 
 
-def test_a_wave_waits_for_a_fresh_pass_but_not_forever():
+def test_a_wave_waits_only_for_a_pass_that_is_being_made(cfg):
     tips = {A: TIP.isoformat()}
-    old = _at(75)
-    assert live.due_games(tips, set(), _at(44), old) == set()
-    assert live.due_games(tips, set(), _at(35), old) == {A}
-    assert live.due_games(tips, set(), _at(44), _at(52)) == {A}
-    assert live.due_games(tips, set(), _at(25.5), _at(52)) == set()
+    assert live.due_games(tips, set(), _at(44), True) == set()
+    assert live.due_games(tips, set(), _at(35), True) == {A}
+    assert live.due_games(tips, set(), _at(44), False) == {A}
+    assert live.due_games(tips, set(), _at(28.5), False) == set()
+    _pass(cfg, _at(48), done=False)
+    assert live.pass_is_running(cfg.live, DAY, _at(44))
+    assert not live.pass_is_running(cfg.live, DAY, _at(30))  # it has failed
+    _pass(cfg, _at(47))
+    assert not live.pass_is_running(cfg.live, DAY, _at(30))
 
 
 def test_an_unfinished_pass_is_not_read(cfg):
@@ -105,12 +140,15 @@ def test_an_unfinished_pass_is_not_read(cfg):
     assert found is not None and found.folder == whole and found.started == _at(82)
 
 
-def test_a_late_result_is_rated_again_when_there_is_time(cfg, ran, monkeypatch):
+def test_a_late_result_is_rated_again_when_no_tip_is_near(cfg, ran, monkeypatch):
     _pass(cfg, _at(610))
     live.tick(cfg, lambda: _at(600))
     monkeypatch.setattr(live, "games_known", lambda folder: "one more")
-    live.tick(cfg, lambda: _at(70))
-    assert ran.count("morning") == 1
+    folder = cfg.out / "staging/t30" / str(DAY)
+    folder.mkdir(parents=True)
+    (folder / "t30-slate-x.json").write_text(json.dumps({"games": [{"game_id": A}]}))
+    live.tick(cfg, lambda: _at(25))  # A is sealed, but its tip still needs this job
+    assert ran.count("morning") == 1 and "a result came in" in _problems(cfg)[0]
     live.tick(cfg, lambda: _at(300))
     assert ran.count("morning") == 2
 
@@ -128,6 +166,113 @@ def test_a_failed_wave_still_reaches_tipoff_and_is_reported(cfg, ran, monkeypatc
     monkeypatch.setattr(live, "tick", broken)
     assert live.main([str(tmp_path / "config.json")]) == 1
     assert "no minutes" in json.loads((cfg.out / "status.json").read_text())["error"]
+
+
+def test_a_day_without_a_live_pass_is_reported_once(cfg, ran, capsys):
+    live.tick(cfg, lambda: _at(180))
+    assert _problems(cfg) == [] and ran == ["tipoff"]
+    live.tick(cfg, lambda: _at(119))
+    live.tick(cfg, lambda: _at(20))
+    live.tick(cfg, lambda: _at(15))
+    assert _problems(cfg) == [
+        "there is no bundle two hours before the first tip",
+        f"{A} has no T-30 receipt",
+    ]
+    assert capsys.readouterr().err.count("T-30 receipt") == 1
+
+
+@pytest.fixture
+def real_wave(cfg, games, monkeypatch) -> dict[str, float | None]:
+    """A wave whose forecasts are invented. Sealing, staging and tidying are the real ones."""
+    chance: dict[str, float | None] = {A: 0.6, B: 0.6}
+
+    def build(bundle, cache, **rest):
+        bundle.out.mkdir(parents=True)
+        (bundle.out / "upstream.json").write_text("{}")
+        pd.DataFrame({"game_id": [A], "game_date": [DAY]}).to_parquet(
+            bundle.out / "minutes_v2_2027.parquet"
+        )
+
+    def replay(paths, **rest):
+        paths.out_dir.mkdir()
+        row = {"game_date": pd.Timestamp(DAY), "home_team_id": 1, "away_team_id": 2, **dict.fromkeys(
+            ("h2_margin", "h2_win_prob", "h2_total", "apex_total", "v1_margin", "apex_ens_v1_margin",
+             "apex_ens_v1_prob"), 0.5)}  # fmt: skip
+        table = pd.DataFrame([row | {"game_id_str": g, "v1_prob": p} for g, p in chance.items()])
+        frames = {g: SimpleNamespace(tip_utc=t.tip) for g, t in games.items()}
+        return table, {live.SEASON: "state"}, frames, {}
+
+    def seal(**said):
+        return live_seal(**said, now_utc=_at(40))
+
+    live_seal = live.seal_daily_slate
+    monkeypatch.setattr(live, "build", build)
+    monkeypatch.setattr(live, "run_full_replay", replay)
+    monkeypatch.setattr(live, "seal_daily_slate", seal)
+    monkeypatch.setattr(live, "train_fives", lambda *a: "fives")
+    monkeypatch.setattr(live, "load_day_player_lookup", lambda *a: {})
+    return chance
+
+
+def _wave(cfg: live.Config, due: set[str]) -> live.Day:
+    now = live.Pass(_pass(cfg, _at(50)), _at(50))
+    day = live.Day(cfg, DAY)
+    day.wave(now, cfg.out, due)
+    return day
+
+
+def test_a_wave_seals_its_games_and_leaves_only_small_files(cfg, real_wave):
+    day = _wave(cfg, {A})
+    assert day.sealed() == {A} and set(day.waves()) == {A}
+    [room] = day.home.glob("wave-*")
+    assert {p.name for p in room.iterdir()} == {"minutes.parquet", "tipoff.pkl", "upstream.json"}
+
+
+def test_a_game_without_a_jalen_forecast_does_not_hold_up_the_others(cfg, games, real_wave):
+    games[B] = live.admission.Game(B, DAY, TIP, "3", "4")
+    real_wave[B] = None
+    real = live.read_live_slate
+    try:
+        live.read_live_slate = lambda f: ({A, B}, {A: TIP.isoformat(), B: TIP.isoformat()})
+        day = _wave(cfg, {A, B})
+    finally:
+        live.read_live_slate = real
+    assert day.sealed() == {A} and B in _problems(cfg)[0]
+
+
+def test_a_wave_that_fails_after_the_build_leaves_no_bundle(cfg, real_wave, monkeypatch):
+    def broken(*args, **rest):
+        raise RuntimeError("replay")
+
+    monkeypatch.setattr(live, "run_full_replay", broken)
+    with pytest.raises(RuntimeError):
+        _wave(cfg, {A})
+    assert not list(cfg.out.glob("days/*/wave-*/bundle"))
+
+
+def test_a_receipt_that_was_not_published_is_tried_on_every_run(cfg, ran, monkeypatch):
+    cfg = replace(cfg, sign=True)
+    folder = cfg.out / "staging/t0" / str(DAY)
+    folder.mkdir(parents=True)
+    (folder / "x.tsr").write_text("signed")
+    tries: list[str] = []
+
+    def keep(staging, store, kind, every):
+        tries.append(kind)
+        if len(tries) == 1:
+            raise OSError("disk")
+        store.mkdir(parents=True)
+        (store / "x.tsr").write_text("signed")
+        return {"x": "kept", "y": "not kept: incomplete"}
+
+    monkeypatch.setattr(live.admission, "keep", keep)
+    _pass(cfg, _at(600))
+    for minutes in (500, 495, 490):
+        live.tick(cfg, lambda m=minutes: _at(m))
+    assert tries == ["t0", "t0"]
+    assert "receipts wait in staging" in _problems(cfg)[0]
+    assert _problems(cfg)[1] == "y: not kept: incomplete"
+    assert ran.count("morning") == 1  # the first failure did not stop the day
 
 
 def test_slate_rows_carry_the_totals_control_only_when_it_exists():
@@ -156,37 +301,68 @@ def test_old_bundles_go_and_receipts_stay(cfg):
     for day in ("2026-12-20", "2026-12-29"):
         for name in ("base-1", "games-1", "wave-1"):
             (cfg.out / "days" / day / name).mkdir(parents=True)
+        (cfg.out / "days" / day / "wave-1/tipoff.pkl").touch()
     live.tidy(cfg, DAY)
     left = {str(p.relative_to(cfg.out / "days")) for p in cfg.out.glob("days/*/*")}
     assert left == {
         "2026-12-20/wave-1", "2026-12-29/base-1", "2026-12-29/games-1", "2026-12-29/wave-1",
     }  # fmt: skip
+    assert len(list(cfg.out.glob("days/*/wave-1/tipoff.pkl"))) == 1
 
 
-def test_tipoff_is_made_again_only_when_something_changed(cfg, monkeypatch):
+@pytest.fixture
+def lineups(cfg, monkeypatch):
+    """Two waves: the first was made for A, the second for B. Both hold frames of both games."""
     day = live.Day(cfg, DAY)
-    day.home.mkdir(parents=True)
     cfg.lineups.mkdir()
     (cfg.lineups / f"{DAY}.json").write_text("{}")
-    (day.home / "tipoff.pkl").write_bytes(
-        live.pickle.dumps(
-            {"wave": "1", "state": 0, "fives": 0, "lookup": {},
-             "frames": {A: SimpleNamespace(tip_utc=TIP), B: SimpleNamespace(tip_utc=TIP)}}
-        )
-    )  # fmt: skip
-    sent = SimpleNamespace(games={A: {"1": [1]}}, inactive={})
+    frames = {A: SimpleNamespace(tip_utc=TIP), B: SimpleNamespace(tip_utc=TIP)}
+    for n, game in ((1, A), (2, B)):
+        (day.home / f"wave-{n}").mkdir(parents=True)
+        ready = {"games": [game], "frames": frames, "state": n, "fives": 0, "lookup": {}}
+        (day.home / f"wave-{n}/tipoff.pkl").write_bytes(live.pickle.dumps(ready))
+    sent = SimpleNamespace(games={A: {"1": [1]}}, inactive={}, observed=_at(21))
     monkeypatch.setattr(live.Lineups, "read", lambda path: sent)
-    calls: list[list[str]] = []
+    calls: list[tuple[int, list[str]]] = []
 
-    def rescore(*, frames, **rest):
-        calls.append(sorted(frames))
+    def rescore(*, frames, state, **rest):
+        calls.append((state, sorted(frames)))
         return [SimpleNamespace(game_id=g) for g in frames], {}
 
     monkeypatch.setattr(live, "rescore_live_lineups_file", rescore)
+    return day, sent, calls
+
+
+def test_tipoff_is_made_again_only_when_something_changed(lineups):
+    day, sent, calls = lineups
     day.tipoff(_at(20))
     day.tipoff(_at(15))
-    assert calls == [[A]]
+    assert calls == [(1, [A])]
     sent.inactive = {A: {"1": [7]}}
     day.tipoff(_at(10))
     day.tipoff(_at(-1))
-    assert calls == [[A], [A]]
+    assert calls == [(1, [A]), (1, [A])]
+
+
+def test_tipoff_uses_the_wave_made_for_the_game_and_fresh_lineups(lineups):
+    day, sent, calls = lineups
+    sent.games[B] = {"3": [3]}
+    day.tipoff(_at(0.5))  # observed 20.5 minutes ago
+    assert calls == []
+    day.tipoff(_at(5))
+    assert sorted(calls) == [(1, [A]), (2, [B])]
+    done = json.loads((day.home / "tipoff-done.json").read_text())
+    assert done[B]["wave"] == "wave-2"
+    live.shutil.rmtree(day.home / "wave-2")  # B's own wave failed
+    sent.inactive = {B: {"3": [9]}}
+    day.tipoff(_at(4))
+    assert len(calls) == 2
+
+
+def test_a_tipoff_that_could_not_be_signed_is_reported(cfg, lineups, monkeypatch):
+    day, _, _ = lineups
+    monkeypatch.setattr(
+        live, "rescore_live_lineups_file", lambda **k: ([], {A: "invalid: no signature"})
+    )
+    day.tipoff(_at(10))
+    assert _problems(cfg) == [f"{A} at T-0: invalid: no signature"]

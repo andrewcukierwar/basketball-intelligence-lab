@@ -54,14 +54,12 @@ def test_results_follow_the_registered_gates():
 
 
 def test_a_lower_rmse_is_not_enough_when_a_loss_stays_possible():
-    t = table(gain=0.0)
-    noise = np.random.default_rng(3).normal(0, 4, len(t))
-    t["t30_apex_ens_v1_margin"] += noise + 0.12 * (t.margin - t.t30_jalen_v1_margin)
-    t["t30_apex_ens_v1_margin"] -= 0.05 * noise
+    t = table(gain=0.0)  # a very different forecast that did only a little better by luck
+    old = t.t30_jalen_v1_margin - t.margin
+    t["t30_apex_ens_v1_margin"] = t.margin + 0.998 * np.roll(old, 1)
     result, found = primary(t)
-    low, high = found["rmse_ci95"]
-    assert high - low > 0.1
-    assert (result == s.PASSED) == (found["rmse_difference"] < 0 and high < 0.05)
+    assert found["rmse_difference"] < 0 and found["rmse_ci95"][1] > 0.05
+    assert result == "inconclusive" and "rmse_loss_excluded" in found["failed_gates"]
     t = table(gain=0.1)
     t["t30_apex_ens_v1_prob"] = 0.999  # a good margin with a careless probability
     result, found = primary(t)

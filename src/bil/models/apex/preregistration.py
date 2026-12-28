@@ -441,6 +441,8 @@ def build_manifest(
             "covered_by_git_commit_not_individually_pinned": [
                 "transitive evaluation helpers imported by bil/live/joint.py",
                 "the timer src/bil/models/apex_upstream/live.py and the receipt rule",
+                "source builders in src/bil/data (stats_mirror, hustle_games_946, shot_clock_946, "
+                "stint_split_ftaware)",
                 "M12 Totals control modules (src/bil/evaluation/m12_totals.py, m12_totals_v2.py)",
             ],
             "external_upstream_tables": [
