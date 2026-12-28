@@ -193,3 +193,23 @@ uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-6
 - **Legacy NCAA IDs.** A reviewed alias ledger for pre-2016 college players is a proposal and needs its own decision.
 
 [issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/674
+
+## Partial G League recovery (#1003)
+
+The archived request for season **ending** 2022 was for 2021–22. The following optional offline build preserves v2 and requires a fresh output directory.
+
+```sh
+.venv/bin/python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v3 --mirror data/raw/pre-nba-674/mirror-2026-12-16 --gleague-store data/raw/gleague-nba-674 --appearances data/processed/appearance-670/v2/appearances.parquet --recover-2021-22
+```
+
+The strict parser still rejects the original log. Recovery accepts only the pinned rejected object and excludes five entire games with incomplete team minutes. The separate replacement path prefers an accepted observation, checks the five affected IDs and team minutes, and does not establish season completeness. Check coverage before consuming any replacement.
+
+Keep the Parquet files with their `coverage.json`. Its `recovery_2021_22` section identifies excluded players, games, minutes and raw digest. V3 is a partial historical research artifact. APEX still consumes v2. See the [historical audit](../agent-runs/2026-12-27-m15-historical-gaps.md).
+
+### Optional v4 supplement
+
+```sh
+.venv/bin/python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v4 --mirror data/raw/pre-nba-674/mirror-2026-12-16 --gleague-store data/raw/gleague-nba-674 --appearances data/processed/appearance-670/v2/appearances.parquet --recover-2021-22 --espn-replacements data/processed/gleague-espn-674/v1/gleague_espn_player_game.parquet
+```
+
+The pinned ESPN archive supplies **all** minutes and counting stats for five games. NBA identities, team and game IDs come from the original log. Publication of an accepted official replacement takes precedence over ESPN. The two sources disagree on 19 scoring lines. Of 96 player-game matches, 48 agree with an ESPN crosswalk NBA ID and **48 are inferred** from unique same-event, date, team side and name matches including a specific Cam/Cameron McGriff alias. Refer to `espn_links` for each decision. Rows carry the ESPN digest and later observation and receipt times. Never substitute this build for a frozen input. The 458 official-log games are not a claim of full schedule coverage.

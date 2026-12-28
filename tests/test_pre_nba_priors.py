@@ -331,3 +331,130 @@ def test_build_end_to_end(tmp_path: Path, mirror: tuple[Path, dict]) -> None:
     assert count == [(2,)]
     with pytest.raises(pn.PreNbaError, match="exists"):
         pn.build(out, mirror_dir=dest, gleague_store=None, appearances=None, pins=pins)
+
+
+def test_recovery_only_for_pinned_rejected_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = pn.GLeagueSpec(2022, "regular-season")
+    payload = json.loads(
+        gleague_payload(
+            spec,
+            [
+                (101, "2022100402", "2022-03-16"),
+                (102, "2022100402", "2022-03-16"),
+                (101, "2022100403", "2022-03-17"),
+            ],
+        )
+    )
+    payload["resultSets"][0]["rowSet"][0][HEADERS.index("MIN")] = -7
+    raw = json.dumps(payload).encode()
+    store = tmp_path / "capture"
+    run_capture(
+        store,
+        pn.gleague_requests([spec]),
+        client=PoliteClient(
+            fetcher=FakeNet({pn.gleague_url(spec): raw}), min_interval=0, jitter=0, max_retries=1
+        ),
+        version=pn.VERSION,
+        attribution="NBA.com",
+        max_requests=1,
+        confirmed=True,
+        env=ENV,
+        now_fn=Clock(),
+    )
+    assert pn.read_gleague_rows(store) == []
+    with pytest.raises(pn.PreNbaError, match="missing pinned"):
+        pn._recover_historical_log(store, [])
+    with pytest.raises(pn.PreNbaError, match="no valid"):
+        pn.build(tmp_path / "strict", mirror_dir=None, gleague_store=store, appearances=None)
+    sha = hashlib.sha256(raw).hexdigest()
+    monkeypatch.setattr(pn, "_REJECTED_SHA", sha)
+    output = tmp_path / "v3"
+    report = pn.build(
+        output, mirror_dir=None, gleague_store=store, appearances=None, recover_2021_22=True
+    )
+    assert [r["MIN"] for r in report["recovery_2021_22"]["quarantined"]] == [-7, 30.5]
+    assert duckdb.connect().execute(
+        "select game_id, minutes, sha256 from read_parquet(?)",
+        [str(output / "gleague_player_game.parquet")],
+    ).fetchall() == [("2022100403", 30.5, sha)]
+    assert pn.read_gleague_rows(store) == []
+    assert not pn.validate_gleague(spec, raw)[0]
+    obj = pn.object_path(store, sha)
+    obj.chmod(0o600)
+    obj.write_bytes(b"corrupt")
+    with pytest.raises(pn.PreNbaError, match="corrupt rejected"):
+        pn._recover_historical_log(store, [])
+
+
+def test_replacement_requires_complete_team_minutes(tmp_path: Path) -> None:
+    with pytest.raises(pn.PreNbaError, match="requires a G League store"):
+        pn.build(
+            tmp_path / "missing",
+            mirror_dir=None,
+            gleague_store=None,
+            appearances=None,
+            recover_2021_22=True,
+        )
+    rows: list[dict[str, Any]] = [
+        dict(game_id=g, season_end=2022, season_type="regular-season", team_id=t, minutes=30)
+        for g in pn._INCOMPLETE
+        for t in (1, 2)
+        for _ in range(8)
+    ]
+    assert pn._recover_historical_log(tmp_path, rows)["status"] == "valid replacement"
+    with pytest.raises(pn.PreNbaError, match="incomplete replacement"):
+        pn._recover_historical_log(tmp_path, rows[1:])
+
+
+def test_box_reconciliation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(pn, "_EVENTS", {"2022100402": 1234})
+    obs = {"observed_utc": "2022-04-02T01:00:00Z", "received_utc": "2022-04-02T01:00:01Z"}
+    excluded = [
+        dict(
+            GAME_ID="2022100402",
+            GAME_DATE="2022-03-16",
+            PLAYER_ID=i,
+            TEAM_ID=i // 8 + 100,
+            MATCHUP="A vs. B" if i < 8 else "B @ A",
+            PLAYER_NAME=f"Player {chr(65 + i)}",
+            PTS=0,
+            MIN=-7,
+        )
+        for i in range(16)
+    ]
+    boxes = [
+        dict(
+            event_id=1234,
+            game_date=x["GAME_DATE"],
+            athlete_name=x["PLAYER_NAME"],
+            espn_athlete_id=i + 40,
+            nba_player_id=i if i else None,
+            home=i < 8,
+            team_espn_id=i // 8,
+            minutes=30,
+            sha256="espn",
+            observed_utc="2022-03-17T01:00:00Z",
+            received_utc="2022-03-17T01:00:01Z",
+            **{k.lower(): 1 for k in pn.GLEAGUE_COUNT_FIELDS},
+        )
+        for i, x in enumerate(excluded)
+    ]
+    rows, links = pn._match_boxes(excluded, boxes.copy(), obs)
+    assert len(rows) == 16 and rows[0]["pts"] == 1 and rows[0]["minutes"] == 30
+    assert rows[0]["received_utc"] == obs["received_utc"] and rows[0]["sha256"] == "espn"
+    assert links[0]["points_changed"] and not links[0]["id_confirmed"]
+    for changes in (
+        {"home": False},
+        {"nba_player_id": 55},
+        {"game_date": "2022-03-17"},
+        {"minutes": 1},
+        {"ast": None},
+    ):
+        with pytest.raises(pn.PreNbaError):
+            pn._match_boxes(excluded, [{**boxes[0], **changes}, *boxes[1:]], obs)
+    archive = tmp_path / "invalid.parquet"
+    archive.write_bytes(b"bad")
+    with pytest.raises(pn.PreNbaError, match="unexpected ESPN"):
+        pn._replace_boxes(archive, excluded, obs)

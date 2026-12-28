@@ -46,6 +46,20 @@ from .config import BuildConfig
 MAX_S = AUTHORIZED_LIVE_SEASON_END
 
 
+def _weekly_ranges(step_days: list[int], days: NDArray[np.int64]) -> dict[int, tuple[int, int]]:
+    """Flush after the last scheduled snapshot of each nonempty Monday week."""
+    spans = {}
+    lo = 0
+    for i, day in enumerate(step_days):
+        if i + 1 < len(step_days) and (step_days[i + 1] - 1) // 7 == (day - 1) // 7:
+            continue
+        hi = int(np.searchsorted(days, day, side="right"))
+        if hi > lo:
+            spans[day] = (lo, hi)
+        lo = hi
+    return spans
+
+
 def _schedule(
     cfg: BuildConfig,
     con: duckdb.DuckDBPyConnection,
@@ -262,10 +276,8 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
             team_pace_resid *= 0.55
 
         step_days = season_days_map[y]
-        ff_week_cur: int | None = None
-        ff_week_p_lo = 0
-
-        for si, day in enumerate(step_days):
+        weekly = _weekly_ranges(step_days, days_arr) if y >= 2005 else {}
+        for day in step_days:
             yy, dd, f_box = next(box_stream)
             if (yy, dd) != (y, day):
                 raise ValueError("Box stream out of sync with possession panel")
@@ -379,127 +391,121 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
             day_hi = day + (7 if y < 2005 else 1)
             p_lo = int(np.searchsorted(days_arr, day, side="left"))
             p_hi = int(np.searchsorted(days_arr, day_hi, side="left"))
-            if p_hi <= p_lo:
-                continue
-            s_lo = int(np.searchsorted(seg_p, p_lo, side="left"))
-            s_hi = int(np.searchsorted(seg_p, p_hi, side="left"))
-            is_reg_step = bool(reg_arr[p_lo])
-
-            active, gram, moment, team_of = fast_block(
-                p_lo,
-                p_hi,
-                s_lo,
-                s_hi,
-                seg_p,
-                s_w_all,
-                s_off_all,
-                s_def_all,
-                ctx_all,
-                ot_all,
-                dt_all,
-                w_lev_all,
-                sqrt_w_all,
-                y_all,
-            )
-
-            if y >= 2003:
-                m_a = active.size
-                keep_p = np.r_[np.arange(C), np.arange(FIXED, FIXED + 2 * m_a)]
-                g_sub = gram[np.ix_(keep_p, keep_p)]
-                m_sub3 = moment[keep_p, :3]
-                reg_box.learn(g_sub, m_sub3, f_box64[active])
-                reg_ff.learn(g_sub, moment[keep_p, 3:7], f_box64[active])
-                cur_o = p0_o[active] * s_filter.shrink
-                cur_d = p0_d[active] * s_filter.shrink
-                if y >= 2010:
-                    reg_sig.learn(g_sub, m_sub3, f_sig[active], cur_o, cur_d)
-                    cur_o = cur_o + d1_o[active]
-                    cur_d = cur_d + d1_d[active]
-                if y >= 2005:
-                    reg_role.learn(g_sub, m_sub3, f_role[active], cur_o, cur_d)
-                    cur_o = cur_o + d2_o[active]
-                    cur_d = cur_d + d2_d[active]
-                    reg_rook.learn(g_sub, m_sub3, f_rook[active], cur_o, cur_d)
-                    cur_o = cur_o + d3_o[active]
-                    cur_d = cur_d + d3_d[active]
-                if y >= 2014:
-                    reg_trk.learn(g_sub, m_sub3, f_trk[active], cur_o, cur_d)
-
             moved_pids: set[int] = set()
-            for p_i, t_i in team_of.items():
-                if last_team[p_i] >= 0 and last_team[p_i] != t_i:
-                    moved_pids.add(p_i)
-                last_team[p_i] = t_i
-            last_seen[active] = day
+            if p_hi > p_lo:
+                s_lo = int(np.searchsorted(seg_p, p_lo, side="left"))
+                s_hi = int(np.searchsorted(seg_p, p_hi, side="left"))
+                is_reg_step = bool(reg_arr[p_lo])
 
-            state = bj._enter(state, active, s_filter, shape)
-            if moved_pids:
-                k_st = state.players.size
-                mv = [j for j, p_i in enumerate(state.players.tolist()) if p_i in moved_pids]
-                if mv:
-                    at_m = FIXED + np.array(mv)
-                    bj._widen(state, at_m, np.full(at_m.size, s_filter.trade_offense), shape)
-                    bj._widen(state, at_m + k_st, np.full(at_m.size, s_filter.trade_defense), shape)
-
-            blk = pure.Block(y, day, day, active, gram, moment[:, :3], team_of, regular=is_reg_step)
-            use_full = is_reg_step and (y >= 2004)
-            bj._absorb(state, blk, (p_o, p_d), full_f if use_full else part_f)
-
-            if y < 2005:
-                for fi in range(4):
-                    ff_filters[fi].enter_and_trade(active, moved_pids)
-                    ff_filters[fi].absorb(
-                        active, gram, moment[:, 3 + fi], ff_po[:, fi], ff_pd[:, fi]
-                    )
-            else:
-                wk_d = day - (day - 1) % 7
-                next_wk = (
-                    (step_days[si + 1] - (step_days[si + 1] - 1) % 7)
-                    if (si + 1 < len(step_days))
-                    else -1
+                active, gram, moment, team_of = fast_block(
+                    p_lo,
+                    p_hi,
+                    s_lo,
+                    s_hi,
+                    seg_p,
+                    s_w_all,
+                    s_off_all,
+                    s_def_all,
+                    ctx_all,
+                    ot_all,
+                    dt_all,
+                    w_lev_all,
+                    sqrt_w_all,
+                    y_all,
                 )
-                if ff_week_cur is None:
-                    ff_week_cur = wk_d
-                    ff_week_p_lo = p_lo
-                if next_wk != ff_week_cur:
-                    s_wlo = int(np.searchsorted(seg_p, ff_week_p_lo, side="left"))
-                    act_w, gr_w, mom_w, _ = fast_block(
-                        ff_week_p_lo,
-                        p_hi,
-                        s_wlo,
-                        s_hi,
-                        seg_p,
-                        s_w_all,
-                        s_off_all,
-                        s_def_all,
-                        ctx_all,
-                        ot_all,
-                        dt_all,
-                        w_lev_all,
-                        sqrt_w_all,
-                        y_all,
-                    )
-                    for fi in range(4):
-                        ff_filters[fi].enter_and_trade(act_w, moved_pids)
-                        ff_filters[fi].absorb(
-                            act_w, gr_w, mom_w[:, 3 + fi], ff_po[:, fi], ff_pd[:, fi]
-                        )
-                    ff_week_cur = None
 
-            if is_reg_step:
-                gids_b = z["gid"][p_lo:p_hi]
-                ots_b = ot_all[p_lo:p_hi]
-                dts_b = dt_all[p_lo:p_hi]
-                _, u_idx, u_cnt = np.unique(gids_b, return_index=True, return_counts=True)
-                for ui, cnt in zip(u_idx.tolist(), u_cnt.tolist(), strict=True):
-                    p_est = 0.5 * cnt
-                    if 70.0 <= p_est <= 120.0:
-                        t1, t2 = int(ots_b[ui]), int(dts_b[ui])
-                        ep = p_est - (pace_lg + team_pace_resid[t1] + team_pace_resid[t2])
-                        pace_lg += 0.004 * ep
-                        team_pace_resid[t1] += 0.05 * ep
-                        team_pace_resid[t2] += 0.05 * ep
-                team_pace_resid -= team_pace_resid.mean()
+                if y >= 2003:
+                    m_a = active.size
+                    keep_p = np.r_[np.arange(C), np.arange(FIXED, FIXED + 2 * m_a)]
+                    g_sub = gram[np.ix_(keep_p, keep_p)]
+                    m_sub3 = moment[keep_p, :3]
+                    reg_box.learn(g_sub, m_sub3, f_box64[active])
+                    reg_ff.learn(g_sub, moment[keep_p, 3:7], f_box64[active])
+                    cur_o = p0_o[active] * s_filter.shrink
+                    cur_d = p0_d[active] * s_filter.shrink
+                    if y >= 2010:
+                        reg_sig.learn(g_sub, m_sub3, f_sig[active], cur_o, cur_d)
+                        cur_o = cur_o + d1_o[active]
+                        cur_d = cur_d + d1_d[active]
+                    if y >= 2005:
+                        reg_role.learn(g_sub, m_sub3, f_role[active], cur_o, cur_d)
+                        cur_o = cur_o + d2_o[active]
+                        cur_d = cur_d + d2_d[active]
+                        reg_rook.learn(g_sub, m_sub3, f_rook[active], cur_o, cur_d)
+                        cur_o = cur_o + d3_o[active]
+                        cur_d = cur_d + d3_d[active]
+                    if y >= 2014:
+                        reg_trk.learn(g_sub, m_sub3, f_trk[active], cur_o, cur_d)
+
+                for p_i, t_i in team_of.items():
+                    if last_team[p_i] >= 0 and last_team[p_i] != t_i:
+                        moved_pids.add(p_i)
+                    last_team[p_i] = t_i
+                last_seen[active] = day
+
+                state = bj._enter(state, active, s_filter, shape)
+                if moved_pids:
+                    k_st = state.players.size
+                    mv = [j for j, p_i in enumerate(state.players.tolist()) if p_i in moved_pids]
+                    if mv:
+                        at_m = FIXED + np.array(mv)
+                        bj._widen(state, at_m, np.full(at_m.size, s_filter.trade_offense), shape)
+                        bj._widen(
+                            state, at_m + k_st, np.full(at_m.size, s_filter.trade_defense), shape
+                        )
+
+                blk = pure.Block(
+                    y, day, day, active, gram, moment[:, :3], team_of, regular=is_reg_step
+                )
+                use_full = is_reg_step and (y >= 2004)
+                bj._absorb(state, blk, (p_o, p_d), full_f if use_full else part_f)
+
+                if y < 2005:
+                    for fi in range(4):
+                        ff_filters[fi].enter_and_trade(active, moved_pids)
+                        ff_filters[fi].absorb(
+                            active, gram, moment[:, 3 + fi], ff_po[:, fi], ff_pd[:, fi]
+                        )
+
+                if is_reg_step:
+                    gids_b = z["gid"][p_lo:p_hi]
+                    ots_b = ot_all[p_lo:p_hi]
+                    dts_b = dt_all[p_lo:p_hi]
+                    _, u_idx, u_cnt = np.unique(gids_b, return_index=True, return_counts=True)
+                    for ui, cnt in zip(u_idx.tolist(), u_cnt.tolist(), strict=True):
+                        p_est = 0.5 * cnt
+                        if 70.0 <= p_est <= 120.0:
+                            t1, t2 = int(ots_b[ui]), int(dts_b[ui])
+                            ep = p_est - (pace_lg + team_pace_resid[t1] + team_pace_resid[t2])
+                            pace_lg += 0.004 * ep
+                            team_pace_resid[t1] += 0.05 * ep
+                            team_pace_resid[t2] += 0.05 * ep
+                    team_pace_resid -= team_pace_resid.mean()
+
+            # A snapshot-only Friday must still close Wednesday's possessions.
+            if day in weekly:
+                ff_week_p_lo, p_hi = weekly[day]
+                s_hi = int(np.searchsorted(seg_p, p_hi, side="left"))
+                s_wlo = int(np.searchsorted(seg_p, ff_week_p_lo, side="left"))
+                act_w, gr_w, mom_w, _ = fast_block(
+                    ff_week_p_lo,
+                    p_hi,
+                    s_wlo,
+                    s_hi,
+                    seg_p,
+                    s_w_all,
+                    s_off_all,
+                    s_def_all,
+                    ctx_all,
+                    ot_all,
+                    dt_all,
+                    w_lev_all,
+                    sqrt_w_all,
+                    y_all,
+                )
+                for fi in range(4):
+                    ff_filters[fi].enter_and_trade(act_w, moved_pids)
+                    ff_filters[fi].absorb(act_w, gr_w, mom_w[:, 3 + fi], ff_po[:, fi], ff_pd[:, fi])
 
         snapshot = extract_snapshot(
             state, ff_filters, players, p_o, p_d, ff_po, ff_pd, FOUR_FACTOR_RULES
