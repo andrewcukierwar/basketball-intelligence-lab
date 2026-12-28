@@ -10,15 +10,18 @@ Three kinds of evidence are read:
 - ``jalen_t0``: receipts of ``bil.live.tipoff`` signed by ``tipoff_job`` (``<game>-<time>-<digest>``)
 
 A receipt is *verified* when its three files exist, its name and clocks agree with its contents, its
-tip is the pinned schedule's, and a pinned authority signed those exact bytes before tip.
+tip is the pinned schedule's, and a pinned authority signed those exact bytes before tip. The
+request (``.tsq``) must be there, but it is no evidence and is not read.
 
 ``RULE`` picks one receipt when a game has several. The registered protocol does not say which one
 counts, so the rule is a **proposal**. It uses clocks only, never a forecast's value, and must be
 adopted in writing before the first enrolled tip:
 
-- T−30: signed 25 to 60 minutes before tip; the last such receipt. The slate can hold games with
-  different tips, so the window is checked for each game.
-- T−0: the last verified receipt before tip, as docs/research/m14-tipoff.md already says for JALEN.
+- T−30: the last receipt signed 25 to 60 minutes before tip. The slate can hold games with different
+  tips, so the window is checked for each game.
+- T−0: the last receipt signed before tip, as docs/research/m14-tipoff.md already says for JALEN.
+- At both clocks the forecast was made at most 60 minutes before tip.
+- Two receipts with the same clocks are ambiguous, and neither counts.
 
 ``python -m bil.evaluation.apex_admission KIND FOLDER --schedule PIN_DIR --day YYYY-MM-DD ...``
 
@@ -55,6 +58,7 @@ from bil.models.apex.runner import REQUIRED_SEAL_NUMERIC_FIELDS
 
 RULE = "m15-proposed-v1"
 T30_LEAD = (timedelta(minutes=25), timedelta(minutes=60))
+OPEN = timedelta(minutes=60)  # a forecast made before this knew too little to be either clock's
 KINDS = ("t30", "t0", "jalen_t0")
 SIDECARS = (".json", ".tsq", ".tsr")
 Verify = Callable[[Path, Path], tuple[datetime, str]]
@@ -250,13 +254,19 @@ def read(
                 status = "other teams than the schedule"
             elif made >= game.tip or signed >= game.tip:
                 status = "not before tip"
-            elif signed < made:
+            elif signed < made.replace(microsecond=0):  # some authorities sign whole seconds
                 status = "signed before it was made"
             else:
                 status = "verified"
             lead = (row["tip"] - signed).total_seconds() / 60
             out.append(Candidate(row["game"], stem, status, made, signed, lead, row["forecast"]))
     return out
+
+
+def _in_window(c: Candidate, game: Game, kind: str) -> bool:
+    assert c.signed is not None and c.made is not None
+    lead = game.tip - c.signed
+    return game.tip - c.made <= OPEN and (kind != "t30" or T30_LEAD[0] <= lead <= T30_LEAD[1])
 
 
 def admit(
@@ -267,19 +277,21 @@ def admit(
     for game in sorted(schedule.values(), key=lambda g: (g.tip, g.game_id)):
         mine = [c for c in candidates if c.game_id == game.game_id]
         good = [c for c in mine if c.status == "verified" and c.signed is not None]
-        usable = [
-            c
-            for c in good
-            if kind != "t30" or T30_LEAD[0] <= game.tip - c.signed <= T30_LEAD[1]  # type: ignore[operator]
-        ]
-        # Clocks only. The name breaks a tie between two signatures of the same second.
-        best = max(usable, key=lambda c: (c.signed, c.made, c.receipt), default=None)
+        usable = [c for c in good if _in_window(c, game, kind)]
+        last = max(((c.signed, c.made) for c in usable), default=None)
+        # A name holds a digest of the forecast, so it must not break a tie.
+        ties = [c for c in usable if (c.signed, c.made) == last]
+        best = ties[0] if len(ties) == 1 else None
         if best is not None:
             status = "admitted"
+        elif ties:
+            status = "several receipts with the same clocks"
         elif good:
-            status = "verified, but outside the T-30 window"
+            status = "verified, but outside its window"
         elif mine:
             status = "; ".join(sorted({c.status for c in mine}))
+        elif any(not c.game_id for c in candidates):
+            status = "no receipt, but a damaged slate may have covered it"
         else:
             status = "no receipt"
         out.append(
@@ -303,41 +315,54 @@ def keep(
     """Link verified sets of ``staging`` into ``store``, which only ever gains files.
 
     The signature goes last, so a set without it is unfinished and the next run completes it. When
-    a set is already whole, its first signature stands, even if ``staging`` was signed again.
+    a set is already whole, its first signature stands, even if ``staging`` was signed again. A slate
+    is kept when any of its games is verified; ``read`` still judges each game.
     """
     said: dict[str, str] = {}
     by_receipt: dict[str, list[Candidate]] = {}
     for c in read(staging, kind, schedule, verify):
         by_receipt.setdefault(c.receipt, []).append(c)
     for stem, covered in sorted(by_receipt.items()):
-        if bad := sorted({c.status for c in covered if c.status != "verified"}):
-            said[stem] = "not kept: " + "; ".join(bad)
+        good = [c for c in covered if c.status == "verified"]
+        if not good:
+            said[stem] = "not kept: " + "; ".join(sorted({c.status for c in covered}))
             continue
         if (store / f"{stem}.tsr").exists():
-            said[stem] = "already kept"
+            there = [c for c in read(store, kind, schedule, verify) if c.receipt == stem]
+            whole = any(c.status == "verified" for c in there)
+            said[stem] = "already kept" if whole else "damaged in the store"
             continue
-        first = min(schedule[c.game_id].tip for c in covered)
+        first = min(schedule[c.game_id].tip for c in good)
         store.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".keep-", dir=store) as name:
             stage = Path(name)
             for suffix in SIDECARS:  # copies, so that a later write to staging cannot reach them
                 shutil.copyfile(staging / (stem + suffix), stage / (stem + suffix))
+                _sync(stage / (stem + suffix))
             # Check what is about to be published: staging may have changed since it was read.
             again = read(stage, kind, schedule, verify)
-            if {(c.game_id, c.status) for c in again} != {(c.game_id, "verified") for c in covered}:
+            if {(c.game_id, c.status) for c in again} != {(c.game_id, c.status) for c in covered}:
                 said[stem] = "not kept: it changed while it was read"
-                continue
-            if clock() >= first:
-                said[stem] = "not kept: a game it covers has begun"
                 continue
             try:
                 for suffix in SIDECARS:
+                    if clock() >= first:
+                        raise TimeoutError("a game it covers has begun")
                     _link(stage / (stem + suffix), store / (stem + suffix))
-            except FileExistsError as error:
+                _sync(store)
+            except (FileExistsError, TimeoutError) as error:
                 said[stem] = f"not kept: {error}"
                 continue
         said[stem] = "kept"
     return said
+
+
+def _sync(path: Path) -> None:
+    handle = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
 
 
 def _link(source: Path, target: Path) -> None:
@@ -413,6 +438,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     found = [c for day in days for c in read(folder / str(day), a.kind, every)]
     rows = admit(found, schedule, a.kind)
     said = summary(rows, found)
+    said["days_without_games"] = [
+        str(d) for d in days if d not in {g.day for g in schedule.values()}
+    ]
+    said["missing_folders"] = [str(d) for d in days if not (folder / str(d)).is_dir()]
     if a.keep_in is not None:
         said["kept"] = kept
     if a.rows:
