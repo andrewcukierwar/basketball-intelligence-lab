@@ -13,6 +13,7 @@ verifies them all before a model can read one.
 from __future__ import annotations
 
 import csv
+import itertools
 import json
 import os
 import sys
@@ -165,6 +166,20 @@ def _features(data: Path, cutoff: date) -> dict[str, Any]:
     return {k: receipt[k] for k in ("calibration", "shot_coverage", "foul_coverage")}
 
 
+# The source publishes matchups after the box scores, and once was a whole night late (2026-12-28).
+# This many of the newest nights may be wholly absent; the audit measures the gap on the others.
+LATE_NIGHTS = 2
+
+
+def unpublished(db: duckdb.DuckDBPyConnection, source: str) -> list[date]:
+    """The newest nights for which the source has no matchup at all."""
+    nights = db.sql(f"""
+        SELECT game_date::DATE AS d, bool_and(status = 'missing') AS absent
+        FROM {source} GROUP BY 1 ORDER BY 1 DESC
+    """).fetchall()
+    return sorted(d for d, _ in itertools.takewhile(lambda night: night[1], nights))
+
+
 def _matchups(data: Path, capture: Path, cutoff: date) -> dict[str, Any]:
     out = _place(data, f"{MATCHUPS}/{YEAR}.parquet")
     previous, _ = luck._box_paths(data / "raw", YEAR - 1)
@@ -183,13 +198,15 @@ def _matchups(data: Path, capture: Path, cutoff: date) -> dict[str, Any]:
             f"TO {_q(out)}"
         )
         rows = db.sql("SELECT status, count(*) FROM defender_game GROUP BY 1").fetchall()
-        # The source publishes a night's matchups later than its box scores, sometimes by two nights.
-        late = db.sql("""
-            SELECT count(*) FROM defender_game WHERE status = 'missing'
-            AND (game_date::DATE = (SELECT max(game_date::DATE) FROM defender_game)
-                 OR game_date::DATE > (SELECT max(game_date::DATE) FROM defender_game
-                                       WHERE status <> 'missing'))
-        """).fetchall()[0][0]
+        absent = unpublished(db, "defender_game")
+        newest = db.sql("SELECT max(game_date::DATE) FROM defender_game").fetchall()[0][0]
+        # Of a longer outage only the newest night is excused, so that the watchdog reports it.
+        excused = {newest, *(absent if len(absent) <= LATE_NIGHTS else ())}
+        late = db.execute(
+            "SELECT count(*) FROM defender_game WHERE status = 'missing' "
+            "AND list_contains(?::DATE[], game_date::DATE)",
+            [sorted(excused)],
+        ).fetchall()[0][0]
     counts: dict[str, Any] = {str(k): int(v) for k, v in sorted(rows)}
     return counts | {"not_yet_published": {"missing": int(late)}}
 

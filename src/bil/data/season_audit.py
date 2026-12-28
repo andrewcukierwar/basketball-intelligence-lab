@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import itertools
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -51,9 +50,6 @@ TABLES: dict[str, tuple[str, str]] = {
 }
 # Player-games without a matchup row may rise this far; every other column is held to NULL_JUMP.
 MATCHUP_GAP = 0.05
-# The source publishes matchups after the box scores, and once was a whole night late (2026-12-28).
-# This many of the newest nights may be wholly absent; the gap is then measured on the others.
-LATE_NIGHTS = 2
 FOULS_DRAWN = "_fouls_drawn", "fouls_drawn_matched"  # the sources do not name the fouled player
 RAW = {YEAR: ext.SNAPSHOT, YEAR - 1: "raw/2025-26/issue-133-r3-v1"}
 RATINGS = "684/ratings.csv"
@@ -69,16 +65,6 @@ def _read(file: Path) -> str:
     return "read_parquet('" + str(file).replace("'", "''") + "')"
 
 
-def unpublished(db: duckdb.DuckDBPyConnection, file: Path) -> list[date]:
-    """The newest nights for which the source has no matchup at all, or none if they are too many."""
-    nights = db.sql(f"""
-        SELECT game_date::DATE AS d, bool_and(status = 'missing') AS absent
-        FROM {_read(file)} GROUP BY 1 ORDER BY 1 DESC
-    """).fetchall()
-    late = [d for d, _ in itertools.takewhile(lambda night: night[1], nights)]
-    return sorted(late) if len(late) <= LATE_NIGHTS else []
-
-
 def _shape(
     db: duckdb.DuckDBPyConnection, file: Path, without: Sequence[date] = ()
 ) -> tuple[dict[str, str], dict[str, float]]:
@@ -92,6 +78,8 @@ def _shape(
     days = ", ".join(f"DATE '{d}'" for d in without)
     held = f"WHERE game_date::DATE NOT IN ({days})" if without else ""
     values = db.sql(f"SELECT {shares} FROM {source} {held}").fetchall()[0]
+    if None in values:
+        raise ext.ExtensionError(f"{file.name} holds nothing for any published night")
     floats = [c for c, t in types.items() if t in ("DOUBLE", "FLOAT")]
     if floats:
         bad = " + ".join(f'count(*) FILTER (WHERE NOT isfinite("{c}"))' for c in floats)
@@ -107,7 +95,7 @@ def tables(data: Path, through: date) -> dict[str, Any]:
         db.execute("SET threads = 2")
         for name, (_, key) in TABLES.items():
             new, old = path(data, name), path(data, name, YEAR - 1)
-            late = unpublished(db, new) if name == "matchups" else []
+            late = ext.unpublished(db, _read(new)) if name == "matchups" else []
             types, empty = _shape(db, new, late)
             old_types, old_empty = _shape(db, old)
             rows = db.sql(f"SELECT count(*) FROM {_read(new)}").fetchall()[0][0]
@@ -386,6 +374,9 @@ def failures(record: Mapping[str, Any]) -> list[str]:
     for name, entry in record["tables"].items():
         if entry["columns_missing"] or entry["types_changed"]:
             found.append(f"{name}: columns differ from 2025-26")
+        late = entry.get("nights_not_yet_published", [])
+        if len(late) > ext.LATE_NIGHTS:
+            found.append(f"{name}: the source has nothing for the last {len(late)} nights")
         if entry["empty_columns"]:
             found.append(f"{name}: columns emptier than in 2025-26: {entry['empty_columns']}")
     if not any("ratings" in test for test in record["later_games_change_nothing"]):
