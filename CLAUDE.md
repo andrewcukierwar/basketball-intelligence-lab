@@ -8,7 +8,7 @@ AGENTS.md, imported above, is the shared policy for every coding agent. This fil
 
 - [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) §2: non-negotiable research rules. Never train, calibrate, select features or tune against EPM outputs. Avoid temporal leakage. Label claims **Documented**, **Inferred**, **Experimental** or **Original**.
 - The open GitHub issue for the task (`gh issue view <n> --comments`) and the latest relevant handoff in [docs/agent-runs/](docs/agent-runs/README.md).
-- [docs/DECISIONS.md](docs/DECISIONS.md) for settled decisions. Record new decisions there, not in a `docs/decisions/` directory.
+- [docs/DECISIONS.md](docs/DECISIONS.md) for settled decisions. Record new decisions there, not in a `docs/decisions/` directory. In particular, follow **ADR-0145** (two-tier model development policy, trial-freeze isolation from `main`, relaxed diagnostic safeguards, polite agent-run fetchers, and leaf issue closure).
 
 ## Commands
 
