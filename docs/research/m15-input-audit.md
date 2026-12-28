@@ -34,7 +34,7 @@ Share of regular-season player-games with a missing value:
 | Other 2026 picks | 35 | +0.13 | 0.42 |
 | Everybody else | 538 | −0.02 | 0.05 |
 
-That moves a team's strength by 0.14 points a game on average and by 0.68 at most. Nobody scored this against results: this season's games are not used to choose a model. It is a correction of a known fact, not a tuned change. Using it needs a refreshed draft file in the builder and the maintainer's word, because it changes the forecasts of the coming trial.
+Through player ratings alone, that moves a team by 0.14 points per 100 possessions on average and by 0.68 at most. Nobody scored this against results: this season's games are not used to choose a model. It is a correction of a known fact, not a tuned change. Using it needs a refreshed draft file in the builder and the maintainer's word, because it changes the forecasts of the coming trial.
 
 ## Do later games change earlier inputs?
 
