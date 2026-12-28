@@ -3,7 +3,7 @@
 The plan and its rule were posted before the first fit. Every input starts from a weight of zero and
 has a fixed prior width; nothing is tuned. Exposed seasons only, and nothing is adopted here.
 
-``python scripts/m15_context_bundle.py REFRESH_ROOT CREWS PICKS OUT.json [LAST_SEASON]``
+``python scripts/m15_context_bundle.py REFRESH_ROOT CREWS PICKS OUT.json [LAST_SEASON|leakage]``
 
 REFRESH_ROOT is an upstream bundle with its replay beside it. CREWS has game_id and official_id from
 the league's box summaries. PICKS is ``spring.parquet`` of ``pick-protections-939-v3``.
@@ -252,9 +252,37 @@ def run(root: Path, crews: Path, picks: Path, last: int = 2024) -> dict[str, Any
     return result
 
 
+def earlier_change(root: Path, crews: Path, picks: Path, day: str) -> dict[str, float]:
+    """Noise on every result from ``day`` on: the largest change in forecasts up to it, and after.
+
+    Covers the head and the crews' means. Ratings, minutes and enrichment are held fixed.
+    """
+    base, inputs = captured(root, DECIDING[-1])
+    when = pd.DatetimeIndex(base.game_date)
+    late = np.asarray(when >= day)
+    noisy = inputs["y"].copy()
+    noisy[late] += np.random.default_rng(1).normal(0, 20, noisy[late].shape)
+    names = tuple(n for k in FINAL for n in CHANNELS[k])
+    said = []
+    for y in (inputs["y"], noisy):
+        held = inputs | {"y": y}
+        extra = columns(base, held, root / "game_context.parquet", crews, picks)
+        found, _ = fit(held, extra, names, when.year * 12 + when.month)
+        said.append(found[["h2_margin", "h2_total", "h2_win_prob"]].to_numpy())
+    change = np.abs(said[0] - said[1]).max(axis=1)
+    return {
+        "up_to_the_day": float(change[np.asarray(when <= day)].max()),
+        "after": float(change[late].max()),
+    }
+
+
 if __name__ == "__main__":
     root, crews, picks, out = (Path(a) for a in sys.argv[1:5])
-    said = run(root, crews, picks, *(int(a) for a in sys.argv[5:6]))
+    said: dict[str, Any]
+    if sys.argv[5:6] == ["leakage"]:
+        said = {d: earlier_change(root, crews, picks, d) for d in ("2023-01-16", "2024-02-10")}
+    else:
+        said = run(root, crews, picks, *(int(a) for a in sys.argv[5:6]))
     with out.open("x") as handle:
         handle.write(json.dumps(said, indent=1) + "\n")
     print(json.dumps(said, indent=1))

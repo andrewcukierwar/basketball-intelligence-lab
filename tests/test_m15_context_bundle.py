@@ -46,3 +46,20 @@ def test_the_rule_reads_the_upper_ends():
     assert b.passes({"regular": good})
     for kind in good:
         assert not b.passes({"regular": good | {kind: [-1, -2, 0.06]}})
+
+
+def test_a_monthly_refit_learns_only_from_earlier_months(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(
+        b, "fit_h2_head_with_states", lambda **held: seen.update(held) or (None, None, {})
+    )
+    months = np.array([5, 6, 6, 10, 11])  # a season ends in June and the next starts in October
+    inputs = {"seasons": np.array([2023, 2023, 2023, 2024, 2024])}
+    b.fit(inputs, {}, (), months)
+    for i, stand_in in enumerate(seen["seasons"]):
+        assert stand_in in seen["eval_seasons"]
+        # The head trains on lower stand-ins: exactly the games of earlier months.
+        assert (seen["seasons"] < stand_in).tolist() == (months < months[i]).tolist()
+    assert seen["seasons"].max() == 2024  # never past the season the head admits
+    with pytest.raises(ValueError, match="order of date"):
+        b.fit(inputs, {}, (), months[::-1])
