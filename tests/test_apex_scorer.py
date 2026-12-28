@@ -270,3 +270,63 @@ def test_power_grows_with_the_gain(tmp_path, capsys):
     assert "no prospective claim" in said["evidence"] and str(path) in said["inputs"]
     with pytest.raises(FileExistsError):
         s.main(args)
+
+
+def test_the_trial_command_runs_once_from_its_folders(monkeypatch, tmp_path):
+    """The command itself, with an invented freeze and no receipts. Only the signature is stubbed."""
+    pin, freeze = tmp_path / "pin", tmp_path / "freeze"
+    pin.mkdir(), freeze.mkdir()
+    tips = [datetime(2027, 1, 5, 0, tzinfo=UTC) + timedelta(days=i) for i in range(12)]
+    games = pd.DataFrame(
+        {
+            "game_id": [f"00226{i:05d}" for i in range(12)],
+            "game_date": [(t - timedelta(hours=5)).date() for t in tips],
+            "start_time": tips,
+            "home_team_id": 1,
+            "away_team_id": 2,
+        }
+    )
+    duckdb.from_df(games).write_parquet(str(pin / "schedule.parquet"))
+    digest = hashlib.sha256((pin / "schedule.parquet").read_bytes()).hexdigest()
+    (pin / "pin.json").write_text(json.dumps({"files": {"schedule.parquet": digest}}))
+    (freeze / "manifest.json").write_text(
+        json.dumps(
+            {
+                "status": "enrollable_prospective_frozen",
+                "denominator_eve_repin": {"schedule_sha256": digest, "window_games": 12},
+            }
+        )
+    )
+    sealed = hashlib.sha256((freeze / "manifest.json").read_bytes()).hexdigest()
+    monkeypatch.setattr(s.preregistration, "verify", lambda *_: {"manifest_sha256": sealed})
+    finals = games[["game_id"]].assign(home_points=110, away_points=100)
+    duckdb.from_df(finals).write_parquet(str(tmp_path / "finals.parquet"))
+    adopted = {"rule": RULE, "by": "x", "where": "y", "adopted_at": "2026-12-31T00:00:00+00:00"}
+    (tmp_path / "adoption.json").write_text(json.dumps(adopted))
+    out = tmp_path / "result.json"
+    command = ["trial", "--freeze", str(freeze), "--schedule", str(pin), "--out", str(out)]
+    command += ["--finals", str(tmp_path / "finals.parquet")]
+    command += ["--adoption", str(tmp_path / "adoption.json")]
+    for kind in ("t30", "t0", "jalen-t0"):
+        (tmp_path / kind).mkdir()
+        command += [f"--{kind}", str(tmp_path / kind)]
+
+    class Clock(datetime):
+        year_day = 2027, 1, 10
+
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(*cls.year_day, tzinfo=tz)
+
+    monkeypatch.setattr(s, "datetime", Clock)
+    with pytest.raises(s.NotYetError):
+        s.main(command)
+    assert not out.exists()
+    Clock.year_day = 2027, 5, 1
+    s.main(command)
+    said = json.loads(out.read_text())
+    assert said["evidence"] == "prospective" and said["scheduled_games"] == 12
+    assert said["receipts"]["t30"]["reasons"] == {"no receipt": 12}
+    assert said["result"] == "inconclusive: no forecasts"
+    with pytest.raises(FileExistsError):
+        s.main(command)
