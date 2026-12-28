@@ -1,7 +1,7 @@
 """What if the hustle and shot-clock files stop on 2024-01-01 and nobody notices? (#1001)
 
 Only the enrichment is built again. The ratings, which also read some of these inputs, stay as they
-were, so the whole effect is a little larger. Run:
+were, so the whole effect may be larger. Run:
 ``python scripts/m15_stopped_sources.py REFRESH_ROOT NEW_FOLDER``.
 """
 

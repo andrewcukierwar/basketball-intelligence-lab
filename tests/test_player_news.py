@@ -87,6 +87,12 @@ def test_one_source_cannot_take_back_the_word_of_another():
     assert ask([rumour, says(), withdraw(says(), at(9), at(8))]).bulletin == rumour
 
 
+def test_a_source_of_two_ranks_counts_as_two():
+    rumour = says(before=5, rank="reporter", entries=(Entry("A", 1, "available"),))
+    found = ask([says(), rumour])
+    assert found.bulletin == says() and found.others == (rumour,)
+
+
 def test_a_conflict_does_not_depend_on_who_was_saved_first():
     one = says(before=60, saved=at(58))
     two = says(before=60, saved=at(57), source="C", entries=(Entry("A", 1, "available"),))
