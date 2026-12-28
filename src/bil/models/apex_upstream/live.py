@@ -402,7 +402,11 @@ class Day:
         """Name every scheduled game that has passed its time without a receipt."""
         games = admission.pinned_schedule(self.cfg.schedule, {self.day}).values()
         sealed = self.sealed()
+        log = self.home / "tipoff-done.json"
+        late = json.loads(log.read_text()) if log.is_file() else {}
         for g in games:
+            if g.tip <= at and g.game_id in sealed and g.game_id not in late:
+                self.problem(f"{g.game_id} has no T-0 receipt")
             if g.tip - at < admission.T30_LEAD[0] and g.game_id not in sealed:
                 self.problem(f"{g.game_id} has no T-30 receipt")
         if games and min(g.tip for g in games) - at < EARLY and self.base() is None:

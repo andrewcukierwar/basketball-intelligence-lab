@@ -168,6 +168,22 @@ def test_a_failed_wave_still_reaches_tipoff_and_is_reported(cfg, ran, monkeypatc
     assert "no minutes" in json.loads((cfg.out / "status.json").read_text())["error"]
 
 
+def test_a_game_that_tips_without_a_tipoff_forecast_is_named(cfg, ran):
+    folder = cfg.out / "staging/t30" / str(DAY)
+    folder.mkdir(parents=True)
+    (folder / "t30-slate-x.json").write_text(json.dumps({"games": [{"game_id": A}]}))
+    (cfg.out / "days" / str(DAY) / "base-0").mkdir(parents=True)
+    (cfg.out / "days" / str(DAY) / "base-0/upstream.json").write_text("{}")
+    live.tick(cfg, lambda: _at(1))
+    assert _problems(cfg) == []
+    live.tick(cfg, lambda: _at(-1))
+    assert _problems(cfg) == [f"{A} has no T-0 receipt"]
+    (cfg.out / "days" / str(DAY) / "problems.json").unlink()
+    (cfg.out / "days" / str(DAY) / "tipoff-done.json").write_text(json.dumps({A: {}}))
+    live.tick(cfg, lambda: _at(-2))
+    assert _problems(cfg) == []
+
+
 def test_a_day_without_a_live_pass_is_reported_once(cfg, ran, capsys):
     live.tick(cfg, lambda: _at(180))
     assert _problems(cfg) == [] and ran == ["tipoff"]
