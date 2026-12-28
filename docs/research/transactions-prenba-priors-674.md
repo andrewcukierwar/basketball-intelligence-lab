@@ -193,3 +193,15 @@ uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-6
 - **Legacy NCAA IDs.** A reviewed alias ledger for pre-2016 college players is a proposal and needs its own decision.
 
 [issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/674
+
+## Partial G League recovery (#1003)
+
+The archived request for season **ending** 2022 was for 2021–22. The following optional offline build preserves v2 and requires a fresh output directory.
+
+```sh
+.venv/bin/python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v3 --mirror data/raw/pre-nba-674/mirror-2026-12-16 --gleague-store data/raw/gleague-nba-674 --appearances data/processed/appearance-670/v2/appearances.parquet --recover-2021-22
+```
+
+The strict parser still rejects the original log. Recovery accepts only the pinned rejected object and excludes five entire games with incomplete team minutes. The separate replacement path prefers an accepted observation, checks the five affected IDs and team minutes, and does not establish season completeness. Check coverage before consuming any replacement.
+
+Keep the Parquet files with their `coverage.json`. Its `recovery_2021_22` section identifies excluded players, games, minutes and raw digest. V3 is a partial historical research artifact. APEX still consumes v2. See the [historical audit](../agent-runs/2026-12-27-m15-historical-gaps.md).

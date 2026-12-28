@@ -56,6 +56,7 @@ from bil.data.maintainer_capture import (
     first_valid_observations,
     github_fetch,
     guard,
+    iter_observations,
     parse_utc,
     run_capture,
 )
@@ -650,6 +651,73 @@ def gleague_requests(specs: Sequence[GLeagueSpec]) -> list[CaptureRequest]:
     return requests
 
 
+# The archived 2021-22 log has eleven negative minutes and a fifth game
+# with incomplete team minutes. Never relax validation for arbitrary captures.
+_REJECTED_SHA = "469f9f216ba17c65832ece4af8f62c9a4410526b81a0aeb15124df95bf06d55d"
+_REJECTED_SPEC = GLeagueSpec(2022, "regular-season")
+_INCOMPLETE = {"2022100402", "2022100417", "2022100457", "2022100498", "2022100503"}
+
+
+def _recover_historical_log(store: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Prefer a valid replacement. Otherwise quarantine entire games in the pinned object."""
+    replacement = [
+        r for r in rows if r["season_end"] == 2022 and r["season_type"] == "regular-season"
+    ]
+    if replacement:
+        totals: dict[str, dict[int, float]] = {}
+        for r in replacement:
+            team = r["team_id"]
+            game = totals.setdefault(r["game_id"], {})
+            if r["minutes"] is None:
+                raise PreNbaError("missing replacement minutes")
+            game[team] = game.get(team, 0.0) + r["minutes"]
+        # Five minutes of rounding tolerance on 240 regulation team minutes.
+        if not _INCOMPLETE.issubset(totals) or any(
+            len(t) != 2 or min(t.values()) < 235 for t in totals.values()
+        ):
+            raise PreNbaError("incomplete replacement G League log")
+        return {"status": "valid replacement"}
+    obs = next(
+        (
+            o
+            for o in iter_observations(store)
+            if o["key"] == _REJECTED_SPEC.key
+            and o.get("sha256") == _REJECTED_SHA
+            and o.get("ok") is False
+            and o.get("status") == 200
+        ),
+        None,
+    )
+    if obs is None:
+        raise PreNbaError("missing pinned rejected 2021-22 G League observation")
+    raw = object_path(store, _REJECTED_SHA).read_bytes()
+    if _sha256(raw) != _REJECTED_SHA:
+        raise PreNbaError("corrupt rejected G League object")
+    payload = json.loads(raw)
+    result = payload["resultSets"][0]
+    gid = result["headers"].index("GAME_ID")
+    source = result["rowSet"]
+    result["rowSet"] = [v for v in source if v[gid] not in _INCOMPLETE]
+    excluded = [
+        dict(zip(result["headers"], v, strict=True)) for v in source if v[gid] in _INCOMPLETE
+    ]
+    kept = parse_gleague(_REJECTED_SPEC, json.dumps(payload).encode())
+    for row in kept:
+        row.update(
+            observed_utc=obs["observed_utc"], received_utc=obs["received_utc"], sha256=_REJECTED_SHA
+        )
+    rows.extend(kept)
+    return {
+        "status": "partial",
+        "source_sha256": _REJECTED_SHA,
+        "source_rows": len(source),
+        "recovered_rows": len(kept),
+        "quarantined": [
+            {k: r[k] for k in ("GAME_ID", "PLAYER_ID", "TEAM_ID", "MIN")} for r in excluded
+        ],
+    }
+
+
 def read_gleague_rows(store: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for key, obs in sorted(first_valid_observations(store).items()):
@@ -781,11 +849,14 @@ def build(
     mirror_dir: Path | None,
     gleague_store: Path | None,
     appearances: Path | None,
+    recover_2021_22: bool = False,
     pins: Mapping[tuple[str, int], tuple[str, int, int]] = MIRROR_PINS,
 ) -> dict[str, Any]:
     """Write the requested tables and ``coverage.json`` into a new directory."""
     if output.exists():
         raise PreNbaError(f"output already exists: {output}")
+    if recover_2021_22 and gleague_store is None:
+        raise PreNbaError("recovery requires a G League store")
     if mirror_dir is None and gleague_store is None:
         raise PreNbaError("nothing to build")
     debuts = nba_debuts(appearances) if appearances is not None else None
@@ -827,6 +898,8 @@ def build(
             }
         if gleague_store is not None:
             g_rows = read_gleague_rows(gleague_store)
+            if recover_2021_22:
+                record["recovery_2021_22"] = _recover_historical_log(gleague_store, g_rows)
             if not g_rows:
                 raise PreNbaError("no valid G League observations in store")
             _write_parquet(
@@ -883,6 +956,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("output", type=Path)
     b.add_argument("--mirror", type=Path, default=None)
     b.add_argument("--gleague-store", type=Path, default=None)
+    b.add_argument(
+        "--recover-2021-22",
+        action="store_true",
+        help="Recover pinned log excluding five incomplete games",
+    )
     b.add_argument("--appearances", type=Path, default=None)
 
     args = parser.parse_args(argv)
@@ -916,6 +994,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         mirror_dir=args.mirror,
         gleague_store=args.gleague_store,
         appearances=args.appearances,
+        recover_2021_22=args.recover_2021_22,
     )
     print(json.dumps(record, indent=2, sort_keys=True, default=str))
     return 0
