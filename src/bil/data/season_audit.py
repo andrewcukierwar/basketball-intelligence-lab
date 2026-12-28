@@ -65,12 +65,21 @@ def _read(file: Path) -> str:
     return "read_parquet('" + str(file).replace("'", "''") + "')"
 
 
-def _shape(db: duckdb.DuckDBPyConnection, file: Path) -> tuple[dict[str, str], dict[str, float]]:
-    """Column types and the empty share of every column; a NaN or infinity counts as an error."""
+def _shape(
+    db: duckdb.DuckDBPyConnection, file: Path, without: Sequence[date] = ()
+) -> tuple[dict[str, str], dict[str, float]]:
+    """Column types and the empty share of every column; a NaN or infinity counts as an error.
+
+    Games on the days in ``without`` do not count towards the empty shares.
+    """
     source = _read(file)
     types = {r[0]: str(r[1]) for r in db.sql(f"DESCRIBE SELECT * FROM {source}").fetchall()}
     shares = ", ".join(f'avg(("{c}" IS NULL)::INT)' for c in types)
-    values = db.sql(f"SELECT {shares} FROM {source}").fetchall()[0]
+    days = ", ".join(f"DATE '{d}'" for d in without)
+    held = f"WHERE game_date::DATE NOT IN ({days})" if without else ""
+    values = db.sql(f"SELECT {shares} FROM {source} {held}").fetchall()[0]
+    if None in values:
+        raise ext.ExtensionError(f"{file.name} holds nothing for any published night")
     floats = [c for c, t in types.items() if t in ("DOUBLE", "FLOAT")]
     if floats:
         bad = " + ".join(f'count(*) FILTER (WHERE NOT isfinite("{c}"))' for c in floats)
@@ -86,7 +95,8 @@ def tables(data: Path, through: date) -> dict[str, Any]:
         db.execute("SET threads = 2")
         for name, (_, key) in TABLES.items():
             new, old = path(data, name), path(data, name, YEAR - 1)
-            types, empty = _shape(db, new)
+            late = ext.unpublished(db, _read(new)) if name == "matchups" else []
+            types, empty = _shape(db, new, late)
             old_types, old_empty = _shape(db, old)
             rows = db.sql(f"SELECT count(*) FROM {_read(new)}").fetchall()[0][0]
             entry: dict[str, Any] = {
@@ -102,6 +112,8 @@ def tables(data: Path, through: date) -> dict[str, Any]:
                     if abs(empty[c] - old_empty[c]) > NULL_JUMP
                 },
             }
+            if name == "matchups":
+                entry["nights_not_yet_published"] = [d.isoformat() for d in late]
             entry["empty_columns"] = sorted(
                 c
                 for c, share in empty.items()
@@ -362,6 +374,9 @@ def failures(record: Mapping[str, Any]) -> list[str]:
     for name, entry in record["tables"].items():
         if entry["columns_missing"] or entry["types_changed"]:
             found.append(f"{name}: columns differ from 2025-26")
+        late = entry.get("nights_not_yet_published", [])
+        if len(late) > ext.LATE_NIGHTS:
+            found.append(f"{name}: the source has nothing for the last {len(late)} nights")
         if entry["empty_columns"]:
             found.append(f"{name}: columns emptier than in 2025-26: {entry['empty_columns']}")
     if not any("ratings" in test for test in record["later_games_change_nothing"]):

@@ -217,6 +217,8 @@ def season(c: Config, a: argparse.Namespace) -> dict[str, Any]:
         "movement": {"path": str(movement[0]), "observed": movement[1].isoformat(),
                      "stale_accepted": a.accept_stale_movements},
         "possession_coverage": audit["possession_coverage"], "revisions": changed,
+        "matchup_nights_not_yet_published":
+            audit["tables"]["matchups"]["nights_not_yet_published"],
         "evidence": evidence,
         "reports": reports, "capture_sha256": sha256_file(capture / "capture.json"),
     }  # fmt: skip
