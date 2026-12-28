@@ -66,7 +66,7 @@ def clocks(context: Path) -> pd.DataFrame:
     with duckdb.connect() as db:
         games = db.execute(
             """SELECT game_id, game_date, season, team_id, timezone, three_in_four, four_in_six
-            FROM read_parquet(?) WHERE season BETWEEN 2015 AND 2023
+            FROM read_parquet(?) WHERE season BETWEEN 2015 AND 2025
             ORDER BY season, team_id, game_date, game_id""",
             [str(context)],
         ).fetchdf()
@@ -100,13 +100,13 @@ def interval(
     return [round(float(v), 4) for v in (point, *np.percentile(spread, [2.5, 97.5]))]
 
 
-def captured(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
-    """The unchanged head's forecasts through 2023-24, and the design it was fitted on."""
+def captured(root: Path, last: int = 2024) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """The unchanged head's forecasts through season end ``last``, and the design it was fitted on."""
     archive = Path(str(root) + "-replay")
     with duckdb.connect() as db:
         cal = db.execute(
-            "SELECT * FROM read_parquet(?) WHERE s BETWEEN 2014 AND 2024 ORDER BY d, g, hm DESC",
-            [str(archive / "apex_v3_calendar_2027.parquet")],
+            "SELECT * FROM read_parquet(?) WHERE s BETWEEN 2014 AND ? ORDER BY d, g, hm DESC",
+            [str(archive / "apex_v3_calendar_2027.parquet"), last],
         ).fetchdf()
     inputs: dict[str, Any] = {}
 
@@ -116,7 +116,7 @@ def captured(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
 
     paths = runner.RunnerPaths(Path.cwd(), root, archive)
     with patch.object(runner, "fit_h2_head_with_states", capture):
-        base = runner.run_h2_with_frames(paths, cal, max_season_end=2024)[0]
+        base = runner.run_h2_with_frames(paths, cal, max_season_end=last)[0]
     return base, inputs
 
 
