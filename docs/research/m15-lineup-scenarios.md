@@ -27,7 +27,7 @@ Each arm less T−30, regular season, 95% intervals from whole-week draws. Negat
 - **Averaging over draws at T−30 adds nothing.** The forecast is close to linear in minutes. The spread of the draws, about 0.5 to 1.1 points, did not say reliably which games are harder: the thirds changed order with other draws. It is small beside a margin error of 13.
 - The gain in minutes is much larger in 2018–19 (−6.6 a team for the ratio rule) than later (−0.7 to −1.8). Probably the T−30 projection then had fewer injury reports to use (**Inferred**).
 
-In six team-games of 2021–24 fewer than eight players were projected, so their draws stay thin. Players are drawn independently, which is not how injuries and rest days fall. Nobody's possessions or shots are reassigned beyond minutes. So joint scenarios with shifted usage remain open on #1005.
+In six team-games of 2021–24 fewer than eight players were available to draw from, so those draws stay thin. Players are drawn independently, which is not how injuries and rest days fall. Nobody's possessions or shots are reassigned beyond minutes. So joint scenarios with shifted usage remain open on #1005.
 
 The first run seeded its draws in another way than the committed script, so its two rows will not reproduce exactly. The other rows do. Each run takes about six minutes:
 
