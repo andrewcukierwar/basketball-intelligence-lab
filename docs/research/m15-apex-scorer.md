@@ -11,15 +11,19 @@ The primary test asks whether the 50/50 blend of APEX H2 and JALEN v1 beats JALE
 | 2021–22 to 2023–24 | 3,690 | −0.018 | −0.045 to +0.008 |
 | 2021–22 to 2025–26 | 6,140 | −0.033 | −0.055 to −0.011 |
 
-| True gain in points | Chance of passing with 725 games |
-|---:|---:|
-| 0.033 (as seen in 2021–26) | 0.1% |
-| 0.05 | 0.5% |
-| 0.10 | 15% |
-| 0.15 | 69% |
-| 0.20 | 98% |
+| True gain in points | Margin gates | All registered gates |
+|---:|---:|---:|
+| 0.033 (as seen in 2021–26) | 0.1% | under 0.1% |
+| 0.05 | 0.4% | 0.3% |
+| 0.10 | 14% | 10% |
+| 0.15 | 69% | 51% |
+| 0.20 | 98% | 68% |
 
-The standard error with 725 games is about 0.032 points, as large as the gain itself. Half of the blend is the control, so the two forecasts are close by construction. A larger sample would not help much: the 1% floor alone is four times the past gain. The method is a normal approximation around the past weekly bootstrap, using `power_joint_gate` of the M12 protocol.
+These are chances of passing in 15 weeks (about 740 games), from 20,000 trials made of whole weeks drawn from 2021–26. The seasons through 2023–24 alone give the same picture. The standard error is about 0.032 points, as large as the gain itself. Half of the blend is the control, so the two forecasts are close by construction.
+
+The safeguards cap the chance even for a large gain. The limit of 0.02 on the home-win bias alone is missed by chance in about 22% of such trials.
+
+The larger gains assume that the two forecasts stay as close as they were, and that the win probabilities do not improve with the margins. The second assumption makes the last column somewhat pessimistic.
 
 **Decision for the maintainer before the first enrolled tip (January 1, 17:00 ET):** keep the gate and accept that a pass is not to be expected, or register another primary question. This run changes neither the protocol nor its threshold. An "inconclusive" result must not be read as "no gain".
 
@@ -27,11 +31,11 @@ The standard error with 725 games is about 0.032 points, as large as the gain it
 
 `bil.evaluation.apex_scorer` was written before the window opens.
 
-- **`trial`** takes the signed receipts that `apex_admission` admits. It refuses before the window has closed, on part of the window, without a written adoption of the receipt rule dated before the first tip, or when a game has neither a final nor a written reason.
+- **`trial`** takes the signed receipts that `apex_admission` admits and records each one with its digest. It needs the signed enrollment freeze and scores exactly the schedule that freeze pinned. It refuses before the window has closed, without a written adoption of the receipt rule dated before the first tip, or when a game has neither a final nor a written reason. The freeze check compares the pinned code too, so run it from a checkout where those files are unchanged.
 - **`rehearsal`** runs the same scoring on an archived replay and refuses any game of the window.
 - Thresholds come from the registered protocol. The paired scoring and bootstrap are those of the M12 protocol; its count of 20 weeks is replaced by the 13 registered here.
 - Only blend against JALEN v1 at T−30 decides. It also reports H2 alone, T−0, the change from T−30 to T−0 on the same games, months, totals and calibration.
-- Lines come from a separate file of one book, with open, T−30 and close kept apart and missing quotes counted. They have no weight.
+- Lines come from a separate file of one book, with open, T−30 and close kept apart and missing quotes counted. A quote seen at another time than its clock counts as missing. Lines have no weight.
 
 ```sh
 .venv/bin/python -m bil.evaluation.apex_scorer rehearsal --start 2021-10-01 --end 2026-06-30 \

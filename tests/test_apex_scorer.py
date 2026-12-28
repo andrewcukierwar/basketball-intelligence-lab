@@ -1,5 +1,6 @@
 """The trial scorer on invented games. No real forecast, final or quote."""
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 
@@ -45,7 +46,9 @@ def test_results_follow_the_registered_gates():
     result, found = primary(table(gain=0.1))
     assert result == "meets the registered gates" and found["failed_gates"] == []
     result, found = primary(table(gain=0.003))  # a real but small gain
-    assert result == "inconclusive" and "relative_improvement_below_1pct" in found["failed_gates"]
+    assert result == "better than the control, but fails a registered gate"
+    assert "relative_improvement_below_1pct" in found["failed_gates"]
+    assert primary(table(gain=0.0))[0] == "inconclusive"
     assert primary(table(gain=-0.1))[0] == "worse than the control"
     assert primary(table(n=490, gain=0.1))[0] == "inconclusive: not enough paired games"
 
@@ -132,13 +135,19 @@ def test_quotes_must_be_of_one_book_and_of_their_clock(tmp_path):
         s.read_lines(quotes(t, tmp_path, book=["A", "B", "A", "A"]), t)
     with pytest.raises(ValueError, match="at most one quote"):
         s.read_lines(quotes(t, tmp_path, clock="noon"), t)
-    t["tip"] = datetime(2024, 1, 1, 0, 10, tzinfo=UTC)
-    with pytest.raises(ValueError, match="4 quotes were not seen"):
-        s.read_lines(quotes(t, tmp_path), t)  # ten minutes before tip is no T-30 quote
-    assert len(s.read_lines(quotes(t, tmp_path, clock="close"), t)) == 4
+    with pytest.raises(ValueError, match="several books"):
+        s.read_lines(quotes(t, tmp_path, book=["A", None, "A", "A"]), t)
+    assert not s.read_lines(quotes(t, tmp_path), t).timed.any()  # without tips nothing is checked
+    assert s.market(t, s.read_lines(quotes(t, tmp_path), t))["comparisons"][0]["same_clock"] == (
+        "not checked"
+    )
+    for lead, t30, close in ((10, 0, 4), (30, 4, 4), (600, 0, 0)):
+        t["tip"] = datetime(2024, 1, 1, tzinfo=UTC) + timedelta(minutes=lead)
+        for clock, kept in (("t30", t30), ("close", close), ("open", 4)):
+            assert len(s.read_lines(quotes(t, tmp_path, clock=clock), t)) == kept
     t["tip"] = datetime(2024, 1, 1, tzinfo=UTC)
-    with pytest.raises(ValueError, match="4 quotes were not seen"):
-        s.read_lines(quotes(t, tmp_path, clock="close"), t)  # seen at tip
+    with pytest.raises(ValueError, match="at or after tip"):
+        s.read_lines(quotes(t, tmp_path, clock="close"), t)
 
 
 def test_totals_need_a_sealed_control():
@@ -157,21 +166,29 @@ def window():
 ADOPTED = {"rule": RULE, "by": "x", "where": "url", "adopted_at": "2026-12-31T00:00:00+00:00"}
 
 
-def test_no_look_before_the_window_has_closed():
+def test_no_look_before_the_window_has_closed(tmp_path):
+    (tmp_path / "schedule.parquet").write_bytes(b"the pinned schedule")
+    digest = hashlib.sha256(b"the pinned schedule").hexdigest()
+    eve = {"schedule_sha256": digest, "window_games": 2}
+    frozen = {"status": "enrollable_prospective_frozen", "denominator_eve_repin": eve}
     after = datetime(2027, 4, 13, tzinfo=UTC)
-    s.ready(window(), ADOPTED, after)
+    s.ready(frozen, tmp_path, window(), ADOPTED, after)
+    outside = {**window(), "1": Game("1", date(2027, 4, 12), after - timedelta(days=2), "1", "2")}
     refused = [
-        (window(), ADOPTED, after - timedelta(days=1)),
-        ({"0": window()["0"]}, ADOPTED, after),
-        ({}, ADOPTED, after),
-        (window(), {**ADOPTED, "adopted_at": "2027-01-02T00:00:00+00:00"}, after),
-        (window(), {**ADOPTED, "adopted_at": "2026-12-31T00:00:00"}, after),
-        (window(), {**ADOPTED, "rule": "another"}, after),
-        (window(), {**ADOPTED, "by": ""}, after),
-    ]
-    for args in refused:
+        ({**frozen, "status": "spec_frozen_awaiting_eve_repin"}, window(), ADOPTED, after),
+        ({**frozen, "denominator_eve_repin": None}, window(), ADOPTED, after),
+        ({**frozen, "denominator_eve_repin": {**eve, "schedule_sha256": "x"}}, window(), ADOPTED, after),
+        (frozen, {"0": window()["0"]}, ADOPTED, after),  # a game was removed
+        (frozen, outside, ADOPTED, after),
+        (frozen, window(), ADOPTED, after - timedelta(days=1)),
+        (frozen, window(), {**ADOPTED, "adopted_at": "2027-01-02T00:00:00+00:00"}, after),
+        (frozen, window(), {**ADOPTED, "adopted_at": "2026-12-31T00:00:00"}, after),
+        (frozen, window(), {**ADOPTED, "rule": "another"}, after),
+        (frozen, window(), {**ADOPTED, "by": ""}, after),
+    ]  # fmt: skip
+    for manifest, games, adoption, now in refused:
         with pytest.raises(s.NotYetError):
-            s.ready(*args)
+            s.ready(manifest, tmp_path, games, adoption, now)
 
 
 def test_a_rehearsal_cannot_reach_the_window(tmp_path):
@@ -195,6 +212,9 @@ def test_finals_are_whole_or_explained(tmp_path):
     assert got.margin.tolist()[:2] == [10, -4] and np.isnan(got.margin[2]) and got.total[1] == 194
     with pytest.raises(ValueError, match="a final and not played"):
         s.with_finals(t, path, {a: "postponed", c: "postponed"})
+    for wrong in ({c: ""}, {c: "postponed", "another": "postponed"}):
+        with pytest.raises(ValueError, match="without a reason"):
+            s.with_finals(t, path, wrong)
     finals([(a, 100, 100), (b, 95, 99), (c, 1, 2)])
     with pytest.raises(ValueError, match="not finals"):
         s.with_finals(t, path, {})
@@ -215,18 +235,25 @@ def test_receipts_become_columns(monkeypatch, tmp_path):
         return [good, none]
 
     monkeypatch.setattr(s.admission, "admit", admit)
+    folder = tmp_path / str(games["0"].day)
+    folder.mkdir()
+    (folder / "r.json").write_text("{}")
     got = s.from_receipts({k: tmp_path for k in seen}, games).set_index("game_id")
     row = got.loc["0"]
     assert (row.t30_jalen_v1_margin, row.t0_jalen_v1_margin, row.t0_apex_h2_prob) == (2.0, 4.0, 0.7)
     assert np.isnan(row.t0_apex_ens_v1_margin)  # no JALEN pair in that receipt
     assert got.loc["1"].t30_status == "no receipt"
+    assert row.t0_receipt == "r sha256:" + hashlib.sha256(b"{}").hexdigest()
     assert got.loc["1"].filter(like="margin").isna().all()
 
 
 def test_power_grows_with_the_gain(tmp_path, capsys):
     t = table(gain=0.02)
-    found = s.power(t, 700)["chance_of_passing"]
-    assert found["0.0"] < 0.01 < found["0.3"]
+    found = s.power(t, 15, draws=2000)
+    assert found["trial_games"] == pytest.approx(15 * 49, rel=0.02)
+    chance = found["chance_of_passing"]
+    assert chance["0.0"]["margin_gates"] < 0.02 < 0.9 < chance["0.3"]["margin_gates"]
+    assert all(c["all_gates"] <= c["margin_gates"] for c in chance.values())
     f = t.assign(
         game_id_str=t.game_id, game_date=pd.to_datetime(t.day), is_playoffs=False, is_standin=False,
         apex_ens_v1_margin=t.t30_apex_ens_v1_margin, apex_ens_v1_prob=t.t30_apex_ens_v1_prob,

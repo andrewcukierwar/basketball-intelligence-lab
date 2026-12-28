@@ -6,18 +6,19 @@ thresholds are imported from ``bil.models.apex.preregistration`` and the paired 
 
 Two ways to run it:
 
-- ``trial`` reads signed receipts through ``bil.evaluation.apex_admission``. It refuses while the
-  window is open, on part of the window, without a written adoption of the receipt rule from before
-  the first tip, or when a scheduled game has no final and is not listed as not played. The
-  registered protocol allows no interim look.
+- ``trial`` reads signed receipts through ``bil.evaluation.apex_admission``. It needs the signed
+  enrollment freeze and scores exactly the schedule that freeze pinned. It refuses while the window
+  is open, without a written adoption of the receipt rule from before the first tip, or when a
+  scheduled game has no final and is not listed as not played. The registered protocol allows no
+  interim look. ``preregistration.verify`` also compares the pinned code, so run it from a checkout
+  in which those files are unchanged.
 - ``rehearsal`` runs the same scoring on an archived replay of earlier games and says so. It refuses
   any game of the window.
 
 Market lines are a diagnostic with no weight in the decision (ADR-0084). They are read from a
 separate file and never reach a forecast.
 
-A decision here is a measurement: ``meets the registered gates``, ``inconclusive`` or ``worse than
-the control``. Promotion still needs an independent replication and the maintainer (#1008).
+The result is a measurement, not a decision. Promotion still needs an independent replication and the maintainer (#1008).
 """
 
 from __future__ import annotations
@@ -37,10 +38,14 @@ import pandas as pd  # type: ignore[import-untyped]
 from bil.evaluation import apex_admission as admission
 from bil.evaluation.m12_preregistration import (
     CONTRACT_FLOOR_POINTS,
+    MAX_ABS_HOME_WIN_BIAS,
+    MAX_ABS_MEAN_MARGIN_ERROR,
+    MAX_WIN_LOGLOSS_DEGRADATION,
     MIN_PAIRED_COVERAGE,
     score_sealed_forecasts,
 )
-from bil.evaluation.m12_preregistration_v2 import devig_home_prob, power_joint_gate
+from bil.evaluation.m12_preregistration_v2 import devig_home_prob
+from bil.models.apex import preregistration
 from bil.models.apex.preregistration import (
     MIN_NONEMPTY_WEEKS,
     MIN_PAIRED_GAMES,
@@ -50,6 +55,7 @@ from bil.models.apex.preregistration import (
 from bil.models.m12_frozen_candidate import BOOTSTRAP_DRAWS, BOOTSTRAP_SEED, MIN_REL_IMPROVEMENT
 
 VERSION = "apex-scorer-v1"
+ROOT = Path(__file__).resolve().parents[3]
 WINDOW = (date.fromisoformat(WINDOW_START_ET), date.fromisoformat(WINDOW_END_ET))
 PRIMARY = ("t30", "apex_ens_v1", "jalen_v1")
 # (clock, candidate, control). Only the first one decides; the others are described.
@@ -110,6 +116,15 @@ def from_receipts(folders: Mapping[str, Path], schedule: Mapping[str, admission.
         ]
         rows = admission.admit(found, schedule, kind)
         out[f"{kind}_status"] = pd.Series({r.game_id: r.status for r in rows})
+        out[f"{kind}_receipt"] = pd.Series(
+            {
+                r.game_id: f"{r.receipt} sha256:"
+                + _sha256(folders[kind] / str(r.day) / f"{r.receipt}.json")
+                for r in rows
+                if r.receipt
+            },
+            dtype=object,
+        )
         for r in rows:
             for name, column in columns.items():
                 if r.forecast is not None and name in r.forecast:
@@ -147,6 +162,8 @@ def with_finals(table: Any, finals: Path, not_played: Mapping[str, str]) -> Any:
     scores = {g: (h, a) for g, h, a in rows if g in set(table.game_id)}
     if bad := [g for g, (h, a) in scores.items() if not (h > 0 and a > 0) or h == a]:
         raise ValueError(f"not finals: {sorted(bad)}")
+    if bad := [g for g, why in not_played.items() if g not in set(table.game_id) or not why]:
+        raise ValueError(f"not scheduled, or without a reason: {sorted(bad)}")
     known = set(scores) | set(not_played)
     if missing := sorted(set(table.game_id) - known):
         raise NotYetError(f"{len(missing)} games have no final, such as {missing[:3]}")
@@ -159,14 +176,26 @@ def with_finals(table: Any, finals: Path, not_played: Mapping[str, str]) -> Any:
 
 
 def ready(
-    schedule: Mapping[str, admission.Game], adoption: Mapping[str, Any], now: datetime
+    manifest: Mapping[str, Any],
+    pin: Path,
+    schedule: Mapping[str, admission.Game],
+    adoption: Mapping[str, Any],
+    now: datetime,
 ) -> None:
-    """Refuse a look before the window has closed, or by a rule nobody adopted in time."""
+    """Refuse a trial that was not enrolled, another schedule, or a look before the window closed.
+
+    ``manifest`` is the enrollment freeze, already verified against its signature.
+    """
+    eve = manifest.get("denominator_eve_repin")
+    if manifest["status"] != "enrollable_prospective_frozen" or not eve:
+        raise NotYetError(f"the freeze is not an enrollment: {manifest['status']}")
+    if _sha256(pin / "schedule.parquet") != eve["schedule_sha256"]:
+        raise NotYetError("this is not the schedule that the enrollment pinned")
+    if len(schedule) != eve["window_games"] or not schedule:
+        raise NotYetError(f"{len(schedule)} games instead of the pinned {eve['window_games']}")
     games = schedule.values()
-    if not schedule or any(not WINDOW[0] <= g.day <= WINDOW[1] for g in games):
+    if any(not WINDOW[0] <= g.day <= WINDOW[1] for g in games):
         raise NotYetError("the schedule must hold the games of the registered window only")
-    if {min(g.day for g in games), max(g.day for g in games)} != set(WINDOW):
-        raise NotYetError("the schedule does not cover the whole registered window")
     if now < max(g.tip for g in games) + SETTLED:
         raise NotYetError("the registered window is still open; it allows no interim look")
     at = datetime.fromisoformat(str(adoption["adopted_at"]))
@@ -174,6 +203,10 @@ def ready(
         raise NotYetError(f"nobody adopted the receipt rule {admission.RULE}")
     if at.utcoffset() is None or at >= min(g.tip for g in games):
         raise NotYetError("the receipt rule was adopted after the window opened")
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 # --- Scores -----------------------------------------------------------------------------------------
@@ -237,6 +270,8 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
         result = "meets the registered gates"
     elif low is not None and low > 0:
         result = "worse than the control"
+    elif high is not None and high < 0:
+        result = "better than the control, but fails a registered gate"
     else:
         result = "inconclusive"
     return {
@@ -266,13 +301,13 @@ def totals(table: Any, control: Any | None) -> dict[str, Any]:
         "rmse": float(np.sqrt((error**2).mean())) if len(have) else None,
         "mae": float(error.abs().mean()) if len(have) else None,
         "bias": float(error.mean()) if len(have) else None,
-        "against_m12_totals_full": "no sealed forecasts of the registered control",
+        "against_m12_totals_full": "no forecasts of the registered control",
     }
     if control is not None:
         both = have.merge(control, on="game_id", validate="one_to_one").dropna(subset=["control"])
         out["against_m12_totals_full"] = interval(
             both.t30_apex_total - both.total, both.control - both.total, _weeks(both.day)
-        )
+        ) | {"control_receipts": "not checked by this scorer"}
     return out
 
 
@@ -308,17 +343,24 @@ def read_lines(path: Path, table: Any) -> Any:
     q = q[q.game_id.isin(table.game_id)]
     if not set(q.clock) <= set(LINE_CLOCKS) or q.duplicated(["game_id", "clock"]).any():
         raise ValueError("each game has at most one quote for each of open, t30 and close")
-    if q.book.nunique() > 1:
+    if q.book.isna().any() or q.book.nunique() > 1:
         raise ValueError("quotes of several books cannot be compared across clocks")
+    q["timed"] = "tip" in table
     if "tip" in table:
         tips = {
             g: pd.Timestamp(t).timestamp() for g, t in zip(table.game_id, table.tip, strict=True)
         }
         lead = (q.game_id.map(tips) - q.seen) / 60
         low, high = (v.total_seconds() / 60 for v in admission.T30_LEAD)
-        late = ~(lead > 0) | ((q.clock == "t30") & ~lead.between(low, high))
-        if late.any():
-            raise ValueError(f"{int(late.sum())} quotes were not seen at the clock they claim")
+        near = {
+            "open": lead > 0,
+            "t30": lead.between(low, high),
+            "close": (lead > 0) & (lead <= high),
+        }
+        q["timed"] = np.select([q.clock == c for c in LINE_CLOCKS], list(near.values()), False)
+        if (~q.timed & ~(lead > 0)).any():
+            raise ValueError("a quote was seen at or after tip")
+        q = q[q.timed]  # a quote from another time is missing at its clock
     return q
 
 
@@ -352,7 +394,8 @@ def market(table: Any, quotes: Any) -> dict[str, Any]:
                 weeks = _weeks(pair.day)
                 row = {
                     "arm": arm, "forecast_clock": clock, "line_clock": line,
-                    "same_clock": (clock, line) in SAME_CLOCK, "games": len(pair),
+                    "same_clock": (clock, line) in SAME_CLOCK if pair.timed.all() else "not checked",
+                    "games": len(pair),
                     "rmse": float(np.sqrt((mine**2).mean())),
                     "line_rmse": float(np.sqrt((theirs**2).mean())),
                     "rmse_difference": interval(mine, theirs, weeks),
@@ -409,24 +452,60 @@ def score(table: Any, *, quotes: Any | None = None, control: Any | None = None) 
     return out
 
 
-def power(table: Any, games: int) -> dict[str, Any]:
-    """How likely the primary gate is to be met for a true gain, from the spread of past errors."""
-    pair = table.dropna(subset=["t30_apex_ens_v1_margin", "t30_jalen_v1_margin", "margin"])
-    a, b = pair.t30_apex_ens_v1_margin - pair.margin, pair.t30_jalen_v1_margin - pair.margin
-    seen = interval(a, b, _weeks(pair.day))
-    low, high = seen["ci95"]
-    control = float(np.sqrt((b**2).mean()))
-    error = (high - low) / (2 * 1.959964) * np.sqrt(len(pair) / games)
-    needed = max(CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * control)
+def power(table: Any, weeks: int, draws: int = 20_000) -> dict[str, Any]:
+    """How often the primary test would pass for a true gain, by resampling whole past weeks.
+
+    A trial is ``weeks`` past weeks drawn with replacement. Its RMSE difference is shifted so that
+    the mean gain is the one asked for; the two forecasts stay as close to each other as they were,
+    and the win probabilities stay as they were. The weekly interval uses the linearized standard
+    error of each drawn trial.
+    """
+    names = ["t30_apex_ens_v1_margin", "t30_jalen_v1_margin", "margin"]
+    pair = table.dropna(subset=names)
+    a, b = pair[names[0]] - pair.margin, pair[names[1]] - pair.margin
+    week = _weeks(pair.day)
+    win = (pair.margin > 0).to_numpy()
+    p = [pair[f"t30_{arm}_prob"].to_numpy() for arm in PRIMARY[1:]]
+    loss = [-np.log(np.where(win, x, 1 - x)) for x in p]
+    values = np.column_stack([np.ones(len(a)), a**2, b**2, loss[0] - loss[1], a, p[0] - win])
+    _, at = np.unique(week, return_inverse=True)
+    sums = np.stack([np.bincount(at, v) for v in values.T], axis=1)
+    sums = sums[sums[:, 0] >= np.median(sums[:, 0]) / 2]  # not the cut weeks around breaks
+    picked = np.random.default_rng(BOOTSTRAP_SEED).integers(len(sums), size=(draws, weeks))
+    trial = sums[picked]  # draws, weeks, columns
+    total = trial.sum(axis=1)
+    n = total[:, 0]
+    mean = total / n[:, None]
+    ra, rb = np.sqrt(mean[:, 1]), np.sqrt(mean[:, 2])
+    pull = (
+        (trial[..., 1] - mean[:, [1]] * trial[..., 0]) / (2 * ra[:, None])
+        - (trial[..., 2] - mean[:, [2]] * trial[..., 0]) / (2 * rb[:, None])
+    ) / n[:, None]
+    error = np.sqrt((pull**2).sum(axis=1) * weeks / (weeks - 1))
+    safe = {
+        "log_loss": mean[:, 3] <= MAX_WIN_LOGLOSS_DEGRADATION,
+        "mean_margin_error": np.abs(mean[:, 4]) <= MAX_ABS_MEAN_MARGIN_ERROR,
+        "home_win_bias": np.abs(mean[:, 5]) <= MAX_ABS_HOME_WIN_BIAS,
+    }
+    every = np.stack(list(safe.values())).all(axis=0)
+    past = interval(a, b, week)
+    chance = {}
+    for gain in sorted({0.0, 0.05, 0.1, 0.15, 0.2, 0.3, round(-past["difference"], 4)}):
+        delta = ra - rb - float((ra - rb).mean()) - gain
+        margin = (-delta >= np.maximum(CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * rb)) & (
+            delta + 1.959964 * error < 0
+        )
+        chance[str(gain)] = {
+            "margin_gates": float(margin.mean()),
+            "all_gates": float((margin & every).mean()),
+        }
     return {
-        "past": seen,
-        "trial_games": games,
-        "standard_error_at_that_size": error,
-        "rmse_reduction_needed": max(needed, 1.959964 * error),
-        "chance_of_passing": {
-            str(gain): power_joint_gate(gain, error, control)
-            for gain in sorted({0.0, 0.05, 0.1, 0.15, 0.2, 0.3, round(-seen["difference"], 4)})
-        },
+        "past": past,
+        "trial_weeks": weeks,
+        "trial_games": float(n.mean()),
+        "standard_error_of_the_difference": float((ra - rb).std()),
+        "chance_of_passing": chance,
+        "chance_of_each_safeguard": {k: float(v.mean()) for k, v in safe.items()},
     }
 
 
@@ -434,7 +513,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="mode", required=True)
     t = sub.add_parser("trial")
-    for name in ("--t30", "--t0", "--jalen-t0", "--schedule", "--finals", "--adoption"):
+    for name in ("--freeze", "--t30", "--t0", "--jalen-t0", "--schedule", "--finals", "--adoption"):
         t.add_argument(name, type=Path, required=True)
     t.add_argument("--not-played", type=Path, help="JSON object of game id to reason")
     t.add_argument("--totals-control", type=Path, help="parquet of game_id and control")
@@ -442,7 +521,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--forecasts", type=Path, required=True)
     r.add_argument("--start", type=date.fromisoformat, required=True)
     r.add_argument("--end", type=date.fromisoformat, required=True)
-    r.add_argument("--trial-games", type=int, default=725)
+    r.add_argument("--trial-weeks", type=int, default=preregistration.EXPECTED_BASELINE_WEEKS)
     for p in (t, r):
         p.add_argument("--lines", type=Path)
         p.add_argument("--out", type=Path, required=True, help="a new file")
@@ -451,24 +530,44 @@ def main(argv: Sequence[str] | None = None) -> int:
     if a.mode == "trial":
         every = admission.pinned_schedule(a.schedule)
         schedule = {k: g for k, g in every.items() if WINDOW[0] <= g.day <= WINDOW[1]}
-        ready(schedule, json.loads(a.adoption.read_text()), datetime.now(UTC))
+        checked = preregistration.verify(a.freeze, ROOT)
+        raw = (a.freeze / "manifest.json").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != checked["manifest_sha256"]:
+            raise ValueError("the freeze changed while it was read")
+        ready(
+            json.loads(raw),
+            a.schedule,
+            schedule,
+            json.loads(a.adoption.read_text()),
+            datetime.now(UTC),
+        )
         table = from_receipts({"t30": a.t30, "t0": a.t0, "jalen_t0": a.jalen_t0}, schedule)
         skipped = json.loads(a.not_played.read_text()) if a.not_played else {}
         table = with_finals(table, a.finals, skipped)
         if a.totals_control:
             control = pd.read_parquet(a.totals_control)[["game_id", "control"]]
-        said: dict[str, Any] = {"evidence": "prospective", "not_played": skipped}
-        inputs = [a.finals, a.schedule / "schedule.parquet", a.adoption]
+        said: dict[str, Any] = {"evidence": "prospective", "not_played": skipped, "freeze": checked}
+        said["receipts"] = {
+            kind: {
+                "reasons": table[f"{kind}_status"].value_counts().to_dict(),
+                "games": dict(
+                    zip(table.game_id, table[f"{kind}_receipt"].fillna(table[f"{kind}_status"]),
+                        strict=True)
+                ),
+            }
+            for kind in admission.KINDS
+        }  # fmt: skip
+        inputs = [a.finals, a.schedule / "schedule.parquet", a.adoption, a.freeze / "manifest.json"]
     else:
         table = from_replay(a.forecasts, a.start, a.end)
         said = {"evidence": "retrospective rehearsal, no prospective claim"}
-        said["power"] = power(table, a.trial_games)
+        said["power"] = power(table, a.trial_weeks)
         inputs = [a.forecasts]
     quotes = read_lines(a.lines, table) if a.lines else None
     inputs += [p for p in (a.lines, getattr(a, "totals_control", None)) if p]
     said |= score(table, quotes=quotes, control=control)
-    said["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
-    said["scorer_sha256"] = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    said["inputs"] = {str(p): _sha256(p) for p in inputs}
+    said["scorer_sha256"] = _sha256(Path(__file__))
     with a.out.open("x") as handle:
         json.dump(said, handle, indent=1, sort_keys=True, default=str)
     print(json.dumps({k: said[k] for k in ("evidence", "primary", "result")}))
