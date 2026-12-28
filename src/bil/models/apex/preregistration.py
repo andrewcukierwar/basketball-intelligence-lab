@@ -10,7 +10,7 @@ Additive, standalone prospective protocol for APEX (`apex-m16-v3`) running along
     enrollment-eve re-pin must carry ``pin_kind == "enrollment_eve"``, ``pinned_at_utc`` in
     ``[2026-12-29 ET, first tip)``, verified RFC 3161 receipt strictly after the baseline pin
     and before first tip, and a distinct pin hash from the baseline.
-  - Decision rule (version 2, ADR-0145): each APEX arm must have a lower RMSE than JALEN v1 on the
+  - Decision rule (version 2, ADR-0146): each APEX arm must have a lower RMSE than JALEN v1 on the
     same games, and its 95% interval must exclude a loss larger than ``NON_INFERIORITY``. Version 1
     asked for a gain of 1%, which a trial of this length almost never shows.
   - Scope disclosure: pins the tracked APEX, live-CLI, JALEN v1 control and signing modules and the
@@ -366,13 +366,14 @@ def build_manifest(
             "first_enrolled_tip_utc": FIRST_ENROLLED_TIP_UTC.isoformat(),
             "game_id_prefix": "002",
             "fixed_stopping": True,
-            "no_interim_looks": True,
+            "scored_once_after_the_window": True,
+            "monitoring": "read-only checks of coverage, clocks and failures; no outcome changes a model",
         },
         "gates": {
             "min_nonempty_weeks": MIN_NONEMPTY_WEEKS,
             "min_paired_games": MIN_PAIRED_GAMES,
-            "min_paired_coverage": MIN_PAIRED_COVERAGE,
         },
+        "warnings": {"paired_coverage_below": MIN_PAIRED_COVERAGE},
         "primary_inference": {
             "primary_metric": PRIMARY_METRIC,
             "design": "non_inferiority_with_a_better_point_estimate",

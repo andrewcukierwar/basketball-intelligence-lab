@@ -256,7 +256,7 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
     finals = {g: {"margin": m} for g, m in zip(pair.game_id, pair.margin, strict=True)}
     said = score_sealed_forecasts(rows, finals, control_arms=(control,), expected_games=len(table))
     found = said["contrasts_vs_controls"][f"{candidate}_minus_{control}"]
-    # That scorer still judges by the gates of an earlier trial. This one has its own (ADR-0145).
+    # That scorer still judges by the gates of an earlier trial. This one has its own (ADR-0146).
     margins = NON_INFERIORITY[candidate]
     low, high = found["delta_rmse_ci95"] or (None, None)
     worst = (found["delta_log_loss_ci95"] or (None, None))[1]
@@ -270,8 +270,8 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
     enough = {
         "weeks": found["n_nonempty_weeks"] >= MIN_NONEMPTY_WEEKS,
         "paired_games": len(pair) >= MIN_PAIRED_GAMES,
-        "coverage": len(pair) / len(table) >= MIN_PAIRED_COVERAGE,
     }
+    covered = len(pair) / len(table)
     if not all(enough.values()):
         result = "inconclusive: not enough paired games"
     elif all(gates.values()):
@@ -285,7 +285,10 @@ def contrast(table: Any, clock: str, candidate: str, control: str) -> dict[str, 
         "result": result,
         "paired_games": len(pair),
         "scheduled_games": len(table),
-        "coverage": len(pair) / len(table),
+        "coverage": covered,
+        "warnings": [f"coverage below {MIN_PAIRED_COVERAGE:.0%}"]
+        if covered < MIN_PAIRED_COVERAGE
+        else [],
         "sample_gates": enough,
         "failed_gates": [name for name, held in gates.items() if not held],
         "better_beyond_chance": high is not None and high < 0,

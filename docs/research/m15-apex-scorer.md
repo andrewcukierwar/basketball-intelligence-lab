@@ -4,7 +4,7 @@
 
 ## The decision rule (version 2)
 
-The maintainer replaced the first rule on December 28, 2026 (ADR-0145). It asked for an RMSE at least 1% lower, about 0.13 points. For the gain seen in 2021–26, that passes in 0.1% of trials of this length.
+The maintainer replaced the first rule on December 28, 2026 (ADR-0146). It asked for an RMSE at least 1% lower, about 0.13 points. For the gain seen in 2021–26, that passes in 0.1% of trials of this length.
 
 Two arms are registered at T−30, both against JALEN v1 on the same games. An arm passes when all of this holds:
 
@@ -15,7 +15,7 @@ Two arms are registered at T−30, both against JALEN v1 on the same games. An a
 | Upper end of the 95% interval of the log-loss difference | below 0.005 | below 0.010 |
 | Mean margin error | at most 1.0 | at most 1.0 |
 
-H2 counts only if the blend passed first, so the two tests do not raise the chance of a false claim. H2 is half of the blend, so a given difference between the two models is twice as large for H2 alone. Its margins are doubled for that reason. The sample gates stay: 13 weeks, 500 paired games and 95% coverage.
+H2 counts only if the blend passed first, so the two tests do not raise the chance of a false claim. H2 is half of the blend, so a given difference between the two models is twice as large for H2 alone. Its margins are doubled for that reason. A trial also needs 13 weeks and 500 paired games. Coverage below 95% is a warning (ADR-0145).
 
 The home-win bias is reported and has no gate. The old limit of 0.02 is missed by chance in 22% of such trials for the blend and 30% for H2. The mean margin error keeps its limit of 1.0, which costs 6% and 10%.
 

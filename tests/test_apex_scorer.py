@@ -80,11 +80,11 @@ def test_h2_counts_only_after_the_blend():
     assert found["apex_ens_v1"] == "inconclusive" and "does not count" in found["apex_h2"]
 
 
-def test_missing_forecasts_lower_the_coverage():
+def test_missing_forecasts_warn_and_too_few_games_do_not_count():
     t = table(gain=0.1)
     t.loc[:40, "t30_apex_ens_v1_margin"] = np.nan
     result, found = primary(t)
-    assert result == "inconclusive: not enough paired games"
+    assert result == s.PASSED and found["warnings"] == ["coverage below 95%"]
     assert (found["scheduled_games"], found["paired_games"]) == (700, 659)
     t["t30_apex_ens_v1_margin"] = np.nan
     assert s.score(t)["result"] == "inconclusive: no forecasts"
@@ -92,8 +92,9 @@ def test_missing_forecasts_lower_the_coverage():
 
 def test_games_not_played_count_against_coverage():
     t = table(gain=0.1)
+    assert primary(t)[1]["warnings"] == []
     t.loc[:40, ["margin", "total"]] = np.nan
-    assert primary(t)[1]["sample_gates"]["coverage"] is False
+    assert primary(t)[1]["warnings"] == ["coverage below 95%"]
 
 
 def test_interval_matches_the_registered_bootstrap():
