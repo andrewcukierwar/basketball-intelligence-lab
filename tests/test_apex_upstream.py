@@ -3,7 +3,9 @@
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
+import duckdb
 import pandas as pd
 import pytest
 
@@ -189,6 +191,7 @@ def test_atomic_bundle(cfg: BuildConfig, monkeypatch: pytest.MonkeyPatch) -> Non
         daily.build(cfg, cfg.root / "cache", offline=True)
     assert not cfg.out.exists()
     monkeypatch.setattr(daily, "build_ratings", lambda cfg: None)
+    monkeypatch.setattr(daily, "source_gaps", lambda cfg: {})
     daily.build(cfg, cfg.root / "cache", offline=True)
     record = json.loads((cfg.out / "upstream.json").read_text())
     assert record["games_2027"] == 3
@@ -216,3 +219,27 @@ def test_neutral_box_can_omit_home_flags_only(cfg: BuildConfig) -> None:
     logs.to_parquet(path)
     with pytest.raises(ValueError, match="0022600001"):
         daily.check_context(cfg)
+
+
+def test_games_without_hustle_or_shot_clock_are_named(tmp_path, capsys):
+    out = tmp_path / "out"
+    for folder in (out, *(tmp_path / f.parent for f in (daily.TRACKING, daily.SHOT_CLOCK))):
+        folder.mkdir(parents=True)
+    with duckdb.connect() as db:
+        db.execute(f"""COPY (SELECT * FROM (VALUES
+            (22600001, DATE '2026-12-23', 2027), (22600002, DATE '2026-12-25', 2027),
+            (22500001, DATE '2025-12-25', 2026)) t(game_id, game_date, season_end))
+            TO '{out / "logs_2027.parquet"}' (FORMAT parquet)""")
+        db.execute(f"""COPY (SELECT * FROM (VALUES
+            ('0022600001', 3), ('0022600002', NULL)) t(game_id, hus_deflections))
+            TO '{tmp_path / daily.TRACKING}' (FORMAT parquet)""")
+        db.execute(f"""COPY (SELECT * FROM (VALUES
+            ('0022600001', 9.0), ('0022600002', 4.0)) t(game_id, shot_clock))
+            TO '{tmp_path / daily.SHOT_CLOCK}' (FORMAT parquet)""")
+    cfg = SimpleNamespace(out=out, root=tmp_path)
+    assert daily.source_gaps(cfg) == {
+        "hustle": {"games": 2, "missing": 1, "first_missing": "2026-12-25"},
+        "shot_clock": {"games": 2, "missing": 0, "first_missing": None},
+    }
+    said = capsys.readouterr().out
+    assert "hustle lacks 1 of 2 games" in said and "shot_clock" not in said

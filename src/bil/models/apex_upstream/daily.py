@@ -189,6 +189,39 @@ def build(cfg: BuildConfig, cache: Path, *, offline: bool = False) -> None:
         cfg.out.rename(target)
 
 
+TRACKING = Path("data/processed/boxscore-tracking-672/mirror-v3/player_game.parquet")
+SHOT_CLOCK = Path("data/processed/shot-clock-946-v1/shots.parquet")
+
+
+def source_gaps(cfg: BuildConfig) -> dict[str, dict[str, object]]:
+    """This season's completed games without hustle or shot-clock data (#1001).
+
+    Both files are built by hand. Enrichment turns what they lack into zeros without a word.
+    """
+    out: dict[str, dict[str, object]] = {}
+    with duckdb.connect() as db:
+        for name, file, there in (
+            ("hustle", TRACKING, "hus_deflections IS NOT NULL"),
+            ("shot_clock", SHOT_CLOCK, "shot_clock IS NOT NULL"),
+        ):
+            games, missing, first = db.execute(
+                f"""WITH g AS (SELECT DISTINCT game_id::BIGINT g, game_date::DATE d
+                              FROM read_parquet(?) WHERE season_end=2027),
+                         s AS (SELECT DISTINCT game_id::BIGINT g FROM read_parquet(?) WHERE {there})
+                SELECT count(*), count(*) FILTER (s.g IS NULL), min(d) FILTER (s.g IS NULL)
+                FROM g LEFT JOIN s USING(g)""",
+                [str(cfg.out / "logs_2027.parquet"), str(cfg.root / file)],
+            ).fetchall()[0]
+            out[name] = {
+                "games": games,
+                "missing": missing,
+                "first_missing": first.isoformat() if first else None,
+            }
+            if missing:
+                print(f"WARNING: {name} lacks {missing} of {games} games, first on {first}")
+    return out
+
+
 def finish(cfg: BuildConfig, coaches: dict[str, object]) -> None:
     summary = validate_bundle(cfg)
     files = [
@@ -208,6 +241,7 @@ def finish(cfg: BuildConfig, coaches: dict[str, object]) -> None:
         "historical_panels": str(cfg.panels),
         **coaches,
         **summary,
+        "source_gaps": source_gaps(cfg),
         "source_sha256": {str(p): sha256_path(p) for p in files},
         "builder_sha256": {
             p.name: sha256_path(p) for p in sorted(Path(__file__).parent.glob("*.py"))
