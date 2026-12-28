@@ -31,12 +31,12 @@ In the playoffs the live rule was worse than T−30: minutes +1.26 [+0.77, +1.75
 ## What it says
 
 - **The lists did not measurably improve APEX's game forecasts.** Margin and log loss lean the right way in the regular season, but every interval includes zero.
-- **The live rule does not improve APEX's minutes.** The inactive list helps. The rule for benched regulars undoes that: it cuts their minutes to about 0.4 of the projection. In games with such a player, the live rule adds 0.47 [+0.23, +0.70] minutes of error. APEX's T−30 minutes already include the chance that he sits, which may be why. The rule was made for JALEN, which projects minutes in another way. For JALEN the fives were worth 0.019 points of RMSE ([M14](m14-tipoff.md)).
+- **The live rule does not improve APEX's minutes.** The inactive list helps. The rule for benched regulars undoes that: it cuts their minutes to about 0.4 of the projection. In games with such a player, the live rule adds 0.47 [+0.23, +0.70] minutes of error. APEX's T−30 minutes already include the chance that he sits. The independent review of this study looked at the 4,031 benched regulars who were not inactive. 72% played, against learned odds of 0.33 to 0.42. They averaged 13.8 minutes, 0.79 of their T−30 projection, and the live rule gave them 7.3. So the cut is too deep. The rule was made for JALEN, which projects minutes in another way. For JALEN the fives were worth 0.019 points of RMSE ([M14](m14-tipoff.md)).
 - **The new odds fail the plan's test.** They improve minutes in all three seasons, but margin in only two, and the margin interval includes zero. They are not proposed for adoption.
-- **Actual minutes are not a true ceiling.** They came out no better on margin. The head was fitted on projected minutes, and actual minutes are partly a result of the score: starters sit in blowouts. A refit would be needed to say how much perfect minutes are worth.
+- **Actual minutes are not a true ceiling.** They came out no better on margin, though better than the live rule on log loss (−0.0036 [−0.0061, −0.0009]) and total (−0.058 [−0.103, −0.012]). The head was fitted on projected minutes, and actual minutes are partly a result of the score: starters sit in blowouts. A refit would be needed to say how much perfect minutes are worth.
 - **APEX seldom gives 30 minutes to a player who turns out inactive.** It happened in four of 3,690 games, too few to judge.
 
-The script makes 280 comparisons (ten groups of games, seven pairs, four measures) without a correction for their number. A single slice proves little.
+The script makes 280 comparisons (ten groups of games, seven pairs, four measures) without a correction for their number. A single slice proves little. The size of the change is taken from the team that changed most.
 
 ## Next
 
