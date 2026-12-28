@@ -19,8 +19,9 @@ The live rule cuts a regular who is off the five, but not inactive, to about 0.4
 - **Ratio and bundle do not pass.** The upper end for log loss is +0.00106, over the limit of +0.001. The rule was fixed before the run and stays.
 - **The ratio does not improve game forecasts.** Margin and log loss lean slightly the wrong way, most in 2023–24 (+0.012 and +0.0008). What it buys is better minutes for each player, which a reader of the forecasts sees.
 - **Playoffs, no decision:** the ratio was better than the live rule on log loss (−0.0013 [−0.0021, −0.0004]) and minutes (−1.32 [−1.70, −0.96]) in 253 games.
+- **Reported without a decision.** In the 2,300 games with a benched regular, the ratio less the live rule was +0.005 [−0.011, +0.019] on margin and −1.40 [−1.54, −1.25] on minutes. The live rule less T−30 was −0.013 [−0.031, +0.006] on margin and −0.0008 [−0.0019, +0.0003] on log loss, so the known fives lean towards helping, without being clear. In the playoffs log loss was worse with them (+0.0022 [+0.0001, +0.0040]).
 
-The earlier study compared the ratio with T−30, this one with the live rule. Both agree that the known fives help a little and that the choice between the two rules hardly moves the margin.
+This agrees with the [earlier study](m15-lineup-scenarios.md), which used the old archive: the ratio gives better minutes than either T−30 or the live rule, and the choice between the two rules hardly moves the margin.
 
 The registered trial of 2027 keeps the live rule. Reproduce in about a minute, with the inputs of the [bundle study](m15-context-bundle.md):
 
