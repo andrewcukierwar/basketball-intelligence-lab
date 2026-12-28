@@ -166,9 +166,9 @@ def table(root: Path) -> tuple[pd.DataFrame, dict[str, Any]]:
             continue
         frame = frames[str(game)]
         minutes = {a: {t: games[str(game), t]["arms"][a] for t in teams} for a in ARMS}
-        known = set(frame.players_df.player_id.astype(int))
+        listed = frame.players_df.groupby("team_id").player_id.agg(set)
         lookup: dict[int, Any] = {}
-        if any(set(m) - known for arm in minutes.values() for m in arm.values()):
+        if any(set(m) - listed.get(t, set()) for arm in minutes.values() for t, m in arm.items()):
             if frame.game_date not in lookups:
                 lookups[frame.game_date] = runner.load_day_player_lookup(
                     paths, frame.season_end, frame.game_date
