@@ -188,7 +188,7 @@ def interval(a: Any, b: Any, weeks: Any, how: str = "rmse") -> dict[str, Any]:
     """Error of ``a`` minus that of ``b`` on the same games, resampling whole weeks."""
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     _, at = np.unique(np.asarray(weeks), return_inverse=True)
-    n = int(at.max()) + 1 if len(at) else 0
+    n = len(np.unique(at))
     root = np.sqrt if how == "rmse" else np.asarray
     loss = [np.square(e) if how == "rmse" else np.abs(e) if how == "mae" else e for e in (a, b)]
     out: dict[str, Any] = {"n": len(a), "weeks": n, "difference": None, "ci95": None}
@@ -373,8 +373,8 @@ def _against_moneyline(pair: Any, column: str) -> dict[str, Any]:
     p = pair.dropna(subset=[column, "ml_home", "ml_away"])
     theirs = np.array([devig_home_prob(h, a) for h, a in zip(p.ml_home, p.ml_away, strict=True)])
     win = p.margin.to_numpy() > 0
-    loss = [-np.log(np.where(win, x, 1 - x)) for x in (p[column].to_numpy(), theirs)]
-    return interval(*loss, _weeks(p.day), "mean")
+    ours, line = (-np.log(np.where(win, x, 1 - x)) for x in (p[column].to_numpy(), theirs))
+    return interval(ours, line, _weeks(p.day), "mean")
 
 
 # --- Everything -------------------------------------------------------------------------------------
