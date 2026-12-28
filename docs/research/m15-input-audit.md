@@ -43,7 +43,9 @@ Through player ratings alone, that moves a team by 0.14 points per 100 possessio
 - **Possessions, box logs, rosters, rotations and 101 enrichment columns** were rebuilt as of December 15. All 3,053,288 player-days, 377,249 rotation rows and 73,357 possessions up to that day equal those of the December 27 build. Eight roster rows differ, all from one player who has two games dated 2007-12-19 (a replayed game). They touch no season that the head uses.
 - **Ratings.** All 31 seasons were replayed with every possession result and box score from 2024-02-01 on multiplied by 1.5, and later enrichment altered too. All 1,112,823 player ratings and 51,960 team ratings up to that day are identical. All 397,994 and 17,730 after it moved, so the change did reach the model.
 
-The minutes model is not covered here. #1000 and #1018 checked parts of it.
+- **Minutes model.** From 2024-02-01 on, each team's minutes were turned round (the most went to the player with the fewest) and starters swapped with the bench. Injury reports of later days were removed. Rebuilt that way, all 460,040 player rows up to that day have the same 71 inputs, and all 406,993 forecasts of chance to play, minutes, chance to start and T−30 minutes are identical. After it, every input row and all but 2 of 152,965 forecasts moved.
+
+Two inputs of the minutes model were taken as they are, not rebuilt: the minutes projection of the older shared model, and the standings, rest and coach table. Both still need the same test.
 
 ## Sources behind the season's inputs
 

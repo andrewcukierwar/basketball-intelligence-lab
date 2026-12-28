@@ -2,7 +2,7 @@
 
 ``features BUNDLE OUT DAY``: rebuild possessions, rosters and enrichment as of an earlier day.
 ``ratings BUNDLE OUT DAY``: replay all 31 seasons with every result from DAY on altered (25 min).
-``minutes BUNDLE OUT DAY``: rebuild the minutes model with later boxes and reports altered (4 min).
+``minutes BUNDLE OUT DAY``: rebuild the minutes model with later boxes and reports altered (2 min).
 
 Both compare with the finished BUNDLE and never write into it. OUT must be a new folder.
 """
