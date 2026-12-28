@@ -1,3 +1,5 @@
+-- Reproduces the archived 160806Z build, including obsolete ESPN tips on four games.
+-- See the M15 reschedule handoff for corrected availability. Do not validate new builds here.
 -- Run after m15_historical_audit.sql. Project historical rows only from the archived build.
 create temp table hist_m as
 select game_id::bigint as gid, team_id, max(has_report) as reported,sum(min_t30) as mins,

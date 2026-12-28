@@ -249,17 +249,10 @@ def load_2026_27_live_injuries(
     return pd.DataFrame(inj_rows), pd.DataFrame(rep_rows)
 
 
-def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
-    con = duckdb.connect()
-    live_log = cfg.refresh / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet"
-    con.execute(
-        """CREATE TEMP TABLE live_boxes AS
-        SELECT * FROM read_parquet(?)
-        WHERE player_id IS NOT NULL AND game_date::DATE <= ?
-          AND lpad(game_id::VARCHAR, 10, '0') NOT IN (SELECT unnest(?::VARCHAR[]))""",
-        [str(live_log), cfg.day, sorted(cfg.standins)],
-    )
-
+def _regular_and_playoff_games(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Rescheduled games can retain an obsolete ESPN tip. Require the played ET date
+    for historical injury cutoffs, leaving the tip unknown if neither source matches.
+    """
     # 1. Canonical RS + PO schedule from v4 and live game context
     #    merged with stats-mirror-936-v3/schedule.parquet & ESPN tip_utc, PLUS preseason from stats-mirror + preseason-v2!
     gc_path = cfg.context
@@ -269,7 +262,7 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
         for y in range(2015, MAX_SEASON_END + 1)
         if (cfg.root / f"data/raw/m12-sdv/crosswalk/nba_schedule_crosswalk_{y}.parquet").exists()
     )
-    games_rs_po = con.execute(
+    return con.execute(
         f"""
         WITH gc AS (
             SELECT lpad(game_id::VARCHAR, 10, '0') AS game_id,
@@ -296,7 +289,13 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
             GROUP BY nba_game_id
         )
         SELECT gc.game_id, gc.season_end, gc.game_date, gc.home_team_id, gc.away_team_id,
-               COALESCE(e.espn_tip, s.tip_utc) AS tip_utc,
+               CASE
+                   WHEN gc.season_end > 2026 THEN COALESCE(e.espn_tip, s.tip_utc)
+                   WHEN (e.espn_tip AT TIME ZONE 'America/New_York')::DATE = gc.game_date
+                       THEN e.espn_tip
+                   WHEN (s.tip_utc AT TIME ZONE 'America/New_York')::DATE = gc.game_date
+                       THEN s.tip_utc
+               END AS tip_utc,
                CASE WHEN gc.game_id LIKE '004%' THEN 'playoffs' ELSE 'regular' END AS seg
         FROM gc
         LEFT JOIN s USING (game_id)
@@ -304,6 +303,20 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
         WHERE gc.home_team_id IS NOT NULL AND gc.away_team_id IS NOT NULL
         """
     ).fetchdf()
+
+
+def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
+    con = duckdb.connect()
+    live_log = cfg.refresh / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet"
+    con.execute(
+        """CREATE TEMP TABLE live_boxes AS
+        SELECT * FROM read_parquet(?)
+        WHERE player_id IS NOT NULL AND game_date::DATE <= ?
+          AND lpad(game_id::VARCHAR, 10, '0') NOT IN (SELECT unnest(?::VARCHAR[]))""",
+        [str(live_log), cfg.day, sorted(cfg.standins)],
+    )
+
+    games_rs_po = _regular_and_playoff_games(cfg, con)
 
     # Preseason games from stats-mirror-936-v3 (2015..2026) + preseason-nba-stats-938-v2 (2020 Oct + 2027 Oct!)
     pre_m = con.execute(
@@ -477,7 +490,7 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
                pregame_wins, pregame_losses, conference_seed,
                games_back_cutoff, eliminated_by_wins_bound,
                head_coach_id
-        FROM read_parquet('{gc_path}')
+        FROM read_parquet('{cfg.context}')
         WHERE season BETWEEN {MIN_SEASON_END - 1} AND {MAX_SEASON_END - 1}
         """
     ).fetchdf()
