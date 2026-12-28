@@ -2,6 +2,7 @@
 
 ``features BUNDLE OUT DAY``: rebuild possessions, rosters and enrichment as of an earlier day.
 ``ratings BUNDLE OUT DAY``: replay all 31 seasons with every result from DAY on altered (25 min).
+``minutes BUNDLE OUT DAY``: rebuild the minutes model with later boxes and reports altered (4 min).
 
 Both compare with the finished BUNDLE and never write into it. OUT must be a new folder.
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -17,8 +19,9 @@ from typing import Any
 
 import duckdb
 import numpy as np
+import pandas as pd
 
-from bil.models.apex_upstream import features, ratings
+from bil.models.apex_upstream import features, minutes, ratings
 from bil.models.apex_upstream.config import BuildConfig
 
 KEYS = {
@@ -27,6 +30,7 @@ KEYS = {
     "roster": ("season_end", "game_date", "player_id"),
     "rotation": ("game_date", "game_id", "team_id", "player_id"),
     "logs": ("game_date", "game_id", "player_id"),
+    "minutes_v2": ("game_id", "team_id", "player_id"),
     "ratings_apex_daily": ("season_end", "game_date", "player_id"),
     "team_apex_daily": ("season_end", "game_date", "team_id"),
 }
@@ -150,8 +154,78 @@ def rebuild_ratings(bundle: Path, out: Path, day: date) -> dict[str, Any]:
     }
 
 
+def alter_minutes_inputs(data: dict[str, pd.DataFrame], day: date) -> dict[str, pd.DataFrame]:
+    """From ``day`` on: turn each team's minutes round and swap starters and bench.
+
+    Injury reports change only after ``day``, because that day's own reports are pregame inputs.
+    """
+    when = data["games"].set_index("game_id").game_date
+    first = pd.Timestamp(day)
+    box, app, inj = data["box"].copy(), data["app"].copy(), data["inj"]
+    late = box.game_id.map(when) >= first
+    sides = box[late].groupby(["game_id", "team_id"]).minutes
+    order = sides.rank(method="first").astype(int)
+    held = dict(zip(zip(box.game_id[late], box.team_id[late], order, strict=True),
+                    box.minutes[late], strict=True))  # fmt: skip
+    turned = sides.transform("size") + 1 - order
+    box.loc[late, "minutes"] = [
+        held[k] for k in zip(box.game_id[late], box.team_id[late], turned, strict=True)
+    ]
+    late = app.game_id.map(when) >= first
+    app.loc[late, "started"] = ~app.loc[late, "started"].astype(bool)
+    return data | {"box": box, "app": app, "inj": inj[~(inj.game_id.map(when) > first)]}
+
+
+def minutes_panel(cfg: BuildConfig, day: date | None) -> pd.DataFrame:
+    data = minutes.load_all_inputs(cfg)
+    if day:
+        data = alter_minutes_inputs(data, day)
+    return minutes.build_feature_panel(data, minutes.load_shared_minutes_2027(cfg), cfg.standins)
+
+
+def same_rows(a: pd.DataFrame, b: pd.DataFrame, columns: list[str]) -> dict[str, int]:
+    """Exact comparison of ``columns``, row by row."""
+    keys = list(KEYS["minutes_v2"])
+    both = a[keys + columns].merge(b[keys + columns], on=keys, how="outer", indicator=True)
+    here = both[both._merge == "both"]
+    differ = np.zeros(len(here), dtype=bool)
+    for c in columns:
+        x, y = here[f"{c}_x"], here[f"{c}_y"]
+        differ |= ((x != y) & ~(x.isna() & y.isna())).to_numpy()
+    return {
+        "rows": len(here),
+        "differ": int(differ.sum()),
+        "only_in_bundle": int((both._merge == "left_only").sum()),
+        "only_in_rebuild": int((both._merge == "right_only").sum()),
+    }
+
+
+def rebuild_minutes(bundle: Path, out: Path, day: date) -> dict[str, Any]:
+    """The inputs and forecasts of every game up to ``day`` must not move."""
+    out.mkdir(parents=True)
+    (out / "game_context.parquet").symlink_to((bundle / "game_context.parquet").resolve())
+    cfg = config(bundle, out)
+    with ProcessPoolExecutor(2) as pool:
+        plain, altered = pool.map(minutes_panel, (cfg, cfg), (None, day))
+    scored = minutes.run_walk_forward(altered)
+    scored[scored.season_end >= 2017].to_parquet(out / "minutes_v2_2027.parquet", index=False)
+    saved = pd.read_parquet(bundle / "minutes_v2_2027.parquet")
+    forecasts = ["p_play", "cond_min", "p_start", "min_t30"]
+    found = {}
+    for name, a, b, columns in (
+        ("inputs", plain, altered, minutes.FEATURES),
+        ("forecasts", saved, scored[scored.season_end >= 2017], forecasts),
+    ):
+        for part, keep in (("through", True), ("after", False)):
+            x, y = (f[(pd.to_datetime(f.game_date) <= pd.Timestamp(day)) == keep] for f in (a, b))
+            found[f"{name}:{part}"] = same_rows(x, y, columns)
+    return found
+
+
 if __name__ == "__main__":
     mode, bundle_, out_, day_ = sys.argv[1:]
-    run = {"features": rebuild_features, "ratings": rebuild_ratings}[mode]
+    run = {"features": rebuild_features, "ratings": rebuild_ratings, "minutes": rebuild_minutes}[
+        mode
+    ]
     result = run(Path(bundle_).resolve(), Path(out_).resolve(), date.fromisoformat(day_))
     print("RESULT " + json.dumps({"mode": mode, "day": day_, **result}))

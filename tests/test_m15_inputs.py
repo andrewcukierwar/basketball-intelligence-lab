@@ -88,3 +88,40 @@ def test_new_inputs_start_from_zero_and_leave_the_captured_design_alone() -> Non
 def test_a_better_arm_is_negative() -> None:
     found = schedule.interval(np.ones(9), np.full(9, 4.0), np.repeat(["a", "b", "c"], 3))
     assert found == pytest.approx([-1, -1, -1])
+
+
+def test_minutes_inputs_change_only_from_the_chosen_day() -> None:
+    day = date(2024, 2, 1)
+    games = pd.DataFrame(
+        {
+            "game_id": ["a", "b", "c"],
+            "game_date": pd.to_datetime(["2024-01-31", "2024-02-01", "2024-02-02"]),
+        }
+    )
+    box = pd.DataFrame(
+        {
+            "game_id": list("aaabbbccc"),
+            "team_id": 1,
+            "player_id": [1, 2, 3] * 3,
+            "minutes": [36.0, 24.0, 12.0] * 3,
+        }
+    )
+    app = box[["game_id", "team_id", "player_id"]].assign(started=[True, False, False] * 3)
+    inj = pd.DataFrame({"game_id": ["a", "b", "c"], "team_id": 1, "player_id": 1})
+    data = {"games": games, "box": box, "app": app, "inj": inj}
+    new = future.alter_minutes_inputs(data, day)
+    assert new["box"].minutes.tolist() == [36.0, 24.0, 12.0] + [12.0, 24.0, 36.0] * 2
+    assert new["app"].started.tolist() == [True, False, False] + [False, True, True] * 2
+    assert new["inj"].game_id.tolist() == ["a", "b"]
+    assert box.minutes.tolist() == [36.0, 24.0, 12.0] * 3
+
+    x = box.assign(minutes=[np.nan, *box.minutes[1:]])
+    same = {"rows": 9, "differ": 0, "only_in_bundle": 0, "only_in_rebuild": 0}
+    assert future.same_rows(x, x.copy(), ["minutes"]) == same
+    assert future.same_rows(x, box, ["minutes"])["differ"] == 1
+    assert future.same_rows(x[1:], x[:-1], ["minutes"]) == {
+        "rows": 7,
+        "differ": 0,
+        "only_in_bundle": 1,
+        "only_in_rebuild": 1,
+    }
