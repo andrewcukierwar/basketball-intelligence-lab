@@ -475,9 +475,8 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
     # 6. Player bio from nba-enrich-v2
     pidx = con.execute(
         f"""
-        SELECT player_id, position, height_in, weight_lb, draft_year, draft_number, from_year
-        FROM read_parquet('{cfg.root}/data/processed/nba-enrich-v2/player_index.parquet')
-        WHERE COALESCE(from_year, 0) <= {MAX_SEASON_END - 1}
+        SELECT player_id, position, height_in
+        FROM {cfg.with_newcomers("player_index.parquet", "players.parquet", "player_id, position, height_in")}
         """
     ).fetchdf()
 

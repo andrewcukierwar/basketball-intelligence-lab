@@ -58,6 +58,7 @@ from bil.models.apex.runner import REQUIRED_SEAL_NUMERIC_FIELDS
 
 RULE = "m15-proposed-v1"
 T30_LEAD = (timedelta(minutes=25), timedelta(minutes=60))
+TOTALS = "m12_totals_full"
 OPEN = timedelta(minutes=60)  # a forecast made before this knew too little to be either clock's
 KINDS = ("t30", "t0", "jalen_t0")
 SIDECARS = (".json", ".tsq", ".tsr")
@@ -148,7 +149,11 @@ def _t30(doc: Mapping[str, Any], digest: str) -> tuple[str, datetime, list[dict[
             "tip": _instant(r["tip_utc"]),
             "home": str(r["home_team_id"]),
             "away": str(r["away_team_id"]),
-            "forecast": _numbers(r, REQUIRED_SEAL_NUMERIC_FIELDS),
+            # The registered totals control is there only when the live runner made it.
+            "forecast": _numbers(
+                r,
+                (*REQUIRED_SEAL_NUMERIC_FIELDS, *((TOTALS,) if r.get(TOTALS) is not None else ())),
+            ),
         }
         for r in doc["games"]
     ]
@@ -322,15 +327,17 @@ def keep(
     by_receipt: dict[str, list[Candidate]] = {}
     for c in read(staging, kind, schedule, verify):
         by_receipt.setdefault(c.receipt, []).append(c)
+    whole: set[str] = set()
+    if any((store / f"{stem}.tsr").exists() for stem in by_receipt):  # each check runs openssl
+        there = read(store, kind, schedule, verify)
+        whole = {c.receipt for c in there if c.status == "verified"}
     for stem, covered in sorted(by_receipt.items()):
         good = [c for c in covered if c.status == "verified"]
         if not good:
             said[stem] = "not kept: " + "; ".join(sorted({c.status for c in covered}))
             continue
         if (store / f"{stem}.tsr").exists():
-            there = [c for c in read(store, kind, schedule, verify) if c.receipt == stem]
-            whole = any(c.status == "verified" for c in there)
-            said[stem] = "already kept" if whole else "damaged in the store"
+            said[stem] = "already kept" if stem in whole else "damaged in the store"
             continue
         first = min(schedule[c.game_id].tip for c in good)
         store.mkdir(parents=True, exist_ok=True)

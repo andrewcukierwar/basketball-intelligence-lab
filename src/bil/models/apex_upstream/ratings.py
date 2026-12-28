@@ -187,9 +187,12 @@ def _replay(cfg: BuildConfig, con: duckdb.DuckDBPyConnection) -> None:
     draft = {
         int(p): (int(yr) + 1, int(pk))
         for p, yr, pk in con.execute(
-            "SELECT player_id::BIGINT, draft_year, overall_pick FROM read_parquet(?) "
-            "WHERE draft_year <= ? AND player_id IS NOT NULL AND overall_pick > 0",
-            [str(cfg.root / "data/processed/nba-enrich-v2/draft_history.parquet"), MAX_S - 1],
+            "SELECT player_id::BIGINT, draft_year, overall_pick FROM "
+            + cfg.with_newcomers(
+                "draft_history.parquet", "draft.parquet", "draft_year, player_id, overall_pick"
+            )
+            + " WHERE draft_year <= ? AND player_id IS NOT NULL AND overall_pick > 0",
+            [MAX_S - 1],
         ).fetchall()
     }
 

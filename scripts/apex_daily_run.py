@@ -20,8 +20,6 @@ import datetime as dt
 import json
 from pathlib import Path
 
-import duckdb
-
 from bil.models.apex.config import MAX_SEASON_END
 from bil.models.apex.runner import (
     RunnerPaths,
@@ -32,30 +30,9 @@ from bil.models.apex.runner import (
     run_full_replay,
     seal_daily_slate,
 )
-from bil.models.apex.tipoff import fit_fives_prior_from_panels
+from bil.models.apex_upstream.live import jalen_t0, slate_rows, train_fives
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _train_fives(paths: RunnerPaths, target_day: dt.date) -> object:
-    min_p = paths.artifacts_dir / paths.minutes_filename
-    m_rel = duckdb.sql(
-        f"""
-        SELECT CAST(game_id AS BIGINT) AS gid, CAST(team_id AS BIGINT) AS tid,
-               CAST(player_id AS BIGINT) AS pid, min_t30 AS mins
-        FROM read_parquet('{min_p}')
-        WHERE CAST(game_date AS DATE) < DATE '{target_day.isoformat()}'
-          AND game_id LIKE '002%' AND min_t30 > 0
-        """
-    )
-    assert m_rel is not None
-    m_rows = m_rel.fetchall()
-    proj_map: dict[tuple[int, int], dict[int, float]] = {}
-    for gid_v, tid_v, pid_v, mins_v in m_rows:
-        proj_map.setdefault((int(gid_v), int(tid_v)), {})[int(pid_v)] = float(mins_v)
-    return fit_fives_prior_from_panels(
-        paths.artifacts_dir / "panels", proj_map, before_day=target_day
-    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -136,40 +113,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "seal-day":
         _, slate_tips = read_live_slate(paths.live_refresh_dir)
-        day_rows = df[df["game_date"].dt.strftime("%Y-%m-%d") == args.day]
-
-        def _opt_float(row_obj: object, attr: str) -> float | None:
-            val = getattr(row_obj, attr, None)
-            if val is None:
-                return None
-            f_val = float(val)
-            return f_val if f_val == f_val else None
-
-        slate_payload: list[dict[str, object]] = []
-        for r in day_rows.itertuples(index=False):
-            gid = str(r.game_id_str)
-            tip_iso = slate_tips.get(gid)
-            if tip_iso is None:
-                raise ValueError(f"Game {gid} on {args.day} has no tip_utc in extension.json")
-            slate_payload.append(
-                {
-                    "game_id": gid,
-                    "tip_utc": tip_iso,
-                    "home_team_id": int(r.home_team_id),
-                    "away_team_id": int(r.away_team_id),
-                    "h2_margin": float(r.h2_margin),
-                    "h2_win_prob": float(r.h2_win_prob),
-                    "h2_total": float(r.h2_total),
-                    "apex_total": float(r.apex_total),
-                    "jalen_v1_margin": _opt_float(r, "v1_margin"),
-                    "jalen_v1_prob": _opt_float(r, "v1_prob"),
-                    "apex_ens_v1_margin": _opt_float(r, "apex_ens_v1_margin"),
-                    "apex_ens_v1_prob": _opt_float(r, "apex_ens_v1_prob"),
-                }
-            )
         _path, meta = seal_daily_slate(
             day_str=args.day,
-            slate_rows=slate_payload,
+            slate_rows=slate_rows(df, slate_tips, args.day, {}),
             out_dir=args.out_dir / "sealed",
             game_ids=set(args.game_id) if args.game_id else None,
             max_lead_minutes=args.max_lead_minutes,
@@ -180,28 +126,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     target_day = dt.date.fromisoformat(args.day)
-    fives_model = _train_fives(paths, target_day)
+    fives_model = train_fives(paths, target_day)
     player_lookup = load_day_player_lookup(paths, max_s, args.day)
 
     if args.cmd == "live-tipoff":
-        jalen_t0: dict[str, tuple[float, float]] = {}
+        jalen_pairs: dict[str, tuple[float, float]] = {}
         if args.jalen_t0_dir is not None and args.jalen_t0_dir.is_dir():
-            for jp in sorted(args.jalen_t0_dir.glob("*.json")):
-                jrec = json.loads(jp.read_text(encoding="utf-8"))
-                jgid = str(jrec["game_id"]).zfill(10)
-                jt0 = jrec.get("tipoff", {})
-                if isinstance(jt0, dict) and "margin" in jt0:
-                    jp_val = jt0.get("probability", jt0.get("prob"))
-                    if jp_val is not None:
-                        jalen_t0[jgid] = (float(jt0["margin"]), float(jp_val))
+            jalen_pairs = jalen_t0(args.jalen_t0_dir)
         receipts, skipped = rescore_live_lineups_file(
             lineups_path=args.lineups_file,
             frames=frames,
             state=states[max_s],
-            fives_model=fives_model,  # type: ignore[arg-type]
+            fives_model=fives_model,
             out_dir=args.out_dir / "tipoff-live" / args.day,
             player_lookup=player_lookup,
-            jalen_t0_by_game=jalen_t0 or None,
+            jalen_t0_by_game=jalen_pairs or None,
             sign_rfc3161=args.sign_rfc3161,
         )
         print(
@@ -226,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         tipoff_day_dir=args.tipoff_dir,
         frames=frames,
         state=states[max_s],
-        fives_model=fives_model,  # type: ignore[arg-type]
+        fives_model=fives_model,
         out_dir=args.out_dir / "tipoff" / args.day,
         enforce_live_freshness=False,
         player_lookup=player_lookup,

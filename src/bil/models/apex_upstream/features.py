@@ -60,7 +60,7 @@ def _connect(cfg: BuildConfig) -> duckdb.DuckDBPyConnection:
 def _live_panel(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     """Use FT-aware games first, then reviewed stints from the live season."""
     out_p = cfg.out / "panels" / "2026.npz"
-    ft_dir = cfg.ft_dir
+    ft_dir = cfg.split
     rv_dir = cfg.refresh / "season/data/processed/stint-split-v1-reviewed/2026-27"
     xpts_shot = cfg.refresh / "season/data/processed/features-v2-1-audited/2026-27/shot.parquet"
 
@@ -285,7 +285,7 @@ def _schedule_and_candidates(c: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> 
             UNION ALL
             SELECT d.season_end, d.game_date, dr.player_id::BIGINT AS player_id, true
             FROM (SELECT DISTINCT season_end, game_date FROM cal WHERE season_end BETWEEN 2002 AND 2027) d
-            JOIN '{cfg.root}/data/processed/nba-enrich-v2/draft_history.parquet' dr
+            JOIN {cfg.with_newcomers("draft_history.parquet", "draft.parquet", "draft_year, player_id")} dr
               ON dr.draft_year = d.season_end - 1 AND dr.player_id IS NOT NULL
             ) GROUP BY ALL ORDER BY 2, 3
         ) TO '{cfg.out}/skeleton_2027.parquet' (FORMAT PARQUET, COMPRESSION ZSTD)"""
@@ -389,18 +389,18 @@ def _enrich(db: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     )
     table(
         "trk",
-        """SELECT game_id::BIGINT g, person_id::BIGINT p, game_date::DATE d, trk_touches touches, trk_passes passes, trk_speed speed, trk_distance dist,
+        f"""SELECT game_id::BIGINT g, person_id::BIGINT p, game_date::DATE d, trk_touches touches, trk_passes passes, trk_speed speed, trk_distance dist,
         if(trk_uncontested_field_goals_attempted>=0, trk_contested_field_goals_attempted, null) contested,
         if(trk_uncontested_field_goals_attempted>=0, trk_uncontested_field_goals_attempted, null) easy,
         trk_defended_at_rim_field_goals_attempted dfs, trk_defended_at_rim_field_goals_made dfm,
         hus_contested_shots hcontests, hus_deflections hdefl, hus_screen_assists screens, hus_charges_drawn charges, hus_box_outs boxes
-        FROM '@boxscore-tracking-672/mirror-v3/player_game.parquet'
+        FROM '{cfg.hustle}'
         WHERE game_date::DATE >= '2013-09-01' AND played(game_id, game_date) AND substr(lpad(game_id::VARCHAR, 10, '0'), 4, 2)::INT + 2001 <= 2027""",
     )
     table(
         "clk",
-        """SELECT game_id::BIGINT g, player_id::BIGINT p, countif(shot_clock<=7) late, count(shot_clock) shots
-        FROM '@shot-clock-946-v1/shots.parquet' WHERE season_end BETWEEN 2001 AND 2027 GROUP BY ALL""",
+        f"""SELECT game_id::BIGINT g, player_id::BIGINT p, countif(shot_clock<=7) late, count(shot_clock) shots
+        FROM '{cfg.shots}' WHERE season_end BETWEEN 2001 AND 2027 GROUP BY ALL""",
     )
     table(
         "observed",
@@ -589,11 +589,22 @@ def _enrich(db: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> None:
     table("players", "SELECT DISTINCT s, p FROM skeleton")
     table(
         "combine",
-        "SELECT season_end s0, player_id::BIGINT p, height_wo_shoes-78 height_delta, weight-220 weight_delta, wingspan-81 span_delta, standing_reach-103 reach_delta, hand_length-9 hand_delta, max_vertical_leap-35 vert_delta, lane_agility_time-11 agility_delta, three_quarter_sprint-3.3 sprint_delta, 1 AS combine_flag FROM '#draft_combine.parquet' WHERE season_end BETWEEN 2001 AND 2026 AND player_id IS NOT NULL",
+        "SELECT season_end s0, player_id::BIGINT p, height_wo_shoes-78 height_delta, weight-220 weight_delta, wingspan-81 span_delta, standing_reach-103 reach_delta, hand_length-9 hand_delta, max_vertical_leap-35 vert_delta, lane_agility_time-11 agility_delta, three_quarter_sprint-3.3 sprint_delta, 1 AS combine_flag FROM "
+        + cfg.with_newcomers(
+            "draft_combine.parquet",
+            "combine.parquet",
+            "season_end, player_id, height_wo_shoes, weight, wingspan, standing_reach, hand_length, "
+            "max_vertical_leap, lane_agility_time, three_quarter_sprint",
+        )
+        + " WHERE season_end BETWEEN 2001 AND 2027 AND player_id IS NOT NULL",
     )
     table(
         "draft",
-        "SELECT player_id::BIGINT p, min(draft_year) dy, arg_min(overall_pick, draft_year) pick FROM '#draft_history.parquet' WHERE draft_year<=2025 AND player_id IS NOT NULL AND overall_pick>0 GROUP BY ALL",
+        "SELECT player_id::BIGINT p, min(draft_year) dy, arg_min(overall_pick, draft_year) pick FROM "
+        + cfg.with_newcomers(
+            "draft_history.parquet", "draft.parquet", "draft_year, player_id, overall_pick"
+        )
+        + " WHERE draft_year<=2026 AND player_id IS NOT NULL AND overall_pick>0 GROUP BY ALL",
     )
     table(
         "bio",

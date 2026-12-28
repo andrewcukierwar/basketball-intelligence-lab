@@ -1,6 +1,7 @@
 """The daily build boundary, coach publication clock and all-or-nothing publication."""
 
 import json
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,8 +11,8 @@ import pandas as pd
 import pytest
 
 from bil.data.mirror_capture import sha256_path
-from bil.models.apex_upstream import coaches, daily
-from bil.models.apex_upstream.config import CONTEXT, RAW, V4, BuildConfig
+from bil.models.apex_upstream import coaches, daily, sources
+from bil.models.apex_upstream.config import CONTEXT, ENRICH, HUSTLE, RAW, SHOTS, V4, BuildConfig
 
 DAY = date(2026, 12, 27)
 GID = "0022600446"
@@ -43,6 +44,9 @@ def cfg(tmp_path: Path) -> BuildConfig:
     (refresh / RAW).mkdir(parents=True)
     (refresh / CONTEXT).parent.mkdir(parents=True)
     (tmp_path / V4).parent.mkdir(parents=True)
+    for file in (HUSTLE, SHOTS):
+        (tmp_path / file).parent.mkdir(parents=True)
+        (tmp_path / file).touch()
     history = pd.DataFrame(
         {
             "season": 2026,
@@ -68,7 +72,8 @@ def cfg(tmp_path: Path) -> BuildConfig:
     ctx.to_parquet(refresh / CONTEXT)
     teams = ctx.rename(columns={"designated_home": "home"}).assign(pts=[90, 80] * 3, min=48.0)
     teams.to_parquet(refresh / RAW / "team_game_logs.parquet")
-    (refresh / RAW / "player_game_logs.parquet").touch()
+    logs = teams[["game_id", "game_date", "team_id"]].assign(player_id=1, pts=9, min=30.0)
+    logs.to_parquet(refresh / RAW / "player_game_logs.parquet")
     (refresh / "joint.json").write_text("{}")
     (refresh / "shared.pkl").touch()
     for filename in ("attempt_ledger.parquet", "possession_segment.parquet"):
@@ -202,6 +207,79 @@ def test_atomic_bundle(cfg: BuildConfig, monkeypatch: pytest.MonkeyPatch) -> Non
         daily.build(cfg, cfg.root / "cache", offline=True)
 
 
+def test_a_wave_reuses_the_morning_ratings(cfg: BuildConfig, monkeypatch) -> None:
+    def ratings(cfg: BuildConfig) -> None:
+        pd.DataFrame({"x": [1]}).to_parquet(cfg.out / "gold_history_2027.parquet")
+
+    monkeypatch.setattr(daily, "build_minutes", _minutes)
+    monkeypatch.setattr(daily, "build_features", _other_tables)
+    monkeypatch.setattr(daily, "build_ratings", ratings)
+    monkeypatch.setattr(daily, "source_gaps", lambda cfg: {})
+    cache = cfg.root / "cache"
+    daily.build(cfg, cache, offline=True)
+
+    def one_more(cfg: BuildConfig) -> None:
+        """A player who joins today's slate after the morning."""
+        _minutes(cfg)
+        path = cfg.out / "minutes_v2_2027.parquet"
+        m = pd.read_parquet(path)
+        m.loc[m.index[-1], "player_id"] = 99
+        m.to_parquet(path, index=False)
+
+    def no_ratings(cfg: BuildConfig) -> None:
+        raise AssertionError("the ratings were made again")
+
+    monkeypatch.setattr(daily, "build_minutes", one_more)
+    monkeypatch.setattr(daily, "build_ratings", no_ratings)
+    wave = replace(cfg, out=cfg.out.parent / "wave")
+    daily.build(wave, cache, offline=True, base=cfg.out)
+    said = json.loads((wave.out / "upstream.json").read_text())
+    assert said["players_without_rating"] == 1 and said["ratings_know_every_game"]
+
+    # A stand-in's copied box is no result, but a real one is.
+    path = cfg.refresh / RAW / "player_game_logs.parquet"
+    logs, known = pd.read_parquet(path), daily.games_known(cfg.refresh)
+    logs.loc[logs.game_id == GID, "pts"] = 30
+    logs.to_parquet(path)
+    assert daily.games_known(cfg.refresh) == known
+    logs.loc[logs.game_id == "0022600002", "pts"] = 30
+    logs.to_parquet(path)
+    assert daily.games_known(cfg.refresh) != known
+
+    record = json.loads((cfg.out / "upstream.json").read_text())
+    (cfg.out / "upstream.json").write_text(json.dumps(record | {"day": "2026-12-26"}))
+    with pytest.raises(ValueError, match="not a bundle"):
+        daily.reuse_ratings(wave, cfg.out)
+
+
+def test_newcomers_are_added_to_the_frozen_tables(cfg: BuildConfig) -> None:
+    enrich, new = cfg.root / ENRICH, cfg.root / "new"
+    enrich.mkdir(parents=True)
+    new.mkdir()
+    old = pd.DataFrame({"draft_year": [2025], "player_id": [1], "overall_pick": [1], "other": "x"})
+    old.to_parquet(enrich / "draft_history.parquet")
+    pd.DataFrame({"draft_year": [2026], "player_id": [2], "overall_pick": [1]}).to_parquet(
+        new / "draft.parquet"
+    )
+    args = ("draft_history.parquet", "draft.parquet", "draft_year, player_id")
+    with duckdb.connect() as db:
+        for c, want in ((cfg, [(2025, 1)]), (replace(cfg, newcomers=new), [(2025, 1), (2026, 2)])):
+            sql = f"SELECT * FROM {c.with_newcomers(*args)} ORDER BY 1"
+            assert db.execute(sql).fetchall() == want
+
+
+def test_a_source_folder_must_be_whole_and_there_in_time(tmp_path: Path) -> None:
+    (tmp_path / "a").write_text("1")
+    sources._manifest(tmp_path, ("a",))
+    today = datetime.now(coaches.ET).date()
+    sources.check(tmp_path, today)
+    with pytest.raises(ValueError, match="not available"):
+        sources.check(tmp_path, today - timedelta(days=1))
+    (tmp_path / "a").write_text("2")
+    with pytest.raises(ValueError, match="differs"):
+        sources.check(tmp_path, today)
+
+
 def test_neutral_box_can_omit_home_flags_only(cfg: BuildConfig) -> None:
     coaches.prepare_context(cfg, cfg.root / "cache")
     path = cfg.refresh / RAW / "team_game_logs.parquet"
@@ -223,7 +301,7 @@ def test_neutral_box_can_omit_home_flags_only(cfg: BuildConfig) -> None:
 
 def test_games_without_hustle_or_shot_clock_are_named(tmp_path, capsys):
     out = tmp_path / "out"
-    for folder in (out, *(tmp_path / f.parent for f in (daily.TRACKING, daily.SHOT_CLOCK))):
+    for folder in (out, *(tmp_path / f.parent for f in (HUSTLE, SHOTS))):
         folder.mkdir(parents=True)
     with duckdb.connect() as db:
         db.execute(f"""COPY (SELECT * FROM (VALUES
@@ -232,11 +310,11 @@ def test_games_without_hustle_or_shot_clock_are_named(tmp_path, capsys):
             TO '{out / "logs_2027.parquet"}' (FORMAT parquet)""")
         db.execute(f"""COPY (SELECT * FROM (VALUES
             ('0022600001', 3), ('0022600002', NULL)) t(game_id, hus_deflections))
-            TO '{tmp_path / daily.TRACKING}' (FORMAT parquet)""")
+            TO '{tmp_path / HUSTLE}' (FORMAT parquet)""")
         db.execute(f"""COPY (SELECT * FROM (VALUES
             ('0022600001', 9.0), ('0022600002', 4.0)) t(game_id, shot_clock))
-            TO '{tmp_path / daily.SHOT_CLOCK}' (FORMAT parquet)""")
-    cfg = SimpleNamespace(out=out, root=tmp_path)
+            TO '{tmp_path / SHOTS}' (FORMAT parquet)""")
+    cfg = SimpleNamespace(out=out, hustle=tmp_path / HUSTLE, shots=tmp_path / SHOTS)
     assert daily.source_gaps(cfg) == {
         "hustle": {"games": 2, "missing": 1, "first_missing": "2026-12-25"},
         "shot_clock": {"games": 2, "missing": 0, "first_missing": None},
