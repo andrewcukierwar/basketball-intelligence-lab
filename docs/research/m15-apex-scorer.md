@@ -47,6 +47,8 @@ The rehearsal gives the same figures as the [historical report](m15-historical-m
 
 ## Gaps in the registered trial
 
+Scoring in April verifies the enrollment against the baseline and re-pin folders at the absolute paths saved in its manifest. Keep those folders where they are until then.
+
 1. **Totals have no control.** The protocol registers `m12_totals_full`, but no job seals its forecasts. Without them, the totals claim cannot be scored.
 2. **No daily run.** Nothing seals the APEX arms at T−30 or T−0. Each missed day costs coverage, and 95% of 725 games are needed.
 3. **The receipt rule** for games with several receipts is not adopted ([handoff](../agent-runs/2026-12-28-m15-receipt-admission.md)).
