@@ -2,7 +2,7 @@
 -- Never use the actual team as a predictor. Set build to the Dec 27 upstream directory.
 set timezone='UTC';
 create temp table pool as
-select season_end,game_id,game_date,team_id,player_id,min_t30,shared_min,actual_min
+select season_end,game_id,game_date,team_id,player_id,min_t30,shared_min,actual_min,p_play,p_start,st_out
 from read_parquet(getvariable('build') || '/minutes_v2_2027.parquet')
 where season_end between 2022 and 2026;
 
@@ -41,3 +41,10 @@ select count(*),countif(recent_known_destination),countif(played_sides=1),
  countif(last_team=played_team),countif(shared_sides=1),
  countif(shared_sides=1 and shared_team=played_team) from conflicts;
 select * from conflicts order by game_date,game_id,player_id;
+
+-- Marginal expectations for mutually exclusive sides cannot sum above these limits.
+select countif(play_sum>1+1e-8),countif(start_sum>1+1e-8),countif(min_sum>48+1e-8),
+ max(play_sum),max(min_sum)
+from (select game_id,player_id,sum(p_play) play_sum,sum(p_start) start_sum,sum(min_t30) min_sum
+      from pool group by all having count(*)>1);
+select count(*),sum(min_t30),countif(actual_min>0) from pool where st_out=1 and min_t30>0;

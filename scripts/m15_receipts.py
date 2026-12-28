@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -57,7 +58,14 @@ def audit(folder: Path, tips: dict[str, datetime]) -> dict[str, str]:
                 status = "incomplete"
             else:
                 status = inspect(path, tips)
-        except (KeyError, TypeError, ValueError, OSError, OverflowError) as exc:
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            OSError,
+            OverflowError,
+            subprocess.TimeoutExpired,
+        ) as exc:
             status = f"invalid_{type(exc).__name__}"
         results[stem] = status
         if status == "timestamp_verified":
@@ -82,7 +90,7 @@ def main() -> int:
             raise ValueError("invalid or duplicate game")
         tips[gid] = instant(row["tip_utc"])
     results = audit(args.folder, tips)
-    print(json.dumps(results, sort_keys=True, indent=2))
+    print(json.dumps({"expected_games": len(tips), "results": results}, sort_keys=True, indent=2))
     return int(any(status != "timestamp_verified" for status in results.values()))
 
 

@@ -43,8 +43,9 @@ def test_recheck_withdrawn_and_stale_lineups(tmp_path):
     assert "1" in usable(SLATE, refresh({"1": FIVES}, 0), TIP)[1]
 
 
-def test_failed_tipoff_witness_does_not_publish(tmp_path):
-    receipt = TipoffReceipt(
+@pytest.fixture
+def receipt():
+    return TipoffReceipt(
         game_id="1",
         tip_utc=TIP.isoformat(),
         observed_utc=NOW.isoformat(),
@@ -68,6 +69,9 @@ def test_failed_tipoff_witness_does_not_publish(tmp_path):
         inactive={},
         minutes_l1_shift=4,
     )
+
+
+def test_failed_tipoff_witness_does_not_publish(tmp_path, receipt):
     with pytest.raises(ValueError, match="after tip"):
         write_tipoff_receipt(
             receipt, tmp_path, sign_rfc3161=True, witness=lambda *_: (TIP, "fake", None)
@@ -77,3 +81,46 @@ def test_failed_tipoff_witness_does_not_publish(tmp_path):
     second, _ = write_tipoff_receipt(receipt, tmp_path)
     assert first == second and len(list(tmp_path.iterdir())) == 1
     assert "h2_total" in json.loads(first.read_text())["t0"]
+
+
+@pytest.mark.parametrize("suffix", [".json", ".tsq", ".tsr"])
+def test_publish_interruption_and_retry(tmp_path, receipt, suffix, monkeypatch):
+    import os
+    import runpy
+    from pathlib import Path
+
+    audit = runpy.run_path(str(Path(__file__).parents[1] / "scripts/m15_receipts.py"))["audit"]
+    monkeypatch.setitem(audit.__globals__, "verify_receipt", lambda *_: (NOW, "fake"))
+    tips = {"1": TIP}
+
+    def witness(_, p, at=NOW):
+        for ext in [".tsq", ".tsr"]:
+            p.with_suffix(ext).write_bytes(b"fake")
+        return at, "fake", []
+
+    def publish(sign=witness):
+        return write_tipoff_receipt(receipt, tmp_path, sign_rfc3161=True, witness=sign)
+
+    replace = os.replace
+
+    def interrupted(src, dest):
+        if dest.suffix == suffix:
+            raise OSError("interruption")
+        replace(src, dest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", interrupted)
+        with pytest.raises(OSError, match="interruption"):
+            publish()
+    assert audit(tmp_path, tips)["game/1"] == "no_verified_timestamp"
+    before = {f: f.read_bytes() for f in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="after tip"):
+        publish(lambda folder, p: witness(folder, p, TIP))
+    assert before == {f: f.read_bytes() for f in tmp_path.iterdir()}
+    # Separate branch of the simulation where the retry completes before tip.
+    p, _ = publish()
+    assert audit(tmp_path, tips) == {p.stem: "timestamp_verified"}
+    complete = {f: f.read_bytes() for f in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="after tip"):
+        publish(lambda folder, path: witness(folder, path, TIP))
+    assert complete == {f: f.read_bytes() for f in tmp_path.iterdir()}

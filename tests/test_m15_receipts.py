@@ -76,3 +76,38 @@ def test_invalid_or_late(tmp_path, monkeypatch):
 def test_invalid_observation(tmp_path, age):
     p = write(tmp_path, age=age)
     assert audit(tmp_path, TIPS)[p.stem] == "invalid_clock"
+
+
+def test_cli(tmp_path, monkeypatch, capsys):
+    import sys
+
+    slate = tmp_path / "slate.json"
+    folder = tmp_path / "day"
+    folder.mkdir()
+    monkeypatch.setattr(sys, "argv", ["audit", str(folder), str(slate)])
+    row = {"game_id": "123", "tip_utc": TIP.isoformat()}
+    slate.write_text("[]")
+    assert mod["main"]() == 0
+    assert json.loads(capsys.readouterr().out)["expected_games"] == 0
+    slate.write_text(json.dumps([row, row]))
+    with pytest.raises(ValueError, match="duplicate"):
+        mod["main"]()
+    slate.write_text(json.dumps([row]))
+    assert mod["main"]() == 1
+    write(folder)
+    assert mod["main"]() == 0
+
+
+def test_timeout_is_local(tmp_path, monkeypatch):
+    from subprocess import TimeoutExpired
+
+    a = write(tmp_path)
+    b = write(tmp_path, age=19)
+
+    def verify(_, p):
+        if p == a:
+            raise TimeoutExpired("openssl", 5)
+        return TIP - timedelta(seconds=1), "fake"
+
+    monkeypatch.setitem(audit.__globals__, "verify_receipt", verify)
+    assert audit(tmp_path, TIPS) == {a.stem: "invalid_TimeoutExpired", b.stem: "timestamp_verified"}
