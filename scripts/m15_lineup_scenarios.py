@@ -170,9 +170,9 @@ def table(root: Path, seasons: tuple[int, ...], seed: int) -> tuple[pd.DataFrame
                 t: at_tip(*each[str(game), t], s["five"], s["out"]) for t, s in sides.items()
             },
         }
-        known = set(frame.players_df.player_id.astype(int))
+        listed = frame.players_df.groupby("team_id").player_id.agg(set)
         lookup = {}
-        if any(s["five"] - known for s in sides.values()):
+        if any(s["five"] - listed.get(t, set()) for t, s in sides.items()):
             if frame.game_date not in lookups:
                 lookups[frame.game_date] = runner.load_day_player_lookup(
                     paths, frame.season_end, frame.game_date
@@ -183,7 +183,7 @@ def table(root: Path, seasons: tuple[int, ...], seed: int) -> tuple[pd.DataFrame
                 if any(p in s["five"] for s in sides.values())
             }
         jobs.append((frame, states[frame.season_end], minutes, by_arm, lookup, seed))
-    with ProcessPoolExecutor(6) as pool:
+    with ProcessPoolExecutor(8) as pool:
         scored = list(pool.map(score, jobs, chunksize=20))
     rows = []
     for (game, row), r in zip(found.iterrows(), scored, strict=True):
