@@ -84,6 +84,11 @@ def test_build(tmp_path, draft, monkeypatch):
         ).fetchone() == (60, 2026, 2026, 60)
     with pytest.raises(FileExistsError):
         build(tmp_path, nba, out)
+    with monkeypatch.context() as patch:
+        patch.setitem(build.__globals__, "MIRROR", "0" * 64)
+        with pytest.raises(ValueError, match="draft vintage"):
+            build(tmp_path, nba, tmp_path / "new.parquet")
+        assert not (tmp_path / "new.parquet").exists()
     nba.write_text("{}")
     with pytest.raises(ValueError, match="official vintage"):
         build(tmp_path, nba, tmp_path / "other.parquet")
