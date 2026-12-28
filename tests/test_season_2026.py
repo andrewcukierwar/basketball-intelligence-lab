@@ -428,3 +428,64 @@ def test_the_committed_record_is_complete_and_clean() -> None:
     assert needed <= record["extension"]["files"].keys()
     assert all(len(r["sha256"]) == 64 for r in record["extension"]["capture"].values())
     assert "prices" not in json.dumps(record["market_lines"]).lower()
+
+
+_CLEAN = {
+    "later_games_change_nothing": [{"ratings": {}}],
+    "possession_checks": {"ok": 0},
+    "context": {"released_differences": {}},
+}
+
+
+def _nights(file: Path, absent: int, holes: int = 0) -> None:
+    """A long season of ten rows a night. The newest ``absent`` nights have none."""
+    with duckdb.connect() as db:
+        db.execute(f"""COPY (
+            SELECT DATE '2026-10-20' + n::INT AS game_date, n >= {100 - absent} AS gone,
+                CASE WHEN gone OR (n = 0 AND i < {holes}) THEN 'missing' ELSE 'observed' END
+                    AS status,
+                CASE WHEN status = 'observed' THEN 1.0::DOUBLE END AS rating_pp
+            FROM range(100) a(n), range(10) b(i)) TO '{file}' (FORMAT parquet)""")
+
+
+@pytest.mark.parametrize(("absent", "stops"), [(0, False), (1, False), (2, False), (3, True)])
+def test_only_two_nights_of_matchups_may_be_late(tmp_path: Path, absent: int, stops: bool) -> None:
+    file = tmp_path / "matchups.parquet"
+    _nights(file, absent)
+    with duckdb.connect() as db:
+        late = ext.unpublished(db, audit._read(file))
+        assert len(late) == absent and audit._shape(db, file, late)[1]["rating_pp"] == 0.0
+    entry = {"columns_missing": [], "types_changed": [], "empty_columns": []}
+    entry["nights_not_yet_published"] = late
+    said = " ".join(audit.failures({**_CLEAN, "tables": {"matchups": entry}}))
+    assert ("nothing for the last 3 nights" in said) is stops  # though 3% is below the 5% limit
+
+
+def test_holes_in_published_nights_still_count(tmp_path: Path) -> None:
+    file = tmp_path / "matchups.parquet"
+    _nights(file, 2, holes=8)
+    with duckdb.connect() as db:
+        late = ext.unpublished(db, audit._read(file))
+        assert audit._shape(db, file, late)[1]["rating_pp"] == pytest.approx(8 / 980)
+        _nights(file, 100)
+        with pytest.raises(ext.ExtensionError, match="nothing for any published night"):
+            audit._shape(db, file, ext.unpublished(db, audit._read(file)))
+
+
+@pytest.mark.parametrize(("absent", "excused"), [(1, 10), (2, 20), (3, 10)])
+def test_the_watchdog_hears_of_a_longer_outage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, absent: int, excused: int
+) -> None:
+    def build(db: duckdb.DuckDBPyConnection, *_: object, **__: object) -> None:
+        _nights(tmp_path / "m.parquet", absent)
+        db.execute(
+            "CREATE TEMP TABLE defender_game AS SELECT *, '1' AS game_id, 1 AS player_id "
+            f"FROM '{tmp_path / 'm.parquet'}'"
+        )
+
+    monkeypatch.setattr(ext.defensive_tracking_v2, "build", build)
+    monkeypatch.setattr(ext, "_place", lambda *_: tmp_path / "out.parquet")
+    monkeypatch.setattr(ext.luck, "_box_paths", lambda *_: (tmp_path, tmp_path))
+    found = ext._matchups(tmp_path, tmp_path, date(2027, 6, 1))
+    assert found["missing"] == absent * 10
+    assert found["not_yet_published"] == {"missing": excused}
