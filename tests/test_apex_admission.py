@@ -107,9 +107,10 @@ def report(folder, kind, games=GAMES):
 
 def test_t30_window_is_each_games_own(tmp_path):
     early = seal(tmp_path, TIP - minutes(50), lead=None, margin=1.0)  # both games in one slate
+    seal(tmp_path, TIP - minutes(61), lead=None, signed=TIP - minutes(30))  # made too early
     rows = report(tmp_path / str(DAY), "t30")
     assert rows[A].receipt == early.stem and rows[A].forecast["h2_margin"] == 1.0
-    assert rows[B].status == "verified, but outside the T-30 window" and rows[B].forecast is None
+    assert rows[B].status == "verified, but outside its window" and rows[B].forecast is None
     late = seal(tmp_path, LATE - minutes(30), games=(B,), margin=2.0)
     assert report(tmp_path / str(DAY), "t30")[B].receipt == late.stem
 
@@ -130,6 +131,28 @@ def test_the_last_one_counts_whatever_it_says(tmp_path):
     for lead in (20, 8, 12):
         tipoff(tmp_path / "t0", TIP - minutes(lead), margin=float(lead))
     assert report(tmp_path / "t0", "t0")[A].forecast["h2_margin"] == 8.0
+
+
+def test_equal_clocks_are_ambiguous_whatever_they_say(tmp_path):
+    for margin in (0.0, 1.0, 2.0, 3.0):
+        seal(tmp_path, TIP - minutes(40), games=(A,), margin=margin)
+        row = report(tmp_path / str(DAY), "t30")[A]
+        assert row.status == ("admitted" if not margin else "several receipts with the same clocks")
+    late = seal(tmp_path, TIP - minutes(30), games=(A,), margin=9.0)
+    assert report(tmp_path / str(DAY), "t30")[A].receipt == late.stem
+
+
+def test_an_authority_may_sign_whole_seconds(tmp_path):
+    made = TIP - minutes(9) + timedelta(microseconds=400_000)
+    tipoff(tmp_path / "a", made, signed=TIP - minutes(9))
+    assert report(tmp_path / "a", "t0")[A].status == "admitted"
+    tipoff(tmp_path / "b", made, signed=TIP - minutes(9) - timedelta(seconds=1))
+    assert report(tmp_path / "b", "t0")[A].status == "signed before it was made"
+
+
+def test_a_damaged_slate_is_named_for_its_games(tmp_path):
+    seal(tmp_path, TIP - minutes(40)).with_suffix(".tsr").unlink()
+    assert "damaged slate" in report(tmp_path / str(DAY), "t30")[A].status
 
 
 def test_missing_games_stay_in_the_count(tmp_path):
@@ -256,6 +279,33 @@ def test_nothing_is_kept_late_or_over_other_contents(tmp_path):
     (store / path.name).write_text("something else")
     assert "other contents" in put(staging, store, TIP - minutes(8))[path.stem]
     assert (store / path.name).read_text() == "something else"
+
+
+def test_a_slate_is_kept_for_its_good_games(tmp_path):
+    moved = {**GAMES, B: replace(GAMES[B], tip=LATE + minutes(30))}
+    path = seal(tmp_path, TIP - minutes(40), lead=None)
+    store, staging = tmp_path / "store", tmp_path / str(DAY)
+    now = TIP - minutes(39)
+    assert adm.keep(staging, store, "t30", moved, verify, lambda: now) == {path.stem: "kept"}
+    rows = {r.game_id: r for r in adm.admit(adm.read(store, "t30", moved, verify), moved, "t30")}
+    assert rows[A].status == "admitted" and rows[B].status == "another tip than the schedule"
+
+
+def test_a_damaged_store_is_not_called_kept(tmp_path):
+    staging, store = tmp_path / "staging", tmp_path / "store"
+    path = tipoff(staging, TIP - minutes(9))
+    put(staging, store, TIP - minutes(8))
+    (store / f"{path.stem}.tsr").write_bytes(b"")
+    assert put(staging, store, TIP - minutes(7)) == {path.stem: "damaged in the store"}
+
+
+def test_tip_can_pass_while_linking(tmp_path):
+    staging, store = tmp_path / "staging", tmp_path / "store"
+    path = tipoff(staging, TIP - minutes(9))
+    times = iter([TIP - minutes(1), TIP - minutes(1), TIP])
+    said = adm.keep(staging, store, "t0", GAMES, verify, lambda: next(times))
+    assert "has begun" in said[path.stem]
+    assert report(store, "t0")[A].status == "incomplete"
 
 
 def pin(folder):
