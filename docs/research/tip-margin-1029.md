@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 18](#round-18-opponent-foul-pressure), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 19](#round-19-shared-rating-credit), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -558,4 +558,37 @@ Model `227162eb`, lock `7f481fee`, SHA-256 `f2c50fdbbbad7eb2056121bf9136b84b452f
 PYTHONPATH=src python scripts/tip_whistle.py "$ROOT/data/processed" "$out/r18-personal.csv"
 python scripts/tip_trouble.py "$build" "$out/r18-personal.csv" "$out/round8-schedule.csv" "$out/round18.csv"
 python scripts/tip_margin_score.py "$out/round18.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 19: shared rating credit
+
+**Lost to the close in all 12 seasons.** Pooled gain −0.36687 (paired weekly interval −0.42977 to −0.30510). This standalone forecast improved over its own team-only arm in every season (+0.04126 pooled), but lost to R8 in every season (−0.37356 pooled) and trailed R13 by 0.01690 pooled. No adoption. Retrospective, exposed, no witnessed T−0 inputs, no price features, fitting or selection. Same two missing prices as above.
+
+| Season | Priced | Close | Team only | R19 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 12.12074 | 12.07174 | -0.34661 | -0.55636 to -0.15222 |
+| 2015–16 | 1,230 | 11.57261 | 11.77079 | 11.75256 | -0.17994 | -0.29946 to -0.06284 |
+| 2016–17 | 1,230 | 12.40432 | 12.65344 | 12.62372 | -0.21940 | -0.37327 to -0.06405 |
+| 2017–18 | 1,230 | 12.23005 | 12.55148 | 12.51795 | -0.28789 | -0.46839 to -0.12342 |
+| 2018–19 | 1,230 | 12.81026 | 13.13104 | 13.05448 | -0.24421 | -0.41097 to -0.08759 |
+| 2019–20 | 1,057 | 12.75021 | 12.97439 | 12.96260 | -0.21240 | -0.43776 to -0.00747 |
+| 2020–21 | 1,080 | 13.58005 | 14.25626 | 14.22188 | -0.64183 | -0.84298 to -0.43536 |
+| 2021–22 | 1,230 | 13.63715 | 14.09956 | 14.05735 | -0.42021 | -0.63538 to -0.22804 |
+| 2022–23 | 1,230 | 12.48998 | 12.89077 | 12.81665 | -0.32668 | -0.58153 to -0.07252 |
+| 2023–24 | 1,230 | 13.57195 | 14.11988 | 14.06610 | -0.49415 | -0.76215 to -0.23807 |
+| 2024–25 | 1,230 | 13.55752 | 14.02693 | 13.97790 | -0.42038 | -0.65245 to -0.20510 |
+| 2025–26 | 1,230 | 13.91243 | 14.47837 | 14.46022 | -0.54779 | -0.78625 to -0.32200 |
+| All | 14,437 | 12.86988 | 13.27801 | 13.23675 | -0.36687 | -0.42977 to -0.30510 |
+
+Use R13's historical box and calendar loader, not any earlier model's predictions. Omit one training event (`0020700367`, duplicate-player date in December 2007). Keep every evaluation game. For each date project five player-equivalents from the previous six games with 0.65 decay, then forecast by differencing club ratings and minute-weighted player ratings. **After** forecasting the entire day, update both clubs and players using the innovation for the lineups actually played. This separates a bad performance from a missing player. Ratings follow players across teams; the roster estimate itself still lags injuries, trades and offseason moves. Historical boxes may have later revisions; neutral sites before 2014–15 are treated as home games.
+
+Maintain separate linear responses to site, back-to-back, capped rest, score, three-point and foul-shot deviations, and offensive rebounds less turnovers. Fit the coefficients by ridge (50) on seasons ending 1998–2009 after a 1997 warmup. Pick one of three update schedules per arm by margin RMSE on 2010–14 (11.79992 team vs 11.78202 joint), then refit coefficients through 2014 and freeze. Team-only step 0.035 and offseason carry 60%; joint steps 0.012 club and 0.007 player, carry 50% and 80%. The two arms have different hyperparameters, not just different player inputs. The learned home advantage of 2.89 points proved stale: the reviewer found a 0.83-point home lean overall and 1.2–1.3 in the final two seasons.
+
+Post-lock diagnostic, not independently reviewed: flag if either club's prior game omitted players averaging a **combined** 48+ minutes over its preceding five games (absences count zero, normalize to 240). Among 4,794 flagged pairs, R19 vs R8 RMSE was 13.67253 vs 13.12267, against 13.01468 vs 12.73223 for the other 9,643. The flagged third accounts for 50.2% of the excess squared error vs R8. This is not a current injury label and does not establish attribution.
+
+Model `0a3d0b0b`, lock `c42f9bf7`, SHA-256 `c442544a679584c4443f4e86206bee9c5cb34f2d8198031c73ae9ea2b898d1aa`. Opus 5.6 reproduced all six systems, the ledger, scores and three cutoff perturbations. The reviewer's paired weekly interval for mean squared error reduction vs the team arm was +0.792 to +1.395; the R13 difference was inconclusive.
+
+```sh
+python scripts/tip_credit.py "$build" "$out/round19.csv"
+python scripts/tip_margin_score.py "$out/round19.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
