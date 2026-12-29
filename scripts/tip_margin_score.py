@@ -1,0 +1,78 @@
+"""Score frozen #1029 margins against #671 selected closes. Evaluation only."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pandas as pd  # type: ignore[import-untyped]
+
+LEDGER = "7f2052d127e534be846b0e2bab3a2474e9ff9a1c04f88e37f4d40966a1baac22"
+LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
+
+
+def compare(games: pd.DataFrame) -> dict[str, float]:
+    arms = ["close", "candidate", "prior", "reference", "team"]
+    squared = games[arms].sub(games.margin, axis=0).pow(2)
+    if not len(games) or not np.isfinite(squared).all().all():
+        raise ValueError("empty or invalid pairs")
+    rms = np.sqrt(squared.mean())
+    gain = float(rms["close"] - rms["candidate"])
+    revised = games.delta.abs() > 1e-8
+    # Upper bound for any edit confined to these same games. No refit.
+    ceiling = rms["close"] - np.sqrt(squared.candidate.mask(revised, 0.0).mean())
+    # Whole Monday weeks, identical draws for the two arms, weighted by games.
+    weeks = squared[["close", "candidate"]].groupby(games.day.dt.to_period("W-SUN"))
+    weights = np.random.default_rng(1029).multinomial(
+        len(weeks), np.full(len(weeks), 1 / len(weeks)), size=10000
+    )
+    draws = np.sqrt(weights @ weeks.sum().to_numpy() / (weights @ weeks.size().to_numpy())[:, None])
+    lo, hi = np.quantile(draws[:, 0] - draws[:, 1], [0.025, 0.975])
+    return {
+        "n": len(games),
+        "revised": int(revised.sum()),
+        **rms.to_dict(),
+        "gain": gain,
+        "lo": float(lo),
+        "hi": float(hi),
+        "ceiling": float(ceiling),
+        "passed": gain > 0.5,
+    }
+
+
+def score(ledger: Path, lines: Path) -> None:
+    if hashlib.sha256(ledger.read_bytes()).hexdigest() != LEDGER:
+        raise ValueError("not the locked #1029 forecasts")
+    games = pd.read_csv(ledger, dtype={"game_id": str}, parse_dates=["day"])
+    if hashlib.sha256(lines.read_bytes()).hexdigest() != LINES:
+        raise ValueError("wrong historical prices")
+    with duckdb.connect() as db:
+        prices = db.execute(
+            """SELECT game_id, left(season,4)::int+1 AS year,-value AS close
+            FROM read_parquet(?) WHERE segment='regular' AND market='spread' AND phase='close' """,
+            [str(lines)],
+        ).df()
+    all_rows = games.merge(
+        prices, on=["year", "game_id"], how="outer", validate="1:1", indicator=True
+    )
+    missing = all_rows[all_rows._merge == "left_only"]
+    paired = all_rows[all_rows._merge == "both"]
+    if len(paired) != 14437 or len(missing) != 2 or len(all_rows) != 14439:
+        raise ValueError("unexpected matched coverage")
+    print("Unpriced games:", missing.game_id.to_list())
+    results = {str(y): compare(g) for y, g in paired.groupby("year")}
+    print(
+        "All 12 seasons > 0.5:", len(results) == 12 and all(r["passed"] for r in results.values())
+    )
+    results["pooled"] = compare(paired)
+    print(pd.DataFrame.from_dict(results, orient="index").to_string(float_format="%.5f".__mod__))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("ledger", type=Path)
+    parser.add_argument("lines", type=Path)
+    score(**vars(parser.parse_args()))

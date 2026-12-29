@@ -104,3 +104,32 @@ def test_cold_start_and_missing_control_keep_games():
         )
     )
     assert replay(df).candidate.tolist() == pytest.approx([2, 4.1])
+
+
+def test_strict_threshold_and_ceiling():
+    score = runpy.run_path(str(scripts / "tip_margin_score.py"))
+    df = pd.DataFrame(
+        dict(
+            day=pd.to_datetime(["2017-01-01", "2017-01-15"]),
+            margin=4.0,
+            close=3.0,
+            candidate=3.5,
+            prior=3.0,
+            reference=2.0,
+            team=2.0,
+            delta=[0.0, 0.5],
+        )
+    )
+    result = score["compare"](df)
+    assert not result["passed"] and result["gain"] == result["lo"] == result["hi"] == 0.5
+    assert result["ceiling"] == pytest.approx(1 - np.sqrt(0.125))
+    df["candidate"] = 3.51
+    assert score["compare"](df)["passed"]
+
+
+def test_swapped_ledger_fails_before_loading_lines(tmp_path):
+    score = runpy.run_path(str(scripts / "tip_margin_score.py"))
+    fake = tmp_path / "fake"
+    fake.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="locked"):
+        score["score"](fake, tmp_path / "nonexistent")
