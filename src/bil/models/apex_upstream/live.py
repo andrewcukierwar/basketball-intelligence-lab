@@ -68,7 +68,7 @@ STOP = timedelta(minutes=29)  # a wave takes over three minutes, and the rule ne
 WAIT = timedelta(minutes=35)  # until here a wave waits for a pass that is being made
 RUNNING = timedelta(minutes=15)  # an unfinished pass that is older than this has failed
 EARLY = timedelta(hours=2)  # a day without a bundle this long before the first tip is a problem
-BASE = timedelta(minutes=35)  # a whole bundle, with some room
+BASE = timedelta(minutes=45)  # a whole bundle, with some room
 KEEP_DAYS = 3
 TOTALS = admission.TOTALS
 
@@ -332,17 +332,19 @@ class Day:
             for game in json.loads(path.read_text())["games"]:
                 if datetime.fromisoformat(game["tip_utc"]) - signed < admission.T30_LEAD[0]:
                     self.problem(f"{game['game_id']} was signed too late to count")
-        self.publish()
-        ready = {
-            "games": sorted(meta["sealed_game_ids"]),
-            "state": states[SEASON],
-            "frames": frames,
-            "fives": train_fives(paths, self.day),
-            "lookup": load_day_player_lookup(paths, SEASON, day),
-        }
-        part = room / "tipoff.part"
-        part.write_bytes(pickle.dumps(ready))
-        part.replace(room / "tipoff.pkl")
+        try:
+            ready = {
+                "games": sorted(meta["sealed_game_ids"]),
+                "state": states[SEASON],
+                "frames": frames,
+                "fives": train_fives(paths, self.day),
+                "lookup": load_day_player_lookup(paths, SEASON, day),
+            }
+            part = room / "tipoff.part"
+            part.write_bytes(pickle.dumps(ready))
+            part.replace(room / "tipoff.pkl")
+        finally:  # neither may cost the other: a sealed game gets no second wave
+            self.publish()
 
     def publish(self) -> None:
         """Copy signed receipts that ``store`` lacks into it. It never replaces a file."""

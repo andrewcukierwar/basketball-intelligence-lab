@@ -6,10 +6,13 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from bil.evaluation.apex_admission import Game
+from bil.models.apex.head import H2SeasonState
+from bil.models.apex.tipoff import OFF_SK, GameFeatureFrame
 from bil.models.apex_upstream import live
 from bil.models.starting_fives import LAST, Fives
 
@@ -198,6 +201,27 @@ def test_a_day_without_a_live_pass_is_reported_once(cfg, ran, capsys):
     assert capsys.readouterr().err.count("T-30 receipt") == 1
 
 
+def _state() -> H2SeasonState:
+    k = len(OFF_SK)
+    return H2SeasonState(
+        live.SEASON, ("o_shooting", "d_shooting"), np.array([[1.0, 1.0], [0.8, 0.8]]),
+        np.zeros(k), np.ones(k), np.zeros(k), np.ones(k), np.zeros((k, 2)), 13.0, 13.5,
+    )  # fmt: skip
+
+
+def _frame(game: Game) -> GameFeatureFrame:
+    """Teams 1 and 2 with players 11-18 and 21-28; 11 is the best of them."""
+    ids = [*range(11, 19), *range(21, 29)]
+    players = pd.DataFrame(
+        {"player_id": ids, "team_id": [1] * 8 + [2] * 8, "minutes": 30.0, "net_sd": 1.6}
+        | dict.fromkeys(("o_rating", "d_rating", "d_shooting", *OFF_SK), 0.0)
+        | {"o_shooting": [6.0] + [0.0] * 15}
+    )
+    return GameFeatureFrame(
+        game.game_id, live.SEASON, str(DAY), game.tip, 1, 2, False, 1.0, 2.5, 220.0, players
+    )
+
+
 def _learned() -> Fives:
     fives = Fives()
     fives.learn("1", [7], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 7])
@@ -222,8 +246,7 @@ def real_wave(cfg, games, monkeypatch) -> dict[str, float | None]:
             ("h2_margin", "h2_win_prob", "h2_total", "apex_total", "v1_margin", "apex_ens_v1_margin",
              "apex_ens_v1_prob"), 0.5)}  # fmt: skip
         table = pd.DataFrame([row | {"game_id_str": g, "v1_prob": p} for g, p in chance.items()])
-        frames = {g: SimpleNamespace(tip_utc=t.tip) for g, t in games.items()}
-        return table, {live.SEASON: "state"}, frames, {}
+        return table, {live.SEASON: _state()}, {g: _frame(t) for g, t in games.items()}, {}
 
     def seal(**said):
         return live_seal(**said, now_utc=_at(40))
@@ -401,3 +424,34 @@ def test_the_saved_wave_can_still_learn_and_forgets_as_before(cfg, real_wave):
         for _ in range(LAST + 5):  # an old and a new player; only the last games count
             fives.learn("1", [1, 9], [1, 2, 3, 4, 9], [1, 9])
     assert saved == fresh and len(saved.history["1", 9]) == LAST
+
+
+def test_a_real_wave_leads_to_a_real_tipoff_receipt(cfg, real_wave, monkeypatch):
+    """From the saved file to the receipt nothing is replaced but the clock and the forecasts."""
+    day = _wave(cfg, {A})
+    cfg.lineups.mkdir()
+    sent = {
+        "observed_utc": _at(20).isoformat(),
+        "source": "invented",
+        "games": {A: {"1": [12, 13, 14, 15, 16], "2": [21, 22, 23, 24, 25]}},
+        "inactive": {A: {"1": [11], "2": []}},
+    }
+    (cfg.lineups / f"{DAY}.json").write_text(json.dumps(sent))
+    rescore = live.rescore_live_lineups_file
+    monkeypatch.setattr(
+        live, "rescore_live_lineups_file", lambda **k: rescore(**k, now_utc=_at(15))
+    )
+    day.tipoff(_at(15))
+    assert day.waves()[A][0] == json.loads((day.home / "tipoff-done.json").read_text())[A]["wave"]
+    [receipt] = (cfg.out / "staging/t0" / str(DAY)).glob("*.json")
+    said = json.loads(receipt.read_text())
+    assert said["t0"]["h2_margin"] < said["t30"]["h2_margin"] - 1  # their best player is out
+
+
+def test_a_receipt_is_published_even_if_the_saved_state_fails(cfg, real_wave, monkeypatch):
+    published = []
+    monkeypatch.setattr(live.Day, "publish", lambda self: published.append(self.sealed()))
+    monkeypatch.setattr(live, "load_day_player_lookup", lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        _wave(cfg, {A})
+    assert published == [{A}]
