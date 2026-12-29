@@ -1,0 +1,7 @@
+# #1029 · integrated scoring
+
+Solo `research/t0-independent`. Published R23 review limitations at `b74ce02c`. [R24](../research/tip-margin-1029.md#round-24-integrated-scoring-accounts) `908e9774` / `193942fc`: better standalone, no incremental gain over R8, +0.00515 vs #671, 0/12 pass. No adoption. Opus 5.6 independently rebuilt all games, forecasts, scores and three time perturbations; no blockers.
+
+`source /tmp/bil-t0-env`; documented replay with `$S/round8-schedule.csv` and `$S/round24.csv`, `cmp` full repeat and 11,979-row prefix, score after lock. `$S/r24-audit.py`: changing scores, OT and box accounts at three dates left earlier and same-day forecasts unchanged. `python -m pytest -q tests/test_tip*.py tests/test_m15_market_audit.py tests/test_market_eval_lineage.py` 131 passed. Ruff check and format, mypy on both scripts, diff check clean. No full CI.
+
+Separate exploratory checks, not Opus reviewed: 1997 warmup, train 1998–2009, 5,909 validation games ending 2010–14. `$S/r24-pilot.py`: adding non-scoring stats +0.01018 (3/5 seasons), concentration of player roles +0.00432, both +0.00576 vs split control. `$S/r24-playoffs.py` instead adds prior playoffs to rating history only. Gained +0.01426 in aggregate, positive in all five seasons; +0.05180 in 1,165 games with either side in its first 15. Test that increment next, regular-season targets only. No new heartbeat, price fitting/selection, 2026–27, spending, external inputs, live changes or other workers except Opus 5.6 review.

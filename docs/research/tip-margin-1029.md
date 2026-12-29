@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 23](#round-23-live-turnovers), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 24](#round-24-integrated-scoring-accounts), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -738,4 +738,39 @@ Model `12b77be3`, lock `586664a7`, SHA-256 `e7cd490b4456ea6b4189ef13a230a1663641
 ```sh
 python scripts/tip_takeaway.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round23.csv"
 python scripts/tip_margin_score.py "$out/round23.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 24: integrated scoring accounts
+
+**0/12 above +0.5**, seven smaller gains, best +0.19650 in 2021–22. Pooled +0.00515 (−0.03530 to +0.04549) against #671. Worse than R8 by 0.00154 pooled, better in five seasons. No adoption or parity claim. Same previously exposed seasons, two missing closes and R8 limitations; not verified T−0 captures. No price inputs or price-based selection.
+
+| Season | Priced | Close | R8 | R24 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89708 | -0.17195 | -0.35806 to 0.00201 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60593 | -0.03332 | -0.15617 to 0.08907 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44501 | -0.04069 | -0.19514 to 0.12060 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41124 | -0.18119 | -0.33834 to -0.04465 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76325 | 0.04701 | -0.06195 to 0.15336 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72168 | 0.02852 | -0.11294 to 0.15328 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.67240 | -0.09235 | -0.23240 to 0.04429 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44064 | 0.19650 | 0.07485 to 0.31459 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.46026 | 0.02971 | -0.10134 to 0.16125 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.51117 | 0.06078 | -0.09329 to 0.21970 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47552 | 0.08200 | -0.03176 to 0.19920 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82868 | 0.08374 | -0.02367 to 0.19127 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86473 | 0.00515 | -0.03530 to 0.04549 |
+
+For both teams in 35,546 games, five quantities sum to player box points: estimated plays (FGA + 0.44 FTA + TOV − OREB), extra shots (OREB − TOV), two-point excess (2×2PM − 2PA), three-point excess (3×3PM − 3PA), and free-throw excess (FTM − 0.44 FTA). Forecast pace separately using estimated plays per 48 minutes. Learn team offense and opposing allowance per 100 shared plays, updating after each date with a 0.045 step, carrying 60% across summers. Use calendar sides and scores from 2014–15, including two official totals one point above box sums (`0021500994`, `0021601203`). Earlier neutral sites treated as home. Archives can include revisions.
+
+Warm up in 1996–97. Use R13's prior-season weighted ridge on home effect, rest and pace-scaled strength. The standalone comparison sums the accounts before fitting (six features), versus fitting separately (18). Same penalty, different flexibility. On 14,437 priced games, standalone RMSE fell from 13.27597 to 13.24726, better in 10/12 (except 2014–15 and 2016–17), still 0.384 worse than R8.
+
+The candidate learns two weights on past R8 errors: total minus R8 and split minus total. Update only after the whole date. Assumed 13-point noise and zero-centered prior widths 0.15 and 0.5. RMS change from R8 just 0.196 points. Paired weekly intervals on mean squared error reduction: +0.406 to +1.122 standalone, −0.123 to +0.044 integrated vs R8. Post-lock author diagnostic: suppressing the second term gives 12.86441. These intervals ignore repeated research.
+
+Opus 5.6 reproduced the ledger and prefix, independently rebuilt the ratings, fits and scoring and perturbed three date cutoffs. No blockers to the negative result. Not a re-audit of R8 or the post-lock ablation.
+
+Model `908e9774`, lock `193942fc`, SHA-256 `2f7b7a8d884ff725f371031bbfe43d1f69b47ed866832fe91764d601aeda6d24`.
+
+```sh
+python scripts/tip_accounting.py "$build" "$out/round8-schedule.csv" "$out/round24.csv"
+python scripts/tip_margin_score.py "$out/round24.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
