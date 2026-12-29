@@ -44,3 +44,34 @@ python scripts/tip_margin_score.py "$out/predictions.csv" "$ROOT/data/processed/
 ```
 
 The replay defaults to development only. It will not overwrite the output. Scoring requires the exact full ledger and prices by SHA-256; differing environments may change CSV bytes. Do not commit or redistribute the private files.
+
+## Round 2: possession state plus workload (2026-12-29)
+
+**0/12 pass, 7/12 smaller wins.** This is an exposed follow-up, not a fresh holdout. The earlier results were known. No closing spread enters the model or loss. Locked model `4f10eef0` before the through-2026 run, scorer `6caebd3c`. Same paired games and intervals as above. No extension to the last-report information set.
+
+| Season end | Round 1 | Physical only | Round 2 | Gain vs close (95% interval) |
+|---|---:|---:|---:|---:|
+| 2015 | 12.092 | 12.082 | 12.077 | −0.352 (−0.575, −0.145) |
+| 2016 | 11.669 | 11.664 | 11.660 | −0.087 (−0.227, +0.055) |
+| 2017 | 12.549 | 12.547 | 12.544 | −0.140 (−0.282, +0.012) |
+| 2018 | 12.420 | 12.418 | 12.406 | −0.176 (−0.374, +0.008) |
+| 2019 | 12.793 | 12.780 | 12.771 | +0.039 (−0.069, +0.145) |
+| 2020 | 12.765 | 12.758 | 12.733 | +0.017 (−0.117, +0.138) |
+| 2021 | 13.691 | 13.679 | 13.668 | −0.088 (−0.224, +0.040) |
+| 2022 | 13.464 | 13.455 | 13.451 | +0.186 (+0.071, +0.296) |
+| 2023 | 12.445 | 12.448 | 12.459 | +0.031 (−0.096, +0.158) |
+| 2024 | 13.523 | 13.503 | 13.501 | +0.071 (−0.083, +0.233) |
+| 2025 | 13.478 | 13.480 | 13.483 | +0.074 (−0.044, +0.195) |
+| 2026 | 13.844 | 13.836 | 13.836 | +0.077 (−0.035, +0.188) |
+| **Pooled** | **12.905** | **12.898** | **12.893** | **−0.023 (−0.067, +0.019)** |
+
+The physical arm corrects the original predictions using the prior four days' excess minutes and distance weighted by player minutes, plus the prior 60 days' open-shot share differential (#672). The full arm adds an intercept, schedule density, proximity to the playoff cutoff late in the season, and the difference between fast and slow opponent-coupled Kalman filters. The filters downweight blowouts and blend actual and shooting-regressed possession outcomes. All teams update together after each game date. Per-season ridge fits use prior seasons only; 2014 alone seeds the 2015 correction using the raw filter instead of a round-one prediction. No same-day tracking rows. Exertion also partly counts games because the fixed centering constant does not follow changing league averages. Tracking publication times are not proven, and the schedule is as played.
+
+Five filter speeds, shot-clock transition tendencies, lineup-adjusted strength, rest/travel, ball movement, incentives, ridge and boosted residuals were screened against actuals through 2024. The final model improved on round one in 10 of 12 seasons, but by 0.0139 pooled in development vs just 0.0017 in the two subsequent seasons. It trailed physical alone in 2023, 2025 and 2026 (13.83589 vs 13.83570 in the last). No promotion.
+
+After the commands above, with the same environment:
+
+```sh
+python scripts/tip_state.py "$build" "$ROOT/data/processed" "$out/predictions.csv" "$out/round2.csv" --end 2026
+python scripts/tip_margin_score.py "$out/round2.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
