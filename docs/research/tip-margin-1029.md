@@ -121,3 +121,23 @@ python scripts/tip_margin_score.py "$out/round5.csv" "$ROOT/data/processed/marke
 ```
 
 Forecast code `a65fa175`, scorer `6ada0887`, ledger SHA-256 `ebf54c26b836da5517c206af17f02975270080b6ab1e3166c2cdfe944d439efc`. Opus 5.6 independently reproduced the ledger and scores, perturbed future inputs and confirmed the sign and scale with a separate calculation. No adoption.
+
+## Round 6: simulated stakes before injury coverage
+
+**Still 0/12 over 0.5; no adoption.** Pooled 12.86644 versus 12.86988, paired gain +0.00343 (95% weekly interval −0.036 to +0.044). This is not evidence of parity or superiority. The same seven positive seasons from round 2 carry over unchanged, as does the 2020–21 loss. Only these four change:
+
+| Season | R5 | R6 | Close − R6 |
+|---|---:|---:|---:|
+| 2014–15 | 11.909 | 11.897 | −0.172 |
+| 2015–16 | 11.594 | 11.602 | −0.029 |
+| 2016–17 | 12.464 | 12.443 | −0.039 |
+| 2017–18 | 12.428 | 12.409 | −0.179 |
+
+For teams with at most 28 games left, simulate 512 finishes given pre-day wins and losses, a 14–14 prior and the regular season length. Compare a win tonight to a loss on the same draws. A team's features are (probability of missing the top eight even if it wins)⁴ and (probability of making the top eight even with a loss) × (probability its rank is unchanged). Ramp up over 12 games. Learn the coefficients −1.605 and −2.699 against a simple strength baseline on seasons ending 2005–2014 only, then apply the home-minus-away difference to the R5 forecast. The fit uses team sums of player points, not independently audited official scores. No market features. Approximation: independent remaining wins, random tiebreakers, no divisions or future schedules. This also assumes one extra game for Boston and Indiana in 2012–13. Possible overlap with R2's race term.
+
+Retrospective and exposed: screened ten sets of stakes terms and three penalties (20, 100, 500) on seasons ending 2015–24; chose two terms, penalty 100 and the earlier no-report arm with results in view. Intervals ignore this selection. All three penalties hurt 2015–16. Opus 5.6 independently reproduced `a0eb97d2..62d02ecb`, found three other seeds at 12.8659–12.8660 pooled and verified that perturbing margins from 2017-03-15 or dropping later games left earlier features intact. Model `d71ea884`, SHA-256 `24444448c6a538703247f6cafd3e7b868f8158e8fab3747efd76d10d307bd0ce`.
+
+```sh
+PYTHONPATH=src python scripts/tip_stakes.py "$build" "$out/round5.csv" "$out/round6.csv"
+python scripts/tip_margin_score.py "$out/round6.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
