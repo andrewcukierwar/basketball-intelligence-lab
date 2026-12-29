@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 16](#round-16-prior-date-pooling), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 17](#round-17-time-to-first-attempt), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -483,3 +483,45 @@ Model `c6cb288a`, scorer `ec6cfe83`, SHA-256 `527c5677145d4ab1b41b5e20f19121e64c
 python scripts/tip_pool.py "$out" "$out/round16.csv"
 python scripts/tip_margin_score.py "$out/round16.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
+
+## Round 17: time to first attempt
+
+**Reject. Seven smaller gains vs #671, 0/12 above +0.5.** Pooled +0.00445 (−0.03523 to +0.04437), 0.00223 worse than R8. R17 improved on R8 only in 2014–15 and 2024–25. Prior exposure and archived-data limits remain. No prospective T−0 claim or adoption.
+
+| Season | Priced | Close | R8 | Candidate | Gain | Weekly 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89642 | -0.17129 | -0.35740 to -0.00140 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60798 | -0.03537 | -0.15161 to 0.07976 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.45227 | -0.04794 | -0.19570 to 0.10403 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40908 | -0.17903 | -0.33716 to -0.04094 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76893 | +0.04134 | -0.06734 to 0.14649 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72410 | +0.02611 | -0.10938 to 0.14536 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.67036 | -0.09031 | -0.23076 to 0.04633 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44541 | +0.19174 | 0.07722 to 0.30387 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45636 | +0.03362 | -0.09372 to 0.16211 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50709 | +0.06486 | -0.08817 to 0.22450 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47209 | +0.08543 | -0.02968 to 0.20321 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.83141 | +0.08102 | -0.02459 to 0.18696 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86543 | +0.00445 | -0.03523 to 0.04437 |
+
+**Elapsed game time, not the shot clock.** The #946 clock delays were calibrated with 2026–27 games, so R17 does not use that data product. Instead match the historical v1 attempt ledger to the exact event, shooter and possession source identified by each season's manifest. For accepted regulation possessions take the first two- or three-point attempt with ≥24 seconds remaining in the quarter and call it delayed at ≥18 seconds since the prior possession boundary or period start. Includes inbound time and potential resets, not measured defensive pressure. The delayed share fell from 31.0% to 27.7% across the 2017–18 feed transition; changing pace and clock conventions are not separated.
+
+Use 2012–13 as shooter warmup, 2013–14 as the first regression sample. Shrink each shooter's previous-season split toward overall skill plus the league split effect. Use the previous 25 team games within season, requiring four observations. Compare a baseline with offensive and opposing defensive points per first attempt and prior shooter skill to one adding delay frequency, conversion, shooter mix and an opponent interaction. Standardize and fit ridge (500) on earlier seasons only, predicting the delayed share and both conditional points per shot (PPS). Mix conditional rates using predicted shares. Apply half the incremental home-minus-away difference over 72 first attempts to R8; scale and thresholds are heuristic. Both attacks supported in 13,654/14,439 games; otherwise keep R8. Forecast shift RMS 0.164 points. The two games lacking a price are excluded only from margin scoring.
+
+| On 26,962 supported team-games with labels | Base RMSE | With timing |
+|---|---:|---:|
+| Delayed share | 0.078024 | 0.063373 |
+| Delayed PPS | 0.272869 | 0.272833 |
+| Earlier PPS | 0.167698 | 0.167664 |
+| Overall PPS | 0.139238 | 0.139283 |
+
+Better timing predictions did not improve scoring efficiency forecasts. Across 2,423,587 retained shots including warmup, all shooter keys matched historical box rows. Two player-games had one more first attempt than logged field goal attempts (`0022200809`, `0022400458`). Post-score sensitivity excluding both games as evidence, not removing forecasts: maximum change 0.0281 points or less; **all-game** RMSE 12.864971 → 12.864960. Not a separate candidate.
+
+Model `bbae0874`, scorer `c8a6cb95`, SHA-256 `ccfdf56ca8c28b54cb90cda3198bd94e6c6f8d81fbda75edd46999093310b1be`.
+
+```sh
+python scripts/tip_delay.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round17.csv"
+python scripts/tip_margin_score.py "$out/round17.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reconstructed all shots, verified forecasts and three temporal perturbations. Its diagnostic after removing season averages reduced delayed-share RMSE from 0.0748 to 0.0631: some apparent improvement against a weak baseline reflects season drift. The weekly interval for mean squared margin error reduction relative to R8 (−0.127 to +0.011) spans zero. The separate two-game sensitivity above was not independently reviewed.
