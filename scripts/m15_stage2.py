@@ -146,7 +146,8 @@ class Replay:
         for season in range(first, self.last + 1):
             p = thin.panel(self.upstream, season, self.r)
             stint_day = p.day[p.possession]
-            for day in np.unique(p.day):
+            # A few games have no possessions; their players are rated all the same
+            for day in np.unique(np.r_[p.day, self.r["day"][self.r["season"] == season]]):
                 at, stint = np.flatnonzero(p.day == day), np.flatnonzero(stint_day == day)
                 back = np.searchsorted(at, p.possession[stint])
                 off, dfn, share = p.offense[stint], p.defense[stint], p.share[stint]
