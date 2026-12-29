@@ -17,6 +17,7 @@ WARMUP = "1e9e8fd1e4c64d862ddd437400e101215b3a70ddd3128380bc8c385ba5184c45"
 SPLIT = "ebf54c26b836da5517c206af17f02975270080b6ab1e3166c2cdfe944d439efc"
 STAKES = "24444448c6a538703247f6cafd3e7b868f8158e8fab3747efd76d10d307bd0ce"
 ASSIGN = "d2d9eeaeca492362c6ce97a792d000a047f21804ca0a1e3b7b921d77c179ee73"
+SPATIAL = "013193bd846abfc74f8500fc30af098d02981a5d8d018d1eb94387ea5d5a2a9e"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -69,6 +70,7 @@ def score(ledger: Path, lines: Path) -> None:
         SPLIT: "5 / split box priors",
         STAKES: "6 / pre-archive stakes",
         ASSIGN: "7 / defensive assignments",
+        SPATIAL: "8 / defensive shooting residuals",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
