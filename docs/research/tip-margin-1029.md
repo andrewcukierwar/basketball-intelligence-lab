@@ -246,3 +246,34 @@ python scripts/tip_margin_score.py "$out/round9.csv" "$ROOT/data/processed/marke
 ```
 
 Opus 5.6 independently reproduced the score table, verified side/date assignments on all 14,439 games and reconstructed 406 individual forecasts using earlier dates only. Four future-result perturbations left predictions through each cutoff unchanged. The +0.00484 pooled change over R8 is not statistically established either.
+
+## Round 10: creator staggering
+
+**Reject.** A separate adjustment to the corrected R8 (not stacked with R9) made pooled RMSE 0.00284 worse than R8, despite a 0.00210 improvement over the final two seasons combined. Seven smaller wins, 0/12 above +0.5 vs the selected close. The pooled gain +0.00384 (paired weekly 95% interval −0.03605 to +0.04409) is inconclusive. All years were previously exposed; no adjustment for repeated research. This does not add verified T−0 information.
+
+| Season | Priced | Close | R8 | R10 | Gain |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89749 | -0.17236 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.61172 | -0.03911 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.46490 | -0.06057 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41008 | -0.18003 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76895 | +0.04131 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72411 | +0.02610 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66470 | -0.08464 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44369 | +0.19346 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45592 | +0.03405 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50820 | +0.06375 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47150 | +0.08601 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82818 | +0.08424 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86604 | +0.00384 |
+
+One design, no sweep. Rank creators before each historical game by FGA + 0.44 FTA + assists + turnovers in the previous 20 team games this season. Using fractional offensive possessions, measure how much more often at least one of the leading two (or three) played than their individual shares imply under independence. Today's forecast uses only earlier measurements: average the last 20 usable observations with five zero pseudo-games, home minus away. Refit both coefficients only between seasons on prior R8 errors, starting with no change in 2014–15. No current participation, actual playing time or prices are inputs. Team rosters can go stale after trades and the model doesn't isolate garbage time. Coverage includes 386 missing team-game histories; skip missing or sub-60-possession updates, not forecasts. Historical publication times remain unverified. Of 14,439 forecasts, 12,901 changed; median absolute adjustment 0.084 points across all forecasts.
+
+Model `32019a61`, pinned scorer `2c50ab50`, SHA-256 `0e9fd24e1c1a02d8f055fcefe63a5b44bb6d7e78ff9828a143e119cb7685d194`. Two full runs and the earlier `--end 2024` prefix agreed byte for byte.
+
+```sh
+PYTHONPATH=src python scripts/tip_stagger.py "$build" "$out/round8-schedule.csv" "$out/round10.csv"
+python scripts/tip_margin_score.py "$out/round10.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reconstructed all features and scores and verified slate shuffling and three future-data perturbations. The first coefficient changed from −8.4 in 2015–16 to +3.8 in 2025–26. The latter season alone was 0.00084 worse than R8, and the pooled difference vs R8 is also inconclusive. The minimum-possession guard excluded no additional team-games.
