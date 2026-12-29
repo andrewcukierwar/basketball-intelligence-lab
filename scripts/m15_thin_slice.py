@@ -1,10 +1,10 @@
 """The thin slice of the skills challenger: static against conditioned players, 2018-21 (#1038).
 
-    python scripts/m15_thin_slice.py {skills,ratings,games,score} TABLE UPSTREAM OUT
+    python scripts/m15_thin_slice.py {skills,ratings,games,score,why} TABLE UPSTREAM OUT
 
 ``skills`` forecasts 13 box skills for everyone listed for a game, ``ratings`` fits the prior and the
 weekly RAPM, ``games`` makes the shifts and forecasts, and only ``score`` looks at how they did. The
-design is registered on #1038. No EPM output and no market data is read.
+design is registered on #1038. ``why`` was added after the score and describes the result. No EPM output and no market data is read.
 """
 
 from __future__ import annotations
@@ -250,14 +250,22 @@ def slopes(r: dict[str, np.ndarray], kinds: dict[str, dict[str, np.ndarray]], ch
     return made
 
 
+def tonight(
+    r: dict[str, np.ndarray], rate: dict[str, np.ndarray], league: dict[str, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Who has a forecast, his projected minutes and the predicted change in his load."""
+    known = ~np.isnan(np.sum([rate[s] for s in sl.STATS], axis=0))
+    minutes = np.where(known, projected(r), 0.0)
+    who = np.unique(r["player"], return_inverse=True)[1]
+    team, played = r["game"] * 2 + r["home"], (r["m"] > 0) & known
+    uses = (np.nan_to_num(sl.use(rate)), np.nan_to_num(sl.use(league)))
+    return known, minutes, sl.load(who, r["day"], team, minutes, played, *uses)
+
+
 def games(upstream: Path, root: Path, out: Path) -> dict[str, Any]:
     r, kinds = held(out)
     rate, league = kinds["rate"], kinds["league"]
-    known = ~np.isnan(np.sum([rate[s] for s in sl.STATS], axis=0))
-    minutes = np.where(known, projected(r), 0.0)
-    change = sl.load(np.unique(r["player"], return_inverse=True)[1], r["day"],
-                     r["game"] * 2 + r["home"], minutes, (r["m"] > 0) & known,
-                     np.nan_to_num(sl.use(rate)), np.nan_to_num(sl.use(league)))  # fmt: skip
+    known, minutes, change = tonight(r, rate, league)
     extra = np.load(out / "extra.npz")
     weights = np.load(out / "prior.npz")
     x_all = np.nan_to_num(sl.features(rate, league))
@@ -316,14 +324,21 @@ def games(upstream: Path, root: Path, out: Path) -> dict[str, Any]:
 ARMS = {"static": (), "mates": ("mates",), "opponent": ("opponent",), "both": ("mates", "opponent")}
 
 
-def score(upstream: Path, out: Path) -> dict[str, Any]:
-    t = dict(np.load(out / "games.npz"))
+def outcomes(
+    upstream: Path, t: dict[str, np.ndarray]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    """Margins, weeks, which games are scored, and the first scored week."""
     db = duckdb.connect()
     p = db.execute(f"""SELECT game_id game, sum(CASE WHEN home THEN 1 ELSE -1 END * pts) margin
         FROM '{upstream}/logs_2027.parquet' GROUP BY 1 ORDER BY 1""").fetchnumpy()
     y = p["margin"][np.searchsorted(p["game"], t["game"])].astype(float)
     week, scored = t["day"] // 7, np.isin(t["season"], CHOOSE)
-    start = int(week[scored].min())
+    return y, week, scored, int(week[scored].min())
+
+
+def score(upstream: Path, out: Path) -> dict[str, Any]:
+    t = dict(np.load(out / "games.npz"))
+    y, week, scored, start = outcomes(upstream, t)
     made: dict[str, np.ndarray] = {}
     for name, shifts in ARMS.items():
         total = t["static"] + sum((t[k] for k in shifts), np.zeros(len(y)))
@@ -370,11 +385,51 @@ def score(upstream: Path, out: Path) -> dict[str, Any]:
     return said
 
 
+def why(upstream: Path, out: Path) -> dict[str, Any]:
+    """After the score: what the plain sum misses in games of unequal load, and the most a shift of
+    this size could gain."""
+    r, kinds = held(out)
+    _, minutes, change = tonight(r, kinds["rate"], kinds["league"])
+    t = dict(np.load(out / "games.npz"))
+    y, week, scored, start = outcomes(upstream, t)
+    order = np.argsort(t["game"])
+    at = (r["season"] >= T30) & (minutes > 0)
+    game = order[np.searchsorted(t["game"][order], r["game"][at])]
+    sign = np.where(r["home"][at], 1.0, -1.0)
+    load = np.bincount(game, sign * change[at] * minutes[at] / 240, len(y))[scored]
+    x = np.column_stack([t["static"], t["at home"], t["rest"]])
+    miss = (y - sl.head(x, y, week, start, 0, 0.0))[scored]
+    design = np.column_stack([np.ones(len(load)), load])
+    inverse = np.linalg.inv(design.T @ design)
+    beta = inverse @ design.T @ miss
+    _, group = np.unique(week[scored], return_inverse=True)
+    left = miss - design @ beta
+    by_week = np.column_stack([np.bincount(group, left * design[:, i]) for i in range(2)])
+    error = np.sqrt((inverse @ by_week.T @ by_week @ inverse)[1, 1])
+    said: dict[str, Any] = {
+        "points missed per 0.10 of load": [float(beta[1] / 10), float(error / 10)],
+        "points the shift gives per 0.10": float(np.polyfit(load, t["mates"][scored], 1)[0] / 10),
+        "spread of the load gap": float(load.std()),
+    }
+    rmse = float(np.sqrt((miss**2).mean()))
+    for k in ("mates", "opponent"):
+        said[f"most the {k} shift could gain"] = rmse - float(np.sqrt(rmse**2 - t[k][scored].var()))
+    for low, high in ((0.0, 0.03), (0.03, 0.08), (0.08, 9.0)):
+        some = (np.abs(load) >= low) & (np.abs(load) < high)
+        toward = miss[some] * np.sign(load[some])
+        said[f"load gap {low} to {high}"] = {
+            "games": int(some.sum()), "missed": float(toward.mean()),
+            "error": float(toward.std() / np.sqrt(some.sum())),
+            "shift": float((t["mates"][scored][some] * np.sign(load[some])).mean()),
+        }  # fmt: skip
+    return said
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("mode", choices=("skills", "ratings", "games", "score"))
+    parser.add_argument("mode", choices=("skills", "ratings", "games", "score", "why"))
     parser.add_argument("table", type=Path)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("out", type=Path)
@@ -389,6 +444,8 @@ def main() -> None:
         print(json.dumps(ratings(a.upstream, a.out, a.workers), indent=1))
     elif a.mode == "games":
         games(a.upstream, a.repo_root, a.out)
+    elif a.mode == "why":
+        print(json.dumps(why(a.upstream, a.out), indent=1))
     else:
         print(json.dumps(score(a.upstream, a.out), indent=1))
 

@@ -168,7 +168,7 @@ def load(
         weight = 5 * minutes[at] / np.maximum(total, 1e-9)[side]
         asked = np.bincount(side, weight * usual_use[at] * np.exp(-usual))
         # Weighted by minutes, a team uses five times the league's rate per player
-        change = np.log(5 * league_use[at] / np.maximum(asked, 1e-9)[side])
+        change = np.log(np.maximum(5 * league_use[at], 1e-9) / np.maximum(asked, 1e-9)[side])
         change = np.where(total[side] > 0, np.clip(change, -1.5, 1.5), 0.0)
         out[at] = np.clip(change - usual, -0.5, 0.5)
         p = played[at]
