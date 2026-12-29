@@ -185,6 +185,7 @@ class Rapm:
         out = {k: np.zeros(len(mass)) for k in (False, True)}
         if not len(seen):
             return out
+        # Possessions here are weighted, and a part of one counts by its square, as in G
         both = mass[self.free :].reshape(2, self.n).mean(0)
         by_player = pull / (1 + thin * THIN / (both + THIN))
         ridge = np.r_[np.full(self.free, 1e-6), by_player, by_player]

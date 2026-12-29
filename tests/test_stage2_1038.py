@@ -177,3 +177,20 @@ def test_habits_come_from_days_before() -> None:
     a = s2.habit(who, day, np.array([0.2, 0.1, 9.0]), np.ones(3))
     assert a[0] == 0
     assert a[2] == pytest.approx(s2.habit(who, day, np.array([0.2, 0.1, -9.0]), np.ones(3))[2])
+
+
+def test_a_possession_with_two_lineups_is_split_between_them() -> None:
+    s, league = skills(6, two_rate=np.array([0.3, 0.11, 0.11, 0.11, 0.11, 0.05])), skills(6)
+    off = np.array([[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]])
+    p = sl.Panel(np.zeros(1, np.int64), np.zeros((1, 1)), np.ones(1), np.zeros(1), np.zeros(2, np.int64),
+                 np.array([0.25, 0.75]), off, off)  # fmt: skip
+    f = s2.lineup_factor(p, sl.use(s), sl.use(league))
+    mean, base = s2.by_game(p, f, 6)
+    assert base == pytest.approx([0.25, 1, 1, 1, 1, 0.75])
+    assert mean[1] == pytest.approx(f @ [0.25, 0.75])
+    x, none = s2.features(s, league, np.full(6, 20.0)), dict.fromkeys(("assists", *sl.SHARES), 0.0)
+    whole = panel(off.tolist())
+    each = s2.adjusted(whole, s, league, x, f, np.zeros(6), none)
+    assert s2.adjusted(p, s, league, x, f, np.zeros(6), none)[0] == pytest.approx(
+        [0.25, 0.75] @ each
+    )

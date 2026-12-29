@@ -33,7 +33,7 @@ BOX_PULL, PULLS = 5000.0, (5000.0, 20000.0, 80000.0, 320000.0)
 PULL_SEASONS = (2016, 2017, 2018)
 LIVES, RAPM_PULLS, THINS = (400.0, 800.0, 1600.0), (2000.0, 4000.0, 8000.0), (0.0, 2.0)
 CHOOSE, CHECK = (2019, 2020, 2021), (2022, 2023, 2024)
-BAR, DRAWS = 0.02, 4000
+BAR, DRAWS, GAMES = 0.02, 4000, 3619
 Table = dict[str, np.ndarray]
 
 
@@ -131,7 +131,7 @@ class Replay:
         self.rapm = s2.Rapm(len(self.ids) + 1, CONTEXT, life)
 
     def mu(self, day: int, season: int) -> np.ndarray:
-        """This season's prior for everybody, from his latest skills up to the morning of ``day``."""
+        """This season's prior for everybody. An absent player's last skills are valued with its weights."""
         spot = np.searchsorted(self.key, self.ids * 100_000 + day, side="right") - 1
         known = (spot >= 0) & (self.r["player"][spot] == self.ids)
         w, x = self.weights[str(season)], self.x[spot] * known[:, None]
@@ -219,8 +219,10 @@ def daily(upstream: Path, out: Path, last: int = LAST) -> None:
 # --- Gate 1 ------------------------------------------------------------------------------------------
 
 
-def listed(upstream: Path, jalen: Path, root: Path, out: Path) -> tuple[Table, dict[str, Any]]:
-    """Each system's sum by game, from the T-30 lists alone."""
+def listed(
+    upstream: Path, jalen: Path, root: Path, out: Path, last: int
+) -> tuple[Table, dict[str, Any]]:
+    """Each system's sum by game up to season ``last``, from the T-30 lists alone."""
     db = duckdb.connect()
     with np.load(out / "ratings.npz") as z:
         at = ~np.isnan(z["value"][:, 0])
@@ -230,7 +232,7 @@ def listed(upstream: Path, jalen: Path, root: Path, out: Path) -> tuple[Table, d
     db.execute("INSERT INTO mine SELECT player, day, net FROM mine_now")
     c = db.execute(f"""WITH l AS (SELECT season_end season, game_id::BIGINT game, game_date::DATE d,
             team_id, player_id, min_t30 FROM '{upstream}/minutes_v2_2027.parquet'
-            WHERE season_end <= {LAST}
+            WHERE season_end <= {last}
             QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1)
         SELECT l.season, l.game, date_diff('day', DATE '1990-01-01', l.d) AS day, l.min_t30 AS m,
             h.designated_home home, mine.net AS new, a.net_rating AS apex, j.net AS jalen
@@ -242,7 +244,7 @@ def listed(upstream: Path, jalen: Path, root: Path, out: Path) -> tuple[Table, d
         LEFT JOIN '{jalen}' j ON j.player_id = l.player_id AND j.before_games_on = l.d
         ORDER BY 1, 2""").fetchnumpy()
     want = db.execute(f"""SELECT count(DISTINCT (game_id, player_id)) FROM '{upstream}/minutes_v2_2027.parquet'
-        WHERE season_end <= {LAST}""").fetchone()
+        WHERE season_end <= {last}""").fetchone()
     assert want is not None
     if len(c["game"]) != want[0]:
         raise ValueError(f"{want[0] - len(c['game'])} listed players lost or doubled")
@@ -256,7 +258,7 @@ def listed(upstream: Path, jalen: Path, root: Path, out: Path) -> tuple[Table, d
     game, side = np.unique(np.asarray(c["game"]), return_inverse=True)
     sign = np.where(np.asarray(c["home"]).astype(bool), 1.0, -1.0) * m / 48
     t = {k: np.bincount(side, sign * np.nan_to_num(v)) for k, v in value.items()}
-    t["no jalen"] = np.bincount(side, m * np.isnan(value["jalen"])) > 120
+    t["regular"] = game // 10_000_000 == 2
     for k in ("season", "day"):
         t[k] = np.zeros(len(game), dtype=np.int64)
         t[k][side] = np.asarray(c[k])
@@ -287,7 +289,7 @@ def drawn(
 def gate1(
     upstream: Path, jalen: Path, root: Path, out: Path, seasons: tuple[int, ...]
 ) -> dict[str, Any]:
-    t, gone = listed(upstream, jalen, root, out)
+    t, gone = listed(upstream, jalen, root, out, max(seasons))
     db = duckdb.connect()
     p = db.execute(f"""SELECT game_id::BIGINT game, sum(CASE WHEN home THEN 1 ELSE -1 END * pts) margin
         FROM '{upstream}/logs_2027.parquet' GROUP BY 1 ORDER BY 1""").fetchnumpy()
@@ -295,25 +297,27 @@ def gate1(
         raise ValueError("games without a result")
     y = np.asarray(p["margin"])[np.searchsorted(p["game"], t["game"])].astype(float)
     week, scored = t["day"] // 7, np.isin(t["season"], seasons)
+    if seasons == CHOOSE and scored.sum() != GAMES:
+        raise ValueError(f"{scored.sum()} games, not the registered {GAMES}")
     arms = {"new": ("new",), "apex": ("apex",), "blend": ("apex", "new"), "jalen": ("jalen",)}
     error = {}
     for name, parts in arms.items():
-        use = ~t["no jalen"] if name == "jalen" else np.ones(len(y), dtype=bool)
+        use = t["regular"] if name == "jalen" else np.ones(len(y), dtype=bool)
         x = np.column_stack([*(t[k] for k in parts), t["at home"], t["rest"]])
         e = np.full(len(y), np.nan)
         e[use] = y[use] - sl.head(x[use], y[use], week[use], int(week[scored].min()), 0, 0.0)
         error[name] = e
     said: dict[str, Any] = {"games": int(scored.sum()), "share of minutes without a rating": gone}
     for label, some, names in (("all games", scored, ("new", "apex", "blend")),
-                               ("with JALEN", scored & ~t["no jalen"], ("new", "apex", "blend", "jalen"))):  # fmt: skip
+                               ("regular season", scored & t["regular"], ("new", "apex", "blend", "jalen"))):  # fmt: skip
         square = {k: error[k][some] ** 2 for k in names}
         many = drawn(week[some], square, np.ones(int(some.sum())))
         base = np.sqrt(square["apex"].mean())
         said[label] = {"games": int(some.sum())} | {
             k: {
-                "rmse": round(float(np.sqrt(v.mean())), 4),
-                "against apex": round(float(np.sqrt(v.mean()) - base), 4),
-                "interval": np.quantile(np.sqrt(many[k]) - np.sqrt(many["apex"]), [0.025, 0.975]).round(4).tolist(),
+                "rmse": float(np.sqrt(v.mean())),
+                "against apex": float(np.sqrt(v.mean()) - base),
+                "interval": np.quantile(np.sqrt(many[k]) - np.sqrt(many["apex"]), [0.025, 0.975]).tolist(),
                 "by season": {int(s): round(float(np.sqrt(v[t["season"][some] == s].mean())
                               - np.sqrt(square["apex"][t["season"][some] == s].mean())), 4) for s in seasons},
             } for k, v in square.items()}  # fmt: skip
@@ -437,6 +441,9 @@ def main() -> None:
     elif a.mode == "tune":
         said = tune(a.upstream, a.out, a.workers)
     elif a.mode == "gate2":
+        first = a.out / "check.json"
+        if not first.exists() or not json.loads(first.read_text())["confirmed"]:
+            print("Gate 1 is not confirmed: this describes the prior and decides nothing")
         said = gate2(a.upstream, a.out, a.workers)
     else:
         if a.mode == "check":
@@ -447,6 +454,8 @@ def main() -> None:
                 raise SystemExit("2021-24 is scored once")
         seasons = CHOOSE if a.mode == "gate1" else CHECK
         said = gate1(a.upstream, a.jalen, a.repo_root, a.out, seasons)
+        if a.mode == "check":
+            said["confirmed"] = [k for k, ok in routes.items() if ok and said["same sign"][k]]
     if a.mode in ("gate1", "check", "gate2"):
         (a.out / f"{a.mode}.json").write_text(json.dumps(said, indent=1))
     print(json.dumps(said, indent=1))
