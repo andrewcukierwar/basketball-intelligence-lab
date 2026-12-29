@@ -27,7 +27,16 @@ Tier 1 results: the [bundle](../research/m15-context-bundle.md) of refits, sched
 - All four games of December 28 have a T−30 receipt, signed about 42 minutes before tip. The last was made by the installed job alone, and so was its T−0 receipt.
 - A morning bundle needs up to 40 minutes. If the nightly is late, early tips are missed.
 - The line logger polls since December 29, 00:03 Eastern, without a failure. At first the feed listed the games of December 31 without any line.
+- **First morning, December 29:** the source published late again. The first nightly on the new runner started at 10:38 Eastern and was exported by 11:05. The sealing job then built its bundle by itself in 33 minutes, with no player unrated and no gap in its sources.
 - The referee channel has no morning source of crew assignments yet.
+
+## Enrollment, practised and not done
+
+A signed schedule pin and a dry-run freeze were made in scratch from the job's worktree: 725 games, 15 weeks, 26 modules verified. On the day:
+
+1. `python -m bil.evaluation.m12_preregistration_v2 repin --source-dir <availability-55/schedule/DAY> --out-dir <new pin>`
+2. `scripts/apex_enroll_freeze.sh --repo-root <apex-live/runtime> --denominator-dir <pin of 2026-12-14> --repin-dir <new pin> --last-inspected-date <last game looked at>`. The default of that date is December 26 and is too early.
+3. Point `schedule` in the job's `config.json` to the new pin. Two games of January 12 have swapped their tips since the old one.
 
 ## Limits
 
