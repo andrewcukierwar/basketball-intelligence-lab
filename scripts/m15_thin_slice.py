@@ -19,6 +19,7 @@ import duckdb
 import m15_skills_stage1 as stage1
 import numpy as np
 
+from bil.data.player_games import SHARES
 from bil.models import bil_joint, skills_1031
 from bil.models import slice_1038 as sl
 
@@ -34,16 +35,17 @@ SPREAD = 13.2  # points: what a game misses by, and so what one unit of doubt ab
 TARGET = 2  # of the panel: the mean of actual, luck-adjusted and located points per 100
 
 
-def rows(table: Path, upstream: Path, root: Path) -> dict[str, np.ndarray]:
+def rows(table: Path, upstream: Path, root: Path, stats: tuple[str, ...] = sl.STATS,
+         last: int = LAST) -> dict[str, np.ndarray]:  # fmt: skip
     """Everyone who played, and everyone listed at T-30 from 2016-17 on, in order of player and day."""
     db = duckdb.connect()
-    n = ", ".join(f"p.n_{s}, p.d_{s}" for s in sl.STATS)
+    n = ", ".join(f"p.n_{s}, p.d_{s}" for s in stats)
     db.execute(f"""CREATE TABLE listed AS SELECT season_end, game_id::BIGINT game_id, game_date::DATE
             game_date, team_id, player_id, min_t30 FROM '{upstream}/minutes_v2_2027.parquet'
-        WHERE season_end <= {LAST}
+        WHERE season_end <= {last}
         -- A traded player can still be on his old team's list when he meets it
         QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1""")
-    db.execute(f"""CREATE TABLE played AS SELECT * FROM '{table}' WHERE season_end <= {LAST}
+    db.execute(f"""CREATE TABLE played AS SELECT * FROM '{table}' WHERE season_end <= {last}
         QUALIFY row_number() OVER (PARTITION BY player_id, game_date ORDER BY m DESC) = 1""")
     db.execute("""CREATE TABLE game AS SELECT DISTINCT game_id, team_id, opponent_id, home, is_playoffs
         FROM played""")
@@ -80,16 +82,17 @@ def rows(table: Path, upstream: Path, root: Path) -> dict[str, np.ndarray]:
     return out
 
 
-def one_skill(job: tuple[str, Path]) -> str:
-    stat, out = job
+def one_skill(job: tuple[str, Path, int]) -> str:
+    stat, out, last = job
     r = np.load(out / "rows.npz")
     g = skills_1031.Games(*(r[k] for k in ("player", "day", "season", "playoffs", "opponent", "poss",
                                            "age", "traits")))  # fmt: skip
-    s = skills_1031.Stat(r[f"n_{stat}"], r[f"d_{stat}"], stat in sl.SHARES)
+    s = skills_1031.Stat(r[f"n_{stat}"], r[f"d_{stat}"], stat in SHARES)
     lg = skills_1031.league(g, s)
     opp = skills_1031.opponent(g, s, lg)
     rate = np.full(len(lg), np.nan)
-    for season in range(FIRST, LAST + 1):
+    # A fit needs one earlier season
+    for season in range(max(FIRST, int(g.season[s.held].min()) + 1), last + 1):
         p = skills_1031.prepare(g, s, lg, opp, season)
         fit = skills_1031.tune(g, s, lg, p, season)
         at, value, _ = skills_1031.apply(g, s, p, fit, season)
@@ -98,10 +101,12 @@ def one_skill(job: tuple[str, Path]) -> str:
     return stat
 
 
-def held(out: Path) -> tuple[dict[str, np.ndarray], dict[str, dict[str, np.ndarray]]]:
+def held(
+    out: Path, stats: tuple[str, ...] = sl.STATS
+) -> tuple[dict[str, np.ndarray], dict[str, dict[str, np.ndarray]]]:
     r = dict(np.load(out / "rows.npz"))
     kinds: dict[str, dict[str, np.ndarray]] = {"rate": {}, "league": {}, "opponent": {}}
-    for s in sl.STATS:
+    for s in stats:
         with np.load(out / f"skill-{s}.npz") as z:
             for k in kinds:
                 kinds[k][s] = z[k]
@@ -438,7 +443,7 @@ def main() -> None:
         a.out.mkdir(parents=True)
         np.savez(a.out / "rows.npz", **rows(a.table, a.upstream, a.repo_root))
         with ProcessPoolExecutor(a.workers) as pool:
-            for stat in pool.map(one_skill, [(s, a.out) for s in sl.STATS]):
+            for stat in pool.map(one_skill, [(s, a.out, LAST) for s in sl.STATS]):
                 print(stat, flush=True)
     elif a.mode == "ratings":
         print(json.dumps(ratings(a.upstream, a.out, a.workers), indent=1))
