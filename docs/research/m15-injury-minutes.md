@@ -32,7 +32,7 @@ Each season was corrected, for all groups, by the difference from similar player
 
 Many of these players sit, and a mean correction moves their forecast further from 0. Absolute error favors the median; squared error favors the mean, which a margin forecast needs. Better squared error in minutes does not show that margins improve; that was not tested.
 
-**A flat number of minutes is probably the wrong repair.** The evidence points mainly to a *chance of playing* that is set too low. After the result, a split by today's status showed it most for players still questionable (54% projected, 64% played) and those no longer on the report (53% and 61%), less for probable or available (77% and 79%).
+**A flat number of minutes is probably the wrong repair.** The evidence points mainly to a *chance of playing* that is set too low. After the result, a split by today's status showed it most for players still questionable (54% projected, 64% played) and those no longer on the report (53% and 61%), less for those listed as available (77% and 79%). Only 78 were probable.
 
 ## What it means
 
