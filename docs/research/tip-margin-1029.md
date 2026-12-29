@@ -99,3 +99,25 @@ for n in 3 4; do
   python scripts/tip_margin_score.py "$out/round$n.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 done
 ```
+
+## Round 5: separate offense and defense with a learned box prior
+
+**Miss: 0 of 12 gains >0.5.** Retrospective and repeatedly exposed, not a claim of parity. Pooled on the 14,437 pairs: model **12.87003**, #671 **12.86988**, gain **−0.00015** (paired week interval −0.041 to +0.040). The seven smaller wins and the best season (+0.186 in 2021–22) carry over unchanged from round 2. The arm changes only the four seasons before the injury archive. It loses all four to the close and makes 2017–18 worse than rounds 2–4.
+
+| Season | R2 | R3 | R5 | Close − R5 | 95% paired week interval |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 12.077 | 11.975 | 11.909 | −0.184 | −0.380 to −0.006 |
+| 2015–16 | 11.660 | 11.606 | 11.594 | −0.021 | −0.136 to +0.094 |
+| 2016–17 | 12.544 | 12.480 | 12.464 | −0.059 | −0.214 to +0.094 |
+| 2017–18 | 12.406 | 12.417 | 12.428 | −0.198 | −0.374 to −0.049 |
+
+This keeps R3's regular-only player pools (about 69% of actual opening-game minutes covered) and allocation, replacing its single player coefficient with separate offensive and defensive estimates. Each month, using **only earlier months**, center each player's effects on a ridge prediction from lagged box profiles. Fit the mapping on player lineups explaining fractional possession outcomes with a monthly intercept absorbed. Shrink to this prior with 4,000 possession-equivalents per role. Use the same 80/20 raw/adjusted target combination as R3. No postgame lineup or actual playing time for the predicted game.
+
+Screened multiple variants on development outcomes through 2023–24 (box-only, two penalties with and without learned priors, mixed role penalties and alternative minutes). Modern seasons didn't support replacing the existing blend. Prior lines and results were already seen. Intervals do **not** account for repeated selection. On the build and environment above, with a fresh output path:
+
+```sh
+PYTHONPATH=src python scripts/tip_rotation.py "$build" "$ROOT/data/processed" "$out/round2.csv" "$out/round5.csv" --split
+python scripts/tip_margin_score.py "$out/round5.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Forecast code `a65fa175`, scorer `6ada0887`, ledger SHA-256 `ebf54c26b836da5517c206af17f02975270080b6ab1e3166c2cdfe944d439efc`. Opus 5.6 independently reproduced the ledger and scores, perturbed future inputs and confirmed the sign and scale with a separate calculation. No adoption.
