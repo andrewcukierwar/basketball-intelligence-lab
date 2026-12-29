@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 8](#round-8-defensive-shooting-by-location), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 16](#round-16-prior-date-pooling), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -452,3 +452,34 @@ python scripts/tip_margin_score.py "$out/round15.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 reproduced every feature, checked clock and mileage coverage, and confirmed the pre-2015 fit boundary. The travel terms accounted for only about 0.12% of training residual variance after controls. R15 improved on R8 in four seasons; the paired interval for mean squared error reduction (−0.186 to +0.040) includes zero.
+
+## Round 16: prior-date pooling
+
+**0/12 above +0.5.** Seven gains, best +0.19688. Pooling improved over R8 in ten seasons by 0.00381 pooled, but trailed R9 and R11 individually. Opus 5.6 found the paired squared-error intervals against all three include zero. The small pooled gain over #671 (+0.01050) is inconclusive, not a reason to adopt. All prior results were exposed before this design; this is not a holdout.
+
+| Season | Priced | Close | R8 | Candidate | Gain | Weekly 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89471 | -0.16959 | -0.35202 to -0.00328 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.59738 | -0.02477 | -0.14651 to 0.09612 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.43226 | -0.02794 | -0.17334 to 0.12434 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41353 | -0.18347 | -0.34573 to -0.04464 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.74982 | +0.06044 | -0.04895 to 0.16671 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.70308 | +0.04713 | -0.09670 to 0.17397 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.68542 | -0.10537 | -0.24356 to 0.02879 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44026 | +0.19688 | 0.07749 to 0.30984 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45354 | +0.03643 | -0.09355 to 0.16630 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.49865 | +0.07330 | -0.08006 to 0.23015 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47452 | +0.08299 | -0.02755 to 0.19712 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82431 | +0.08811 | -0.01820 to 0.19588 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.85938 | +0.01050 | -0.02962 to 0.05073 |
+
+Lock the corrected R8 and each R9–15 ledger, including **only the corrected R13**. Check game, date, season and margin equality. Use all seven candidate predictions minus R8 (not R13 minus its own comparator) to explain R8's error. Predict each date before updating from any outcomes that day. Ridge with 13-point noise scale, zero prior mean and hand-set prior SD 0.50 per coefficient except 0.15 for the much larger standalone R13 deviation. Discount earlier dates with a four-year half-life. No price inputs, no substitution by realized performance, no current season. Includes the two unpriced games in subsequent history as before. Every upstream timing caveat remains. Independent review refit all 1,927 dates and verified the prefix, three cutoff perturbations and within-date order invariance.
+
+Scale diagnostic after scoring: across all priced games the R16 adjustment to R8 has RMS 0.33 points. For an additional well-calibrated correction `c` to R16 (meaning `mean(c × remaining error after correction) = 0`), MSE decreases by `mean(c²)`. So reaching the threshold would require RMS above `sqrt(R16_RMSE² − (close_RMSE − 0.5)²)` in each season, ranging from 2.84 in 2021–22 to 4.06 in 2017–18. This is a scale comparison, **not** a bound on arbitrary predictors or a reason to multiply the existing forecasts.
+
+Model `c6cb288a`, scorer `ec6cfe83`, SHA-256 `527c5677145d4ab1b41b5e20f19121e64cc7e686ac5f206bd3d68ca54de993c9`. Put the locked inputs in the same directory, named `round8-schedule.csv`, `round9.csv` through `round12.csv`, `round13-calendar.csv`, `round14.csv`, `round15.csv`.
+
+```sh
+python scripts/tip_pool.py "$out" "$out/round16.csv"
+python scripts/tip_margin_score.py "$out/round16.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
