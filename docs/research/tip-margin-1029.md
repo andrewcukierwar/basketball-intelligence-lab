@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 21](#round-21-coaching-matchups), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 22](#round-22-passing-partnerships), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -659,4 +659,41 @@ Model `7e4b346d`, lock `8e20069f`, SHA-256 `11e2c1cf10d28b6bd1062e70fb895febbd4c
 ```sh
 python scripts/tip_coach.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round21.csv"
 python scripts/tip_margin_score.py "$out/round21.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 22: passing partnerships
+
+**0/12 above +0.5.** Seven smaller gains, best +0.19390 in 2021–22. Pooled gain +0.00426 (−0.03545 to +0.04408). R22 trailed R8 by 0.00242 pooled and improved in only three seasons. The paired weekly interval for mean squared error reduction vs R8 includes zero (−0.138 to +0.010). No adoption. No prices used in forecasts or selection. Same exposed seasons, two missing prices and inherited R8 limitations; not witnessed T−0 captures.
+
+| Season | Priced | Close | R8 | R22 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89844 | -0.17331 | -0.35983 to -0.00030 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.59832 | -0.02571 | -0.14140 to 0.09075 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44543 | -0.04110 | -0.18638 to 0.10928 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40921 | -0.17916 | -0.33288 to -0.04832 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.77165 | 0.03861 | -0.07318 to 0.14661 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72211 | 0.02810 | -0.10711 to 0.14838 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.68165 | -0.10160 | -0.23999 to 0.03200 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44325 | 0.19390 | 0.08162 to 0.30404 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45936 | 0.03061 | -0.09609 to 0.15883 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50505 | 0.06690 | -0.09059 to 0.23091 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47799 | 0.07953 | -0.03765 to 0.19946 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.83076 | 0.08167 | -0.02711 to 0.19065 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86562 | 0.00426 | -0.03545 to 0.04408 |
+
+From the pinned historical event tables, take the slot-one shooter and same-team slot-two `other` actor on made field goals. Require exact agreement with every player's box FGM, 3PM and assists on both sides, rejecting self-passes and duplicate makes. This checks counts, not every pair identity. In the evaluation seasons 14,228 games supplied 696,782 assists; 211 excluded from graph history (versus 210 in the preliminary assist-only audit). All 14,439 games were forecast. Archived history may contain revisions.
+
+For each team, estimate role declines from the last three reconciled games (15%, 25%, 60%) relative to up to 20 earlier games including those three; require at least ten within-season games. Compare lost connections and concentration of lost partners with the expected counts after swapping receivers with another uniformly drawn edge of the same game, retaining the original if either swap would create a self-pass. This preserves per-game passer and receiver totals, not exact time on court together. The weights and shrinkage are assumptions, not verified availability.
+
+Fit two ridge regressions on earlier seasons starting in 2009–10 to predict changes in team assists and points from trailing 20-game box averages. Both use site, back-to-back, lost roles, individual assist and recipient losses and the swap comparison. The second adds actual minus swapped graph features. Only the difference in predicted points (home minus away) adjusts R8. Missing history gives zero adjustment for that side. On 25,190 eligible sides the richer model slightly worsened both assist RMSE (4.79675 → 4.79715) and points RMSE (11.93884 → 11.93897). Forecasts changed in 12,674 games, 158 from one side only. RMS change was 0.173 points across all games, maximum 1.73. All three link weights changed sign across seasons.
+
+Opus 5.6 independently rebuilt historical pairs and enumerated all edge swaps, verified all 12 features, refitted the forecasts and reproduced the ledger and scores. Three cutoff perturbations left every forecast through each cutoff unchanged.
+
+**Post-lock diagnostic, not independently reviewed:** compare each next reconciled game's matrix of assist counts with the prior 10–20 game average. Across 24,856 eligible team-games the mean sum of squared errors was 33.951 for swapped counts, 34.475 for observed counts and 33.858 for 25% observed plus 75% swapped. That blend improved this separate metric in all seasons. This exploratory comparison is not a game-margin result or a new candidate.
+
+Model `b962b561`, lock `4b2f8835`, SHA-256 `624c0eca7ae36d6c33a2bd8e60cbb1024acdf4cce705d91e5f0e57d2c030ec6f`.
+
+```sh
+python scripts/tip_links.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round22.csv"
+python scripts/tip_margin_score.py "$out/round22.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
