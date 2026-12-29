@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
@@ -328,6 +328,226 @@ def compare_priors(skills: Path, out: Path) -> dict[str, Any]:
     return said
 
 
+# --- RAPM --------------------------------------------------------------------------------------------
+
+RAPM_GRIDS = (
+    sp.Grid("life", **sp.doubling(100.0, 3200.0, 25.0, 12_800.0)),
+    sp.Grid("offense", **sp.doubling(1000.0, 128_000.0, 125.0, 1_024_000.0)),
+    sp.Grid("defense", **sp.doubling(1000.0, 128_000.0, 125.0, 1_024_000.0)),
+    sp.Grid("thin", (0.0, 1.0, 2.0, 4.0, 8.0), (), (16.0, 32.0, 64.0)),
+    sp.Grid("mix", sp.MIXES),
+)
+
+
+def write_priors(out: Path) -> None:
+    """Each season's SPM weights times their scales, over the columns of the skills' features."""
+    bench, c = Bench(out, LAST - 1), chosen(out)
+    save = {}
+    for season in range(RAPM_FROM, LAST + 1):
+        save[str(season)] = bench.columns(c, season) * bench.beta(c, season)[sp.CONTEXT :]
+    np.savez(out / "weights.npz", **save)
+
+
+class Replay:
+    """The possessions day by day, with everyone's prior at any time."""
+
+    def __init__(self, upstream: Path, skills: Path, out: Path, life: float, last: int) -> None:
+        self.upstream, self.last, self.r = upstream, last, first.keys(skills)
+        attack, defend = s2.columns(2)
+        self.x = np.load(skills / "x.npy", mmap_mode="r")
+        with np.load(out / "weights.npz") as z:
+            n = len(attack)
+            self.weights = {}
+            for s in range(RAPM_FROM, last + 1):
+                w = np.zeros((self.x.shape[1], 2))
+                w[attack, 0], w[defend, 1] = z[str(s)][:n, 0], z[str(s)][n:, 1]
+                self.weights[s] = w
+        late = self.r["season"] >= RAPM_FROM
+        self.ids = np.unique(self.r["player"][late])
+        self.number = np.full(len(self.x) + 1, len(self.ids))
+        self.number[:-1][late] = np.searchsorted(self.ids, self.r["player"][late])
+        self.key = self.r["player"] * 100_000 + self.r["day"]
+        self.rapm = sp.Mixed(len(self.ids) + 1, life)
+
+    def mu(self, day: int, season: int) -> np.ndarray:
+        """This season's prior for everybody. An absent player's last skills are valued with its weights."""
+        spot = np.searchsorted(self.key, self.ids * 100_000 + day, side="right") - 1
+        known = (spot >= 0) & (self.r["player"][spot] == self.ids)
+        out = np.zeros((2, len(self.ids) + 1))
+        out[:, :-1] = (np.asarray(self.x[spot]) @ self.weights[season] * known[:, None]).T
+        return out.ravel()
+
+    def days(self) -> Iterator[tuple[int, int, Any, np.ndarray, np.ndarray]]:
+        """Each day before its possessions are added: season, day, lineups, targets and weights."""
+        for season in range(RAPM_FROM, self.last + 1):
+            p = thin.panel(self.upstream, season, self.r)
+            with np.load(self.upstream / "panels" / f"{season - 1}.npz") as z:
+                y = sp.targets(z["Y"].astype(float))
+            stint_day = p.day[p.possession]
+            for day in np.unique(np.r_[p.day, self.r["day"][self.r["season"] == season]]):
+                at, stint = np.flatnonzero(p.day == day), np.flatnonzero(stint_day == day)
+                x = s2.lineups(self.rapm.n, p.context[at], self.number[p.offense[stint]],
+                               self.number[p.defense[stint]], p.share[stint],
+                               np.searchsorted(at, p.possession[stint]))  # fmt: skip
+                self.rapm.move(int(day))
+                yield season, int(day), x, y[at], p.weight[at]
+                self.rapm.add(x, p.weight[at], y[at])
+
+
+def replayed(
+    job: tuple[Path, Path, Path, float, tuple[tuple[float, float, float], ...]],
+) -> dict[Any, float]:
+    """Errors on actual points of 2014-18, refitted weekly, for some pulls and every mix."""
+    upstream, skills, out, life, pulls = job
+    play = Replay(upstream, skills, out, life, TUNED[1])
+    lost, size, week = np.zeros((len(pulls), len(sp.MIXES))), 0.0, -1
+    beta = np.zeros((0, 0))
+    for season, day, x, y, weight in play.days():
+        if season < TUNED[0]:
+            continue
+        if day // 7 != week:
+            week, mu = day // 7, play.mu(day, season)
+            beta = np.column_stack([play.rapm.solve(mu, *pull, sp.MIXES) for pull in pulls])
+        lost += (weight @ (y[:, :1] - x @ beta) ** 2).reshape(lost.shape)
+        size += float(weight.sum())
+    return {(life, *pull, mix): float(lost[i, j] / size)
+            for i, pull in enumerate(pulls) for j, mix in enumerate(sp.MIXES)}  # fmt: skip
+
+
+def tune(upstream: Path, skills: Path, out: Path, workers: int) -> dict[str, Any]:
+    if not json.loads((out / "prior-gate.json").read_text())["passes"]:
+        raise SystemExit("the prior is not competitive: no RAPM")
+    write_priors(out)
+    known: dict[Any, float] = {}
+
+    def loss(some: list[sp.Settings]) -> list[float]:
+        name = {s: (s.life, s.offense, s.defense, s.thin, s.mix) for s in some}
+        by_life: dict[float, list[tuple[float, float, float]]] = {}
+        for k in name.values():
+            if k not in known and k[1:4] not in by_life.setdefault(k[0], []):
+                by_life[k[0]].append(k[1:4])
+        jobs = [(upstream, skills, out, life, tuple(pulls[i::workers]))
+                for life, pulls in by_life.items() for i in range(min(workers, len(pulls)))]  # fmt: skip
+        for part in pool.map(replayed, jobs):
+            known.update(part)
+        return [known[name[s]] for s in some]
+
+    with ProcessPoolExecutor(workers) as pool:
+        best, said = sp.search(sp.Settings(), RAPM_GRIDS, loss)
+    said = {"best": asdict(best)} | said
+    (out / "rapm.json").write_text(json.dumps(said, indent=1))
+    return said
+
+
+def daily(upstream: Path, skills: Path, out: Path, last: int = LAST) -> None:
+    """Offense, defense and their priors for everyone listed from 2016-17 on, known that morning."""
+    best = json.loads((out / "rapm.json").read_text())["best"]
+    play = Replay(upstream, skills, out, best["life"], last)
+    made = np.full((len(play.r["player"]), 4), np.nan)
+    order = np.argsort(play.r["day"], kind="stable")
+    day_of = play.r["day"][order]
+    for season, day, *_ in play.days():
+        if season < thin.T30:
+            continue
+        mu = play.mu(day, season)
+        beta = play.rapm.solve(
+            mu, best["offense"], best["defense"], best["thin"], [tuple(best["mix"])]
+        )
+        at = order[np.searchsorted(day_of, day) : np.searchsorted(day_of, day, side="right")]
+        both = np.r_[beta[sp.CONTEXT :, 0], mu].reshape(4, -1)
+        made[at] = both[:, play.number[at]].T
+    np.savez(out / "ratings.npz", player=play.r["player"], day=play.r["day"], value=made)
+
+
+# --- Games -------------------------------------------------------------------------------------------
+
+WINDOWS = {
+    "2021-24": (2022, 2023, 2024),
+    "2018-21": (2019, 2020, 2021),
+    "both": tuple(range(2019, 2025)),
+}
+ARMS = {"new": ("new",), "apex": ("apex",), "blend": ("apex", "new"), "jalen": ("jalen",)}
+BAR = 0.02
+
+
+def calibration(y: np.ndarray, f: np.ndarray, week: np.ndarray) -> dict[str, Any]:
+    """Slope and level of real home margins on forecasts, and the mean miss, with weekly intervals."""
+    _, group = np.unique(week, return_inverse=True)
+    parts = np.column_stack([np.bincount(group, v) for v in (np.ones(len(y)), f, y, f * f, f * y)])
+    pick = np.random.default_rng(1038).integers(0, len(parts), (first.DRAWS, len(parts)))
+
+    def of(total: np.ndarray) -> np.ndarray:
+        n, a, b, aa, ab = total.T
+        slope = (n * ab - a * b) / (n * aa - a * a)
+        return np.column_stack([slope, (b - slope * a) / n, (b - a) / n])
+
+    low, high = np.quantile(of(parts[pick].sum(1)), [0.025, 0.975], axis=0)
+    here = of(parts.sum(0, keepdims=True))[0]
+    names = ("slope", "intercept", "mean miss")
+    return {
+        k: [float(v), float(a), float(b)] for k, v, a, b in zip(names, here, low, high, strict=True)
+    }
+
+
+def games(upstream: Path, jalen: Path, root: Path, out: Path) -> dict[str, Any]:
+    if (out / "games.json").exists():
+        raise SystemExit("the games are scored once")
+    t, gone = first.listed(upstream, jalen, root, out, LAST)
+    y, week, _ = first.results(upstream, t, WINDOWS["both"])
+    scored = np.isin(t["season"], WINDOWS["both"])
+    start = int(week[scored].min())
+    forecast = {}
+    for name, parts in ARMS.items():
+        use = t["regular"] if name == "jalen" else np.ones(len(y), dtype=bool)
+        x = np.column_stack([*(t[k] for k in parts), t["at home"], t["rest"]])
+        f = np.full(len(y), np.nan)
+        f[use] = sl.head(x[use], y[use], week[use], start, 0, 0.0)
+        forecast[name] = f
+    said: dict[str, Any] = {"share of minutes without a rating": gone}
+    for label, seasons in WINDOWS.items():
+        for kind, some, names in (
+            ("all", np.isin(t["season"], seasons), ("new", "apex", "blend")),
+            ("regular", np.isin(t["season"], seasons) & t["regular"], tuple(ARMS)),
+        ):
+            square = {k: (y - forecast[k])[some] ** 2 for k in names}
+            many = first.drawn(week[some], square, np.ones(int(some.sum())))
+            base = np.sqrt(square["apex"].mean())
+            part: dict[str, Any] = {"games": int(some.sum())}
+            for k, v in square.items():
+                gap = np.sqrt(many[k]) - np.sqrt(many["apex"])
+                part[k] = {
+                    "rmse": float(np.sqrt(v.mean())), "against apex": float(np.sqrt(v.mean()) - base),
+                    "interval": np.quantile(gap, [0.025, 0.975]).tolist(),
+                    "calibration": calibration(y[some], forecast[k][some], week[some]),
+                }  # fmt: skip
+            said[f"{label}, {kind}"] = part
+    raw: dict[str, Any] = {}
+    for s in WINDOWS["both"]:
+        at = t["season"] == s
+        raw[str(s)] = {
+            k: np.linalg.lstsq(np.column_stack([t[k], t["at home"], t["rest"]])[at], y[at], rcond=None)[0][0]
+            for k in ("new", "apex")
+        }  # fmt: skip
+        square = {k: (y - forecast[k])[at] ** 2 for k in ("new", "apex", "blend")}
+        raw[str(s)] |= {f"{k} rmse": float(np.sqrt(v.mean())) for k, v in square.items()}
+    said["seasons: slope of the raw sum, and errors"] = raw
+    first_window = said["2021-24, all"]
+    route = {
+        "alone": first_window["new"]["against apex"] <= BAR,
+        "blend": first_window["blend"]["against apex"] <= -BAR
+        and first_window["blend"]["interval"][1] < 0,
+    }
+    others = [said["2018-21, all"], said["both, all"]]
+    holds = {
+        "alone": all(o["new"]["against apex"] <= BAR for o in others),
+        "blend": all(o["blend"]["against apex"] < 0 for o in others),
+    }
+    said["routes on 2021-24"], said["hold elsewhere"] = route, holds
+    said["passes"] = [k for k in route if route[k] and holds[k]]
+    (out / "games.json").write_text(json.dumps(said, indent=1))
+    return said
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=thin.ROOT)
@@ -349,8 +569,13 @@ def main() -> None:
         said = search_spm(a.out)
     elif a.mode == "prior":
         said = compare_priors(a.skills, a.out)
+    elif a.mode == "tune":
+        said = tune(a.upstream, a.skills, a.out, a.workers)
+    elif a.mode == "daily":
+        daily(a.upstream, a.skills, a.out)
+        return
     else:
-        raise SystemExit("not built yet")
+        said = games(a.upstream, a.jalen, a.repo_root, a.out)
     print(json.dumps(said, indent=1))
 
 

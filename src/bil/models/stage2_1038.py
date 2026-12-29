@@ -133,6 +133,20 @@ class Settings:
     then: bool  # center old possessions on the prior of their time, not today's
 
 
+def lineups(players: int, context: Array, offense: Index, defense: Index, share: Array,
+            of: Index) -> sparse.csr_matrix:  # fmt: skip
+    """Possessions by context (after an intercept), offense and, with a minus sign, defense."""
+    free = context.shape[1] + 1
+    rows = np.repeat(of, 10)
+    who = np.concatenate([offense, defense + players], axis=1).ravel() + free
+    sign = np.tile(np.r_[np.ones(5), -np.ones(5)], len(of)) * np.repeat(share, 10)
+    size = (len(context), 2 * players + free)
+    known = np.column_stack([np.ones(len(context)), context])
+    r, c = np.indices(known.shape)
+    out = sparse.csr_matrix((sign, (rows, who)), size)
+    return (out + sparse.csr_matrix((known.ravel(), (r.ravel(), c.ravel())), size)).tocsr()
+
+
 class Rapm:
     """Players beyond a prior: ``beta = mu + (G + L)^-1 (what mu misses)``.
 
@@ -161,14 +175,7 @@ class Rapm:
 
     def lineups(self, context: Array, offense: Index, defense: Index, share: Array,
                 of: Index) -> sparse.csr_matrix:  # fmt: skip
-        rows = np.repeat(of, 10)
-        who = np.concatenate([offense, defense + self.n], axis=1).ravel() + self.free
-        sign = np.tile(np.r_[np.ones(5), -np.ones(5)], len(of)) * np.repeat(share, 10)
-        size = (len(context), 2 * self.n + self.free)
-        players = sparse.csr_matrix((sign, (rows, who)), size)
-        known = np.column_stack([np.ones(len(context)), context])
-        r, c = np.indices(known.shape)
-        return (players + sparse.csr_matrix((known.ravel(), (r.ravel(), c.ravel())), size)).tocsr()
+        return lineups(self.n, context, offense, defense, share, of)
 
     def add(self, x: sparse.csr_matrix, weight: Array, y: Array, prior: Array) -> None:
         """Possessions of the current day; ``prior`` is what the prior of the time said of each."""
