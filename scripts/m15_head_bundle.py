@@ -80,7 +80,7 @@ def run(
     }
     with ThreadPoolExecutor(3) as pool:
         jobs = {k: pool.submit(fit, x, extra, n, m) for k, (x, n, m) in arms.items()}
-        yearly = pool.submit(fit, both, extra, (*old, "usage"))
+        yearly = pool.submit(fit, edge, extra, (*old, "usage"))
         found = {k: j.result()[0] for k, j in jobs.items()}
         signs = weights(yearly.result()[1], extra, (*old, "usage"), judged)
     home = inputs["x_design"][:, 0, inputs["names"].index("calibration")]

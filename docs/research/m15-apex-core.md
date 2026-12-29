@@ -15,7 +15,7 @@ Differences are the new version less today's APEX, so negative is better. Bracke
 | Engine without plus-minus inputs | −0.0006 [−0.0244, +0.0235] | +0.026 [−0.022, +0.079] | +0.0007 [−0.0006, +0.0020] | Drop |
 | The same, games trusted less (noise × 1.25) | +0.0008 [−0.0244, +0.0266] | +0.028 [−0.021, +0.081] | +0.0008 [−0.0007, +0.0022] | Drop |
 
-2024–26 is a description, not an independent test: APEX was developed with those seasons visible.
+2024–26 is a description, not an independent test: APEX was developed with those seasons visible. In its 169 playoff games margin changed by −0.036 [−0.078, +0.002] and total by +0.075 [−0.008, +0.174].
 
 ## The head bundle (#1033, #1034)
 
@@ -29,7 +29,7 @@ All weights kept their sign. What was tested and left out or kept:
 - **The nine matchup terms stay.** Dropping them alone changes nothing (−0.0003 [−0.0061, +0.0053]), but the bundle without them reaches the log-loss limit (+0.0010) and misses it. We had first agreed to drop them and reversed that when the bundle was scored. The limit was not moved.
 - **The pressure terms stay.** Without them margin RMSE rises by 0.0215 [+0.0002, +0.0422].
 - **The 2026 draft class** was already live (#1027). It changed none of 1,466,992 earlier ratings. On 477 games of 2026–27 the rebuilt forecasts score 14.218 against 14.211, so it recovers nothing measurable yet.
-- **Stars who are out (#1034).** APEX shows no systematic miss: −0.03 ± 0.08 points per ten star minutes. Real minutes in place of T−30 minutes would gain 0.037 [−0.094, +0.018]. Terms for absent creators, absent rim protectors and returning players gained nothing, and a learned minutes cascade made minutes worse by 0.36 per team.
+- **Stars who are out (#1034).** APEX shows no systematic miss: −0.03 ± 0.08 points per ten star minutes. Real minutes in place of T−30 minutes would change margin RMSE by −0.037 [−0.094, +0.018]. Terms for absent creators, absent rim protectors and returning players gained nothing, and a learned minutes cascade made minutes worse by 0.36 per team.
 
 ## The rating engine (#1031, #1032)
 
