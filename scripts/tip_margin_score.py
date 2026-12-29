@@ -21,6 +21,7 @@ SPATIAL = "7ded4658b3c8e4de9bbf6c662695a0df47b0ad4db89ea0e9b4e020433c92b738"
 NETWORK = "4f81b0d5c2562e9852cdbb3fb98eff90d52aa42ff1fbf9d19dc535b7ae5fc998"
 STAGGER = "0e9fd24e1c1a02d8f055fcefe63a5b44bb6d7e78ff9828a143e119cb7685d194"
 EXIT = "e44bddc5071a774aa8a7cdccdc3573e1894b0fd4c2d2c335bead393adf9e77e6"
+CRASH = "692fb6acf765267f2ab246521849c9c9ea355de388c98ce4771b076aa86021e3"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -77,6 +78,7 @@ def score(ledger: Path, lines: Path) -> None:
         NETWORK: "9 / opponent graph",
         STAGGER: "10 / creator staggering",
         EXIT: "11 / exit timing",
+        CRASH: "12 / boards and counters",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
