@@ -29,6 +29,7 @@ POOL = "527c5677145d4ab1b41b5e20f19121e64cc7e686ac5f206bd3d68ca54de993c9"
 DELAY = "ccfdf56ca8c28b54cb90cda3198bd94e6c6f8d81fbda75edd46999093310b1be"
 TROUBLE = "f2c50fdbbbad7eb2056121bf9136b84b452fb6c297d357903bdbc1e4b540f10e"
 CREDIT = "c442544a679584c4443f4e86206bee9c5cb34f2d8198031c73ae9ea2b898d1aa"
+RETURN = "007fcf67749cc8609ecaaba8d97182d527ce0112eb57e47ef93dfc5c39fa90fe"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -93,6 +94,7 @@ def score(ledger: Path, lines: Path) -> None:
         DELAY: "17 / delayed first attempts",
         TROUBLE: "18 / opponent foul pressure",
         CREDIT: "19 / shared rating credit",
+        RETURN: "20 / return spells",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
