@@ -1,6 +1,6 @@
 # M15 · Plan for the skills challenger (#1038, with #1031 and #1034)
 
-**Nothing here is fitted yet.** Delivery 1, the [table of player-games](m15-player-games.md), is built. Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
+Delivery 1, the [table of player-games](m15-player-games.md), is built, and [Stage 1](m15-skills-stage1.md) has passed on 27 of 28 skills. Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
 
 ## Goal
 
