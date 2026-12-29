@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 24](#round-24-integrated-scoring-accounts), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 25](#round-25-playoff-carryover), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -773,4 +773,37 @@ Model `908e9774`, lock `193942fc`, SHA-256 `2f7b7a8d884ff725f371031bbfe43d1f69b4
 ```sh
 python scripts/tip_accounting.py "$build" "$out/round8-schedule.csv" "$out/round24.csv"
 python scripts/tip_margin_score.py "$out/round24.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 25: playoff carryover
+
+**0/12 above +0.5**, seven smaller gains, best +0.19177 in 2021–22. Pooled +0.00536 (−0.03462 to +0.04550) vs #671. Improved over R8 only in 2022–23 and 2025–26; pooled 0.00132 worse. No adoption. Same exposed seasons, two unpriced games and inherited timing limitations. No price inputs or price-based selection.
+
+| Season | Priced | Close | R8 | R25 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.90347 | -0.17835 | -0.36296 to -0.00579 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60042 | -0.02781 | -0.14629 to 0.09062 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44825 | -0.04392 | -0.19316 to 0.11047 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41100 | -0.18094 | -0.33829 to -0.04606 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76698 | 0.04328 | -0.06628 to 0.14931 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72311 | 0.02710 | -0.10835 to 0.14598 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66780 | -0.08774 | -0.22779 to 0.04707 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44537 | 0.19177 | 0.07599 to 0.30431 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45515 | 0.03483 | -0.09311 to 0.16281 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50536 | 0.06660 | -0.08729 to 0.22634 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47691 | 0.08061 | -0.03479 to 0.19951 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82657 | 0.08586 | -0.02267 to 0.19498 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86452 | 0.00536 | -0.03462 to 0.04550 |
+
+Add 2,355 playoff boxes from seasons ending 1997–2025 to the R24 state updates. Each postseason ends before the next regular season begins. Regular-season targets only for regression and scoring. One playoff box (`0041400301`) sums to 88 vs 89 official points for one team; updates use box components. The correction to R8 is a single weight on the difference between the split models with and without playoff history. Start at half transfer (prior SD 0.35, game noise 13, all heuristic), learn from prior dates only. Weight fell to approximately zero by the 2018–19 opener. RMS change 0.069 points.
+
+In the exploratory pre-2015 pilot, playoff history helped in five of five validation years, 11.78257 → 11.76831 pooled (1997 warmup, train 1998–2009, validate 2010–14). This **did not replicate**. Across 14,437 priced games the standalone estimate went from 13.24726 to 13.25026 (five better seasons). The estimated weekly interval for mean squared error reduction is −0.271 to +0.109 standalone, −0.067 to −0.003 vs R8, unadjusted for repeated screening. Post-lock diagnostic for either side's first 15 appearances of the season (2,792 priced games): 13.18778 → 13.19501 standalone, 12.79934 → 12.80296 vs R8. Do not retune the transfer weight on this sample.
+
+Play-ins are missing from these boxes. Playoff and regular games get the same update rate. Opus 5.6 reproduced the ledger, prefix and unchanged R24 replay, independently rebuilt the forecasts and scores, and verified five playoff perturbations and same-date isolation. No blockers to recording the negative. The separate early-window diagnostic and pilot are author checks.
+
+Model `0e1e84cd`, lock `a43c863a`, SHA-256 `dec56a83572fc388e5171d3a331dd818d62346e1fe80756a310d5fe94bfafbf4`.
+
+```sh
+python scripts/tip_accounting.py "$build" "$out/round8-schedule.csv" "$out/round25.csv" --playoffs
+python scripts/tip_margin_score.py "$out/round25.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
