@@ -277,3 +277,38 @@ python scripts/tip_margin_score.py "$out/round10.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 independently reconstructed all features and scores and verified slate shuffling and three future-data perturbations. The first coefficient changed from −8.4 in 2015–16 to +3.8 in 2025–26. The latter season alone was 0.00084 worse than R8, and the pooled difference vs R8 is also inconclusive. The minimum-possession guard excluded no additional team-games.
+
+## Round 11: unexpected exits in the previous game
+
+**0/12 above +0.5.** The exit adjustment improved on R8 in nine seasons but did not turn any of the five losses against the close into wins. Pooled RMSE 12.85846 vs 12.86988, gain +0.01142 (95% paired week interval −0.02780 to +0.05075). Not evidence of beating the market. This is a separate R8 adjustment, not a stack with R9 or R10. All seasons exposed; no verified T−0 capture or adoption.
+
+| Season | Priced | Close | R8 | R11 | Gain |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.88404 | -0.15891 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.57733 | -0.00472 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.42910 | -0.02477 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41083 | -0.18078 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76246 | +0.04780 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.71697 | +0.03324 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.67111 | -0.09106 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44572 | +0.19142 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45269 | +0.03729 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50401 | +0.06794 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47568 | +0.08184 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82440 | +0.08803 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.85846 | +0.01142 |
+
+Two boosted regressors trained only on regular seasons ending 2007–14 predict next-game minutes (zero if absent from the team box). Both use the previous game's minutes, shortfall and fouls, days between games, and a role and workload estimate from up to 12 same-team appearances **before** that previous game. Require three such appearances, a 15-minute role and previous-game panel support. One model also sees first and last possession fractions and the absolute pre-possession margin on the final appearance. The difference in predictions is valued by a fixed minutes-and-usage proxy for impact over replacement, signed home minus away, quartered from 2018–19 because of existing injury coverage. No attempt to infer diagnoses. One specification; no price input or season-by-season tuning. Both the impact scale and injury-era discount are heuristics.
+
+The timing arm reduced minutes RMSE from 8.68872 to 8.64859 across 217,845 eligible player-games. This is not a full rotation projection: absent players in the previous game cannot enter and minutes are not constrained to 240. Today's participation only supplies the diagnostic label. 13,752 of 14,439 games had eligible history on at least one side. Prior boxes and panels may have been revised; a next-day publication lag is not verified. The two missing #671 prices are still excluded only from scoring.
+
+Against R8, pooled RMSE improved 0.00473 (paired weekly 95% interval on **mean squared error reduction** +0.034 to +0.210, ignoring repeated research). Improvement was 0.01166 through 2017–18, 0.00130 in 2018–19 through 2023–24 and 0.00196 in the two latest seasons. Post-score accounting using R9's allocation formula assigns +0.00051 to exits by halfway through the previous game's possessions, +0.00315 to exits after halfway through 75%, and +0.00108 to later exits. These are not separately fitted or causal effects.
+
+Model `626d901a`, scorer `3f54d503`, SHA-256 `e44bddc5071a774aa8a7cdccdc3573e1894b0fd4c2d2c335bead393adf9e77e6`. Both full replays and the first 11,979 rows versus `--end 2024` matched byte for byte.
+
+```sh
+PYTHONPATH=src python scripts/tip_exit.py "$build" "$out/round8-schedule.csv" "$out/round11.csv"
+python scripts/tip_margin_score.py "$out/round11.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reproduced the ledger, scoring and all 357,638 training and evaluation feature rows. Three future-data perturbations preserved forecasts through each cutoff. On 448 games from 2025–26, the possession-based exit position correlated 0.991 with clock time. The frozen tree fits are sensitive to tiny changes in feature arithmetic: seven reviewer variants with differences around 1e−13 moved some margins by up to 0.57 points. The pooled gain remained +0.0112 to +0.0117 and 0/12 passed, but eight or nine seasons improved on R8. The minutes advantage shrank to about 0.01 minute in 2025–26, with mean overprediction around 1.6 minutes.
