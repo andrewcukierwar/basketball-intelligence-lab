@@ -31,9 +31,11 @@ import pickle
 import shutil
 import sys
 import traceback
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +57,7 @@ from bil.models.apex.runner import (
     seal_daily_slate,
 )
 from bil.models.apex.tipoff import fit_fives_prior_from_panels
-from bil.models.starting_fives import Fives
+from bil.models.starting_fives import LAST, Fives
 
 from . import coaches, sources
 from .config import BuildConfig
@@ -112,7 +114,10 @@ def train_fives(paths: RunnerPaths, day: date) -> Fives:
     projected: dict[tuple[int, int], dict[int, float]] = {}
     for game, team, player, minutes in rows:
         projected.setdefault((game, team), {})[player] = float(minutes)
-    return fit_fives_prior_from_panels(paths.artifacts_dir / "panels", projected, before_day=day)
+    fives = fit_fives_prior_from_panels(paths.artifacts_dir / "panels", projected, before_day=day)
+    # The wave is pickled for T-0, and the class makes new players' histories with a lambda.
+    fives.history.default_factory = partial(deque, maxlen=LAST)
+    return fives
 
 
 def slate_rows(

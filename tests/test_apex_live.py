@@ -11,6 +11,7 @@ import pytest
 
 from bil.evaluation.apex_admission import Game
 from bil.models.apex_upstream import live
+from bil.models.starting_fives import LAST, Fives
 
 DAY = date(2026, 12, 30)
 TIP = datetime(2026, 12, 31, 0, 0, tzinfo=UTC)  # 19:00 Eastern
@@ -197,6 +198,12 @@ def test_a_day_without_a_live_pass_is_reported_once(cfg, ran, capsys):
     assert capsys.readouterr().err.count("T-30 receipt") == 1
 
 
+def _learned() -> Fives:
+    fives = Fives()
+    fives.learn("1", [7], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 7])
+    return fives
+
+
 @pytest.fixture
 def real_wave(cfg, games, monkeypatch) -> dict[str, float | None]:
     """A wave whose forecasts are invented. Sealing, staging and tidying are the real ones."""
@@ -205,9 +212,9 @@ def real_wave(cfg, games, monkeypatch) -> dict[str, float | None]:
     def build(bundle, cache, **rest):
         bundle.out.mkdir(parents=True)
         (bundle.out / "upstream.json").write_text("{}")
-        pd.DataFrame({"game_id": [A], "game_date": [DAY]}).to_parquet(
-            bundle.out / "minutes_v2_2027.parquet"
-        )
+        pd.DataFrame(
+            {"game_id": [A], "game_date": [DAY], "team_id": [1], "player_id": [7], "min_t30": [9.0]}
+        ).to_parquet(bundle.out / "minutes_v2_2027.parquet")
 
     def replay(paths, **rest):
         paths.out_dir.mkdir()
@@ -225,7 +232,8 @@ def real_wave(cfg, games, monkeypatch) -> dict[str, float | None]:
     monkeypatch.setattr(live, "build", build)
     monkeypatch.setattr(live, "run_full_replay", replay)
     monkeypatch.setattr(live, "seal_daily_slate", seal)
-    monkeypatch.setattr(live, "train_fives", lambda *a: "fives")
+    # The real training function, on no games: only its result's shape matters here.
+    monkeypatch.setattr(live, "fit_fives_prior_from_panels", lambda *a, **k: _learned())
     monkeypatch.setattr(live, "load_day_player_lookup", lambda *a: {})
     return chance
 
@@ -382,3 +390,14 @@ def test_a_tipoff_that_could_not_be_signed_is_reported(cfg, lineups, monkeypatch
     )
     day.tipoff(_at(10))
     assert _problems(cfg) == [f"{A} at T-0: invalid: no signature"]
+
+
+def test_the_saved_wave_can_still_learn_and_forgets_as_before(cfg, real_wave):
+    day = _wave(cfg, {A})
+    [(_, ready)] = day.waves().values()
+    saved, fresh = ready["fives"], _learned()
+    assert saved == fresh
+    for fives in (saved, fresh):
+        for _ in range(LAST + 5):  # an old and a new player; only the last games count
+            fives.learn("1", [1, 9], [1, 2, 3, 4, 9], [1, 9])
+    assert saved == fresh and len(saved.history["1", 9]) == LAST
