@@ -397,7 +397,7 @@ def summary(rows: Sequence[Admission], candidates: Sequence[Candidate]) -> dict[
     known = {r.game_id for r in rows}
     return {
         "rule": RULE,
-        "rule_adopted": False,
+        "rule_adopted": True,
         "scheduled": len(rows),
         "admitted": len(leads),
         "coverage": len(leads) / len(rows) if rows else None,
