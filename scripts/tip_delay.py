@@ -13,8 +13,7 @@ import pandas as pd  # type: ignore[import-untyped]
 from tip_network import PARENT
 
 
-def attempts(db: duckdb.DuckDBPyConnection, root: Path, year: int) -> pd.DataFrame:
-    """Elapsed game time, not an inferred shot clock. No calibration on later years."""
+def event_folder(root: Path, year: int) -> Path:
     label = f"{year - 1}-{year % 100:02d}"
     ledger = root / "stint-split-history-v1/v1" / label
     pin = json.loads((ledger / "manifest.json").read_text())["pilot_manifest_sha256"]
@@ -25,7 +24,14 @@ def attempts(db: duckdb.DuckDBPyConnection, root: Path, year: int) -> pd.DataFra
     ]
     if len(matches) != 1:
         raise ValueError("ambiguous event source")
-    folder = matches[0]
+    return matches[0]
+
+
+def attempts(db: duckdb.DuckDBPyConnection, root: Path, year: int) -> pd.DataFrame:
+    """Elapsed game time, not an inferred shot clock. No calibration on later years."""
+    label = f"{year - 1}-{year % 100:02d}"
+    ledger = root / "stint-split-history-v1/v1" / label
+    folder = event_folder(root, year)
     return db.execute(
         """with shots as (
         select game_id,stream_revision,seq,team_id,possession_seq,points_delta as points
