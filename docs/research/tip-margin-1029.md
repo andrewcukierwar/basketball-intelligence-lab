@@ -419,3 +419,36 @@ python scripts/tip_margin_score.py "$out/round14.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 independently reconstructed all forecasts, verified four temporal perturbations and confirmed July removal. R14 trails R8 by 0.02346 RMSE overall (weekly 95% interval on mean squared error reduction −0.920 to −0.280). Its +0.01222 advantage over R8 in the final two seasons is inconclusive (squared-error interval −0.428 to +1.095).
+
+## Round 15: travel clocks and recovery
+
+**Reject. Seven smaller gains, none above +0.5.** Pooled +0.00384 vs #671 but 0.00284 worse than R8. The median absolute change was just 0.137 points, maximum 1.593. Same coverage and prior historical exposure as R8. Not evidence of parity.
+
+| Season | Priced | Close | R8 | Candidate | Gain | Weekly 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89338 | -0.16825 | -0.35024 to 0.00588 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60077 | -0.02816 | -0.14488 to 0.08984 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44625 | -0.04192 | -0.19080 to 0.10983 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40430 | -0.17424 | -0.33415 to -0.03681 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.78158 | +0.02868 | -0.08313 to 0.13782 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.73135 | +0.01886 | -0.11504 to 0.13815 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66744 | -0.08739 | -0.22592 to 0.04564 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.45457 | +0.18258 | 0.06655 to 0.29333 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.44660 | +0.04338 | -0.08678 to 0.17430 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.51396 | +0.05799 | -0.08983 to 0.20935 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47235 | +0.08516 | -0.02712 to 0.20416 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.83445 | +0.07798 | -0.02686 to 0.18235 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86604 | +0.00384 | -0.03565 to 0.04351 |
+
+Estimate a team's body-clock offset at the archived scheduled tip from its earlier regular-season venues. Assume 1.5 hours plus miles/500 for legs of at least 50 miles, slower eastbound adaptation (0.75 vs 1.25 hours per day after the first 12 hours), and reset after more than six calendar days. Use residual misalignment by direction, change relative to a local 18:00 peak, hours short of 24 after travel, accumulated shortfall with 48-hour half-life and absolute offset before adapting. Gaps, mileage, venue and scheduled time are proxies, **not measured sleep, flight times or verified historical captures**. Includes DST and assumes the team is already acclimatized for its opener. No actual tip or postgame attendance.
+
+Estimate only on 12,059 regular games in 2004–05 to 2013–14 using player point sums and club-season fixed effects. Residualize features against site, day gaps and distance using those years; shrink coefficients with ridge. Apply only the incremental home-minus-away adjustment to R8. No further fitting or screening. Overlap with existing rest controls is possible. As above, intervals ignore repeated research and the same two games have no price.
+
+Model `ea7b5ad5`, scorer `dc14c893`, SHA-256 `2cd8dbc146404afcac0279c80d17a530423e5ac18338d1545b3bbe7c8d53f84c`.
+
+```sh
+python scripts/tip_clock.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round15.csv"
+python scripts/tip_margin_score.py "$out/round15.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 reproduced every feature, checked clock and mileage coverage, and confirmed the pre-2015 fit boundary. The travel terms accounted for only about 0.12% of training residual variance after controls. R15 improved on R8 in four seasons; the paired interval for mean squared error reduction (−0.186 to +0.040) includes zero.
