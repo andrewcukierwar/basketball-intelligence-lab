@@ -24,6 +24,7 @@ EXIT = "e44bddc5071a774aa8a7cdccdc3573e1894b0fd4c2d2c335bead393adf9e77e6"
 CRASH = "692fb6acf765267f2ab246521849c9c9ea355de388c98ce4771b076aa86021e3"
 ANALOG = "94256bc164c4018218193580c970a2ed13ad6b460a68ae038669866eb0d853bd"
 TRANSFER = "4cc1eab77a3a70e63af4aff494bac6531c68ba337840d90f7cb97a0aa15cdd25"
+CLOCK = "2cd8dbc146404afcac0279c80d17a530423e5ac18338d1545b3bbe7c8d53f84c"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -83,6 +84,7 @@ def score(ledger: Path, lines: Path) -> None:
         CRASH: "12 / boards and counters",
         ANALOG: "13 / rotation analogues",
         TRANSFER: "14 / roster transfer",
+        CLOCK: "15 / travel clocks",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
