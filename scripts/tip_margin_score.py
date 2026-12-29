@@ -31,6 +31,7 @@ TROUBLE = "f2c50fdbbbad7eb2056121bf9136b84b452fb6c297d357903bdbc1e4b540f10e"
 CREDIT = "c442544a679584c4443f4e86206bee9c5cb34f2d8198031c73ae9ea2b898d1aa"
 RETURN = "007fcf67749cc8609ecaaba8d97182d527ce0112eb57e47ef93dfc5c39fa90fe"
 COACH = "11e2c1cf10d28b6bd1062e70fb895febbd4c4540c1b91646006932c32c9ccff9"
+LINKS = "624c0eca7ae36d6c33a2bd8e60cbb1024acdf4cce705d91e5f0e57d2c030ec6f"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -97,6 +98,7 @@ def score(ledger: Path, lines: Path) -> None:
         CREDIT: "19 / shared rating credit",
         RETURN: "20 / return spells",
         COACH: "21 / coaching matchups",
+        LINKS: "22 / directed assist losses",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
