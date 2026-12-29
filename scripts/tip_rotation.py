@@ -233,7 +233,14 @@ def main() -> None:
         action="store_true",
         help="Use dated preseason minutes (round 4); default reproduces round 3 without them.",
     )
+    parser.add_argument(
+        "--split",
+        action="store_true",
+        help="Use split offensive and defensive effects (round 5, regular history only).",
+    )
     args = parser.parse_args()
+    if args.split and args.preseason:
+        parser.error("choose one historical arm")
     if hashlib.sha256(args.ledger.read_bytes()).hexdigest() != STATE:
         raise ValueError("not the pinned round two forecasts")
     f = pd.read_csv(args.ledger, dtype={"game_id": str}, parse_dates=["day"])
@@ -241,9 +248,17 @@ def main() -> None:
         games = calendar(db, args.build, 2018)
     early = games[games.year >= 2015].copy()
     early["gid"] = early.game_id.astype(int)
+    if args.split:
+        from bil.models.tip_split import split_ratings
+
+        ratings = split_ratings(args.build, 2018)
+        if set(early.day.values.astype("datetime64[M]").astype(int)) != set(ratings.month):
+            raise ValueError("incomplete prior months")
+    else:
+        ratings = rapm(args.build, 2013, 2018)
     teams = projections(
         rotation(args.build, args.data, 2018, preseason=args.preseason),
-        rapm(args.build, 2013, 2018),
+        ratings,
     )
     for side in ["home", "away"]:
         early = early.merge(
