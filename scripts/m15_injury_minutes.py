@@ -62,6 +62,7 @@ def load(upstream: Path, root: Path) -> pd.DataFrame:
             WHERE p.player_id IS NOT NULL GROUP BY 1, 2, 3)
         SELECT m.season_end season, m.game_id, m.game_date, m.team_id, m.player_id, m.p_play,
                m.cond_min, m.min_t30, m.actual_min, m.actual_played,
+               m.st_doubtful, m.st_questionable,
                subs.game_id IS NOT NULL AS report, coalesce(said.is_out, false) AS is_out, said.reason
         FROM '{upstream}/minutes_v2_2027.parquet' m
         LEFT JOIN subs USING (game_id, team_id) LEFT JOIN said USING (game_id, team_id, player_id)
@@ -214,6 +215,16 @@ def study(d: pd.DataFrame) -> dict[str, Any]:
             t["reading"] = "already right" if -LIMIT < low and high < LIMIT else "unresolved"
     everyone = {k: error[k][use[k] & deciding] for k in error}
     said["everyone's mean error"] = {k: float(v.mean()) for k, v in everyone.items()}
+    # Added after the result, to see where the difference comes from
+    status = np.select([d["st_doubtful"] == 1, d["st_questionable"] == 1, d["reason"].notna()],
+                       ["doubtful", "questionable", "probable or available"], "not on the report")  # fmt: skip
+    back = np.where(member[:, :3].any(1), "first chance back", "others")
+    part = d[report & deciding].groupby([back[report & deciding], status[report & deciding]])
+    said["by today's status"] = {
+        f"{a}, {b}": {"rows": len(v), "projected chance": float(v["p_play"].mean()),
+                      "played": float(v["actual_played"].mean())}
+        for (a, b), v in part
+    }  # fmt: skip
     said["trial corrections"] = corrections(d, member, error, cell, use, actual)
     return said
 

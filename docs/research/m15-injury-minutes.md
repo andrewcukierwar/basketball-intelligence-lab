@@ -23,7 +23,7 @@ Differences are actual less projected minutes, less the same for all other liste
 
 ## Does correcting it help?
 
-Each season was corrected by the mean error of earlier seasons, for all groups, and team minutes were scaled back to 240.
+Each season was corrected, for all groups, by the difference from similar players in earlier seasons (from 2018–19), shrunk for small groups. Team minutes were scaled back to 240.
 
 | | Everyone | First chance back: 1–2, 3–9, 10+ |
 |---|---|---|

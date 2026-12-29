@@ -47,7 +47,7 @@ Tuned on the model's own forecasts of 2009–10 to 2017–18. All eight settings
 
 Player values do nearly all the work. With them, the feature corrections gain 0.002 to 0.003.
 
-On 2016–18 alone, MP's settings were no better than using no margins at all (squared error 159.8 against 159.2). The registered rule used all nine seasons, so this did not change the choice.
+On 2016–18 alone, MP's settings were no better than the model without player values or feature corrections (squared error 159.8 against 159.2). The registered rule used all nine seasons, so this did not change the choice.
 
 ## What we learned
 
@@ -68,7 +68,7 @@ On 2016–18 alone, MP's settings were no better than using no margins at all (s
 ## Limits
 
 - The first design was scored on 2018–21 and the second on both windows, so these games are not fresh. APEX was developed on 2018–24, which favors it.
-- Before 2016–17 the expected minutes come from the team's last ten games, and skills lag by one game. That affects tuning only.
+- Before 2016–17 the expected minutes come from the team's last ten games, and skills lag by one game. That affects tuning and the early history that the model carries forward, but not the minutes with which either window was scored.
 
 ## Checks
 
