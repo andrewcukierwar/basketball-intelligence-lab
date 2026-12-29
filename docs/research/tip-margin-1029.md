@@ -213,3 +213,36 @@ python scripts/tip_margin_score.py "$out/round8-schedule.csv" "$ROOT/data/proces
 Opus 5.6 found a reproducibility blocker in the first implementation: ten games in the last two seasons lacked home flags in player logs. Row order could reverse a correction and affect the following season's fit. Retired the original `013193bd…` ledger. Use the same designated calendar as R1 from 2012–13 onward, use team logs only for the 2011–12 warm-up and reject missing flags. The two complete corrected runs are byte-identical. This changes the reported gain from +0.00662 to +0.00668 without changing the outcome.
 
 Opus 5.6 then reproduced `7ded4658…` in four fresh runs, one with default thread settings. Independent rescoring matched every row. No blockers remain for recording this negative result.
+
+## Round 9: opponent graph and venue effects
+
+**0/12 over 0.5, seven smaller wins; no adoption.** R9 compared with the #671 close: +0.01153 RMSE pooled (paired weekly 95% interval −0.02832 to +0.05173). Against R8 it gained 0.00734 on the first ten seasons but **lost 0.00643** over the latest two (13.65954 vs 13.65311), worsening both. The interval ignores prior selection. All seasons are exposed; this is not a verified T−0 or prospective test.
+
+| Season | Games | Close | R8 | R9 | Gain vs close |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.88046 | -0.15533 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.61057 | -0.03796 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44368 | -0.03935 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41120 | -0.18115 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.74294 | +0.06733 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.71246 | +0.03775 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.65856 | -0.07851 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.43417 | +0.20297 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45274 | +0.03724 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.49137 | +0.08058 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47672 | +0.08079 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.83994 | +0.07249 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.85835 | +0.01153 |
+
+One design, no variant sweep. After each game date, add clipped R8 errors (±30 points) as directed edges between the teams. Use 55-day half-lives for net errors, opponent errors excluding the reverse edge, and previous meetings. Use 365-day half-lives for each team's prior errors as host; neutral sites neither update nor use those host features. Learn the five coefficients jointly by regularized least squares after each completed slate, using the original unclipped R8 errors as targets. Only the host term starts with a nonzero prior mean. No prices or new game-night inputs. The corrected R8 ledger and designated calendar are required. The two unpriced games remain in history but are not scored.
+
+Diagnostic only: for forecast change `d` and R8 error `e`, allocate the squared-error reduction `d(2e−d)` to terms by replacing the first `d` with each term's contribution. Divide the period mean by the sum of the two RMSEs. The direct rematch component contributed +0.00503 RMSE over the first ten seasons and −0.00653 in the last two. The visiting team’s prior home-performance term contributed another −0.00524 in the last two, partly offset by other terms. This is an accounting split, not the effect of refitting without that term.
+
+Model `911282e8`, scorer `a7eef1b0`, SHA-256 `4f81b0d5c2562e9852cdbb3fb98eff90d52aa42ff1fbf9d19dc535b7ae5fc998`. Two replays matched byte for byte, including the 11,979-game prefix from `--end 2024`.
+
+```sh
+PYTHONPATH=src python scripts/tip_network.py "$build" "$out/round8-schedule.csv" "$out/round9.csv"
+python scripts/tip_margin_score.py "$out/round9.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reproduced the score table, verified side/date assignments on all 14,439 games and reconstructed 406 individual forecasts using earlier dates only. Four future-result perturbations left predictions through each cutoff unchanged. The +0.00484 pooled change over R8 is not statistically established either.
