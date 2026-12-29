@@ -33,6 +33,7 @@ RETURN = "007fcf67749cc8609ecaaba8d97182d527ce0112eb57e47ef93dfc5c39fa90fe"
 COACH = "11e2c1cf10d28b6bd1062e70fb895febbd4c4540c1b91646006932c32c9ccff9"
 LINKS = "624c0eca7ae36d6c33a2bd8e60cbb1024acdf4cce705d91e5f0e57d2c030ec6f"
 TAKEAWAY = "e7cd490b4456ea6b4189ef13a230a1663641a7483d9af20de71d780daf05d48a"
+ACCOUNTING = "2f7b7a8d884ff725f371031bbfe43d1f69b47ed866832fe91764d601aeda6d24"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -101,6 +102,7 @@ def score(ledger: Path, lines: Path) -> None:
         COACH: "21 / coaching matchups",
         LINKS: "22 / directed assist losses",
         TAKEAWAY: "23 / live turnovers",
+        ACCOUNTING: "24 / integrated scoring accounts",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
