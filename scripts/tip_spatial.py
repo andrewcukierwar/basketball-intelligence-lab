@@ -82,6 +82,7 @@ def history(calendar: pd.DataFrame, shots: pd.DataFrame) -> pd.DataFrame:
     if (
         pairs.duplicated(["day", "team_id"]).any()
         or pairs[FEATURES].isna().any().any()
+        or pairs.home.isna().any()
         or not h.home.all()
         or a.home.any()
         or not np.array_equal(h.game_id, a.game_id)
@@ -118,8 +119,15 @@ def replay(data: Path, build: Path, parent: Path, end: int) -> pd.DataFrame:
     with duckdb.connect() as db:
         calendar = db.execute(
             """SELECT DISTINCT game_id,team_id,game_date::DATE AS day,home
-        FROM read_parquet(?) WHERE NOT is_playoffs AND season_end BETWEEN 2012 AND ?""",
-            [str(build / "logs_2027.parquet"), end],
+        FROM read_parquet(?) WHERE NOT is_playoffs AND season_end = 2012
+        UNION ALL
+        SELECT g, t, d::DATE, hm FROM read_parquet(?) WHERE NOT po AND s BETWEEN 2013 AND ?""",
+            # The replay calendar gives designated sides even for neutral-site games.
+            [
+                str(build / "logs_2027.parquet"),
+                str(build) + "-replay/apex_v3_calendar_2027.parquet",
+                end,
+            ],
         ).df()
     pool: dict[tuple[str, ...], pd.DataFrame] = {}
     shots = []

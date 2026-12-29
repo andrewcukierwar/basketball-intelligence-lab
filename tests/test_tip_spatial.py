@@ -51,6 +51,11 @@ def test_opponent_orientation_lag_and_incomplete_pair(model):
     )
     shots = games.drop(columns="home").assign(**{k: np.arange(6.0) + 1 for k in model.FEATURES})
     x = model.history(games, shots)
+    pd.testing.assert_frame_equal(x, model.history(games.iloc[::-1], shots.iloc[::-1]))
+    neutral = games.astype({"home": "boolean"})
+    neutral.loc[neutral.game_id == 2, "home"] = pd.NA
+    with pytest.raises(ValueError):
+        model.history(neutral, shots)
     np.testing.assert_equal(x.rim_over.values, [0.0, 2.0, 3.0 - 1.0])
     other = model.history(games, shots.assign(rim_over=[1, 2, 48, 90, 90, 90]))
     pd.testing.assert_frame_equal(x.iloc[:2], other.iloc[:2])
