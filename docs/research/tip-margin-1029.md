@@ -312,3 +312,40 @@ python scripts/tip_margin_score.py "$out/round11.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 independently reproduced the ledger, scoring and all 357,638 training and evaluation feature rows. Three future-data perturbations preserved forecasts through each cutoff. On 448 games from 2025–26, the possession-based exit position correlated 0.991 with clock time. The frozen tree fits are sensitive to tiny changes in feature arithmetic: seven reviewer variants with differences around 1e−13 moved some margins by up to 0.57 points. The pooled gain remained +0.0112 to +0.0117 and 0/12 passed, but eight or nine seasons improved on R8. The minutes advantage shrank to about 0.01 minute in 2025–26, with mean overprediction around 1.6 minutes.
+
+## Round 12: rebounding and transition defense
+
+**0/12 above +0.5, seven smaller wins.** 12.86210 pooled vs 12.86988, gain +0.00778 (paired weekly 95% interval −0.03259 to +0.04806). Better than R8 in six seasons, worse in six. Pooled RMSE improved 0.00109 over R8; weekly interval on mean squared error reduction −0.045 to +0.102. R12 lost 0.00303 to R8 in the first four seasons, gained 0.00267 in the next six and gained 0.00408 in the last two. All seasons previously exposed. The intervals ignore repeated research. No adoption.
+
+| Season | Priced | Close | R8 | R12 | Gain |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.90335 | -0.17822 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.59887 | -0.02625 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44757 | -0.04324 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41095 | -0.18089 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76868 | +0.04159 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.71824 | +0.03197 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.65959 | -0.07953 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44755 | +0.18959 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45230 | +0.03768 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.49827 | +0.07368 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47744 | +0.08007 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.81849 | +0.09393 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86210 | +0.00778 |
+
+One paired specification. For each team attack, forecast offensive rebounds and quick counters conceded per rebound opportunity (offensive boards plus opponent defensive boards). Count a counter when a scoreless possession with a field goal attempt and no free throws is followed in the same period by an opposing possession lasting 1–7,000 ms. A miss, turnover after an offensive rebound, or a short unsuccessful counter can all enter: **not** verified fast breaks. Used historical stint exposure, not the #946 clock estimates.
+
+The base regression uses each side's prior 25 team games of these rates in that season. The second adds offensive and opposing defensive player tracking: chances per opportunity, concentration across players and chances weighted by a smoothed touches/minute proxy. Minimum three observations per feature. Fit and standardize only on earlier seasons, starting with 2013–14. Both predictions use the same support. Add half the projected points difference to corrected R8, assuming 42 opportunities, +1.05 per board and −0.20 per counter. These are heuristics, not learned values. No price inputs or new game-night data. Earlier tracking and play-by-play can include later revisions.
+
+Including warmup, 133 team-games lacked usable tracking and 396 lacked counter data. Use R8 unchanged when either attack lacks prior support: 13,840/14,439 games had both. On 27,680 supported team-games, offensive rebound rate RMSE was 0.070649 → 0.070599. On the 27,328 also having counter labels, rebound RMSE was 0.070679 → 0.070625 and quick counter RMSE 0.069489 → 0.069543. The small offensive improvement did not generalize to counter prediction.
+
+Post-score scale diagnostic only, not model selection: from R12 the remaining gap to the threshold ranges from 0.310 to 0.681 RMSE. The RMS size of the R12 change from R8 is only 0.112–0.304 by season. The reverse triangle inequality rules out closing the gap with another change of that size, even if perfectly directed. More generally, if `e` is the R12 residual vector, `r = RMS(e)` and `t = close RMSE − 0.5`, a new adjustment vector must have cosine similarity with `e` strictly above `sqrt(1 − (t/r)²)` even allowing ideal scalar rescaling (minimize the quadratic in the scale). For these seasons that's 0.214–0.333. This does not rule out a different model.
+
+Model `06c33efa`, scorer `7ad7809a`, SHA-256 `692fb6acf765267f2ab246521849c9c9ea355de388c98ce4771b076aa86021e3`. Two full runs matched byte for byte; so did the first 11,979 games against `--end 2024`.
+
+```sh
+PYTHONPATH=src python scripts/tip_crash.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round12.csv"
+python scripts/tip_margin_score.py "$out/round12.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reconstructed the features, rates and forecasts and checked three future perturbations and 94,988 possession durations. The mean number of observed counters per team-game jumped from 7.90 in 2016–17 to 10.31 in 2017–18. A timing or source change is possible; the cause is unresolved.
