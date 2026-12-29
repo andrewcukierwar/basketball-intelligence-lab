@@ -16,15 +16,16 @@ def history(build: Path, end: int) -> pd.DataFrame:
             """
         with stats as (
           select season_end as year, game_date::date as day,game_id as gid,team_id as team,
-            bool_and(home) as host,sum(pts) as pts,sum(fg3m)*3-1.08*sum(fg3a) as threes,
+            bool_and(home) as host,sum(pts) as box_pts,sum(fg3m)*3-1.08*sum(fg3a) as threes,
             sum(ftm)-.76*sum(fta) as stripe, sum(oreb)-sum(tov) as extra,
             list(player_id order by player_id) as ids,list(m order by player_id) as mins
           from read_parquet(?) where not is_playoffs and season_end between 1997 and ?
           group by all
         ), calendar as (
-          select g as gid,s as year,d::date as day,t as team,hm,neutral
+          select g as gid,s as year,d::date as day,t as team,hm,neutral,pts as team_pts
           from read_parquet(?) where not po and s between 2015 and ?
-        ) select stats.* exclude(host),case when year<2015 then host else hm end as home,
+        ) select stats.* exclude(host,box_pts),
+            case when year<2015 then box_pts else team_pts end as pts,case when year<2015 then host else hm end as home,
             case when year<2015 then false else neutral end as neutral
           from stats left join calendar using(year,gid,day,team)
           order by day,gid,home desc""",
@@ -43,7 +44,7 @@ def history(build: Path, end: int) -> pd.DataFrame:
     }
     if (
         games.groupby("year").gid.nunique().to_dict() != expected
-        or games[["home", "neutral"]].isna().any().any()
+        or games[["home", "neutral", "pts"]].isna().any().any()
     ):
         raise ValueError("missing games or sides")
     return games
