@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 22](#round-22-passing-partnerships), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 23](#round-23-live-turnovers), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -696,4 +696,46 @@ Model `b962b561`, lock `4b2f8835`, SHA-256 `624c0eca7ae36d6c33a2bd8e60cbb1024acd
 ```sh
 python scripts/tip_links.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round22.csv"
 python scripts/tip_margin_score.py "$out/round22.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 23: live turnovers
+
+**Draft pending independent review.**
+
+**0/12 above +0.5.** Six smaller gains, best +0.16622 in 2021–22. Pooled gain −0.00762 (−0.04889 to +0.03456). R23 lost 0.01430 RMSE to R8 pooled and improved in only three seasons. Paired weekly interval for mean squared error reduction vs R8: −0.607 to −0.129. No adoption. Same exposed seasons, missing two prices, and inherited R8 timing limitations. No prices used for forecasts or selection.
+
+| Season | Priced | Close | R8 | R23 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89668 | -0.17155 | -0.36830 to 0.00890 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.61954 | -0.04693 | -0.16938 to 0.07481 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44313 | -0.03881 | -0.19198 to 0.11923 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.41807 | -0.18801 | -0.34930 to -0.04648 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.81110 | -0.00084 | -0.12377 to 0.12122 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.74175 | 0.00845 | -0.12079 to 0.12432 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.67514 | -0.09508 | -0.23376 to 0.03858 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.47093 | 0.16622 | 0.05297 to 0.27548 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.48742 | 0.00255 | -0.13546 to 0.14349 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50920 | 0.06275 | -0.10358 to 0.23134 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.50246 | 0.05506 | -0.07054 to 0.18047 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.81181 | 0.10062 | -0.01440 to 0.21624 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.87750 | -0.00762 | -0.04889 to 0.03456 |
+
+Infer steals from a turnover's opposing slot-two actor. Require player steal totals (including overtime) to agree with the box on both sides. Use only accepted regulation possessions with a turnover on the last event (`end_seq − 1`), ≥8 seconds left and immediately adjacent accepted possession by the other side in the same period. Count points by the stealing side through the next possession and separately through its first eight seconds, excluding negative durations and totals outside 0–5. These are proxies, not official fast breaks. Each side must have ≥60 accepted regulation possessions. In evaluation, 214,290 steals in 14,227 games contributed history; all 14,439 games were forecast. The archive had no event rows for 193 games; 19 additional games failed the history checks. All 120 neutral sites had calendar-consistent sides. Archive revisions are possible.
+
+On each date, before absorbing any results, estimate separate team ball-security and defensive-pressure effects around a league mean. Update by 3.5% of the opponent-adjusted error per game and halve team effects each offseason. Fit ridge on earlier seasons starting in 2009–10. Compare total turnover profiles plus home side against adding steal, early points and full ensuing scoring surplus profiles. Define surplus as next-possession points minus one per qualifying steal. Apply the change in estimated cost (1.05 per total turnover plus surplus) for away minus home to R8. Early points are not counted twice. The conversion scales, 100-possession assumption, decay and penalty are heuristic; R8 may already capture these effects.
+
+| Per 100 possessions, 28,454 team-games | Baseline RMSE | R23 RMSE | Seasons improved |
+|---|---:|---:|---:|
+| Total turnovers | 3.71980 | 3.72099 | 6 |
+| Qualifying steals | 2.82017 | 2.80119 | 12 |
+| Early points | 4.03136 | 3.98977 | 12 |
+| Surplus | 3.29403 | 3.28288 | 11 |
+
+RMS forecast change 0.530 points, maximum 2.610. Post-lock decomposition on priced games: the turnover adjustment alone cost 0.00234 RMSE vs R8 and the surplus adjustment alone cost 0.00852. These separate comparisons are not additive or new candidates.
+
+Model `12b77be3`, lock `586664a7`, SHA-256 `e7cd490b4456ea6b4189ef13a230a1663641a7483d9af20de71d780daf05d48a`.
+
+```sh
+python scripts/tip_takeaway.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round23.csv"
+python scripts/tip_margin_score.py "$out/round23.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
