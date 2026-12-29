@@ -1,5 +1,9 @@
 # Historical T−0 margin challenger · #1029
 
+**Latest test: [round 8](#round-8-defensive-shooting-by-location), 0/12 above 0.5.** No model adopted.
+
+## Round 1: last published report
+
 **Target missed.** No season beat the selected closing spread by more than 0.5 RMSE points. Six of twelve had a positive gain. No promotion, no trial change. These are exposed historical NBA regular seasons with #671 closing coverage, not witnessed T−0 forecasts. No 2026–27 games. The archive has no verified pre-tip starting fives for this study; the new tip-time information is limited to timestamped injury updates. **Every qualifying late list was published exactly 15 minutes before scheduled tip** (6 team-games in 2022–23, 6 in 2024–25, 1,640 in 2025–26). This tests the last published report, not complete T−0 information. Nine seasons test the base forecast alone.
 
 ## Paired margin RMSE (points)
@@ -174,3 +178,38 @@ python scripts/tip_margin_score.py "$out/round7.csv" "$ROOT/data/processed/marke
 ```
 
 Opus 5.6 independently reproduced the ledger and scores, confirmed the 26 cross-team fallbacks plus both clock conflicts, and perturbed assignment and box counts from 2023-01-08: January 11 was the first date to change. No blockers to recording a negative result.
+
+## Round 8: defensive shooting by location
+
+**0/12 above 0.5; seven smaller wins.** Pooled gain +0.00668 (paired weekly 95% interval −0.03321 to +0.04665). No evidence of a reliable advantage. The same seasons are exposed, not a prospective test. No new tip-time facts, no 2026–27 games, no market inputs. The parent is R6, **not** the assignment experiment.
+
+| Season | Games | Close | R6 | R8 | Gain vs close |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89749 | -0.17236 |
+| 2015–16 | 1,230 | 11.57261 | 11.60195 | 11.59996 | -0.02734 |
+| 2016–17 | 1,230 | 12.40432 | 12.44342 | 12.44395 | -0.03962 |
+| 2017–18 | 1,230 | 12.23005 | 12.40862 | 12.40735 | -0.17730 |
+| 2018–19 | 1,230 | 12.81026 | 12.77107 | 12.76628 | +0.04398 |
+| 2019–20 | 1,057 | 12.75021 | 12.73282 | 12.72296 | +0.02725 |
+| 2020–21 | 1,080 | 13.58005 | 13.66762 | 13.66709 | -0.08704 |
+| 2021–22 | 1,230 | 13.63715 | 13.45108 | 13.44481 | +0.19234 |
+| 2022–23 | 1,230 | 12.48998 | 12.45927 | 12.45555 | +0.03443 |
+| 2023–24 | 1,230 | 13.57195 | 13.50059 | 13.50464 | +0.06731 |
+| 2024–25 | 1,230 | 13.55752 | 13.48320 | 13.47663 | +0.08088 |
+| 2025–26 | 1,230 | 13.91243 | 13.83589 | 13.82734 | +0.08509 |
+| All | 14,437 | 12.86988 | 12.86644 | 12.86320 | +0.00668 |
+
+We screened six groups at three half-lives (5, 20, 55 games) through 2023–24, including separate rim protection and shot-contest tracking. The best development mean came from the five-game defensive chart features only. Relative to R6, pooled RMSE fell by 0.00229 through 2023–24 and by 0.00757 across the last two previously exposed seasons. The search is not reflected in the interval.
+
+The #740 pinned regular-season shot charts start in 2011–12. For regulation attempts, estimate baseline scoring by distance, action, value, corner and late-clock bucket. Separately estimate prior shooter skill relative to the league by area. Both estimates use earlier seasons only (0.75 carry). Split actual minus estimated points into rim, other twos and threes. Assign these three rates and the two estimated components to the opposing defense per 100 attempts. Average only earlier team games, carrying across summers. Fit home-minus-away corrections to R6 errors with ridge penalty 7,500 on previous seasons only; 2014–15 stays unchanged. Game dates, not archive delivery timestamps, govern the historical observations. The archives may contain revisions; shot action is recorded after the play. None of these are live T−0 captures.
+
+Model `c7581ba9`, scorer `301ae452`, SHA-256 `7ded4658b3c8e4de9bbf6c662695a0df47b0ad4db89ea0e9b4e020433c92b738`. The `--end 2024` replay and the first 11,979 rows of the complete forecast matched byte for byte.
+
+```sh
+PYTHONPATH=src python scripts/tip_spatial.py "$ROOT/data" "$build" "$out/round6.csv" "$out/round8-schedule.csv"
+python scripts/tip_margin_score.py "$out/round8-schedule.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 found a reproducibility blocker in the first implementation: ten games in the last two seasons lacked home flags in player logs. Row order could reverse a correction and affect the following season's fit. Retired the original `013193bd…` ledger. Use the same designated calendar as R1 from 2012–13 onward, use team logs only for the 2011–12 warm-up and reject missing flags. The two complete corrected runs are byte-identical. This changes the reported gain from +0.00662 to +0.00668 without changing the outcome.
+
+Opus 5.6 then reproduced `7ded4658…` in four fresh runs, one with default thread settings. Independent rescoring matched every row. No blockers remain for recording this negative result.
