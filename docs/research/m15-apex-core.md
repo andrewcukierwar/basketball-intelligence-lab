@@ -1,6 +1,6 @@
 # M15 · APEX core: joint rating engine, head bundle and the EPM gap (#1031–#1035)
 
-**One bundle is ready to propose. Nothing is adopted, and nothing live or registered changed.** Evidence: **Experimental**, on exposed seasons. Plans were posted on the issues before the first fits. Choices were made jointly with an independent reviewer (Gemini Neon) under ADR-0145. EPM and market lines appear only in the last section, which describes finished forecasts and chose nothing.
+**Nothing is adopted. The maintainer put the head bundle on hold on December 29, and work moved to [#1038](m15-skills-challenger-plan.md).** Evidence: **Experimental**, on exposed seasons. Plans were posted on the issues before the first fits. Choices were made jointly with an independent reviewer (Gemini Neon) under ADR-0145. EPM and market lines appear only in the last section, which describes finished forecasts and chose nothing.
 
 Differences are the new version less today's APEX, so negative is better. Brackets are 95% intervals from redrawing whole weeks. The limits for the upper ends are +0.02 margin RMSE, +0.05 total RMSE and +0.001 log loss.
 
@@ -8,7 +8,7 @@ Differences are the new version less today's APEX, so negative is better. Bracke
 
 | Candidate | Margin RMSE | Total RMSE | Log loss | Joint decision |
 |---|---|---|---|---|
-| **Head bundle, 2021–24** (3,690 games) | −0.0014 [−0.0141, +0.0110] | −0.050 [−0.080, −0.021] | +0.0002 [−0.0005, +0.0008] | **Propose** |
+| **Head bundle, 2021–24** (3,690 games) | −0.0014 [−0.0141, +0.0110] | −0.050 [−0.080, −0.021] | +0.0002 [−0.0005, +0.0008] | Passed; on hold by the maintainer |
 | Same bundle, 2024–26, one look (2,460 games) | −0.0117 [−0.0207, −0.0029] | −0.051 [−0.102, −0.002] | 0.0000 [−0.0006, +0.0006] | Passes |
 | Engine with position and matchup inputs | −0.0118 [−0.0337, +0.0118] | +0.027 [−0.024, +0.084] | −0.0004 [−0.0016, +0.0010] | Hold: fails total and log loss |
 | The same with the head bundle | −0.0129 [−0.0377, +0.0124] | −0.028 [−0.086, +0.037] | −0.0002 [−0.0016, +0.0012] | Hold: fails log loss |
@@ -42,7 +42,9 @@ All weights kept their sign. What was tested and left out or kept:
 - The matchup engine was added as a finalist after its 2021–24 lab score was known, so those seasons are not a clean check for it.
 - The daily matchup inputs of #1031 were tested only inside that engine. Hustle and shot-clock inputs were not refreshed here.
 
-## The EPM gap is a 2026–27 gap
+## The EPM gap in 2026–27
+
+**Corrected on December 29.** The first version called the cause of this season's gap unknown, listed late information on EPM's site as a possible cause, and proposed saving its forecasts before tip-off. It overlooked two facts already in this repository. That proposal is withdrawn.
 
 EPM's own archived forecasts against APEX, regular season. Diagnostic only (ADR-0001, ADR-0084).
 
@@ -52,13 +54,11 @@ EPM's own archived forecasts against APEX, regular season. Diagnostic only (ADR-
 | 2025–26 | 1,225 | 13.899 | 14.071 | 13.898 | −0.172 [−0.385, +0.019] | +0.173 [+0.030, +0.317] |
 | 2026–27 to December 27 | 477 | 14.211 | 13.920 | 14.109 | +0.291 [+0.103, +0.466] | −0.189 [−0.397, −0.003] |
 
-- **The premise of #1035, a rating engine that is structurally worse than EPM, is not supported.** APEX led in both finished seasons. JALEN v1 flips the same way (−0.135, −0.212, +0.324).
-- The flip is too large for chance alone, and its cause is **unknown**. EPM moved more against the close (about 0.35) than APEX did (about 0.17). It also sits closer to the close this season: the mean distance fell from 1.77 to 1.42 points, while APEX's stayed near 1.7–1.9.
-- Possible causes: EPM changed its method; its displayed forecasts hold later information than ours, since every capture was made after the games; or this season hurts both of our models. An earlier check found no use of minutes actually played ([JALEN v4](jalen-v4-results.md)), which does not rule out late lineup news.
-- Expected minutes were as accurate this season as before (29.2 minutes of error per team, against 28.7 and 29.0), and input coverage was similar.
-- APEX's past lead is probably flattering, because its design was chosen with those seasons visible. The close comes from different sources by season, and its time of capture was not checked.
-
-**The test that would decide:** save EPM's forecasts before tip-off and compare them with what the site shows afterwards. That needs the maintainer's approval for a new daily capture.
+- **The seasons compare different things.** 2026–27 is the first live season of EPM's remodeled game prediction ([methodology](epm-methodology.md), **Documented**). The two earlier seasons set the old EPM against an APEX developed with those seasons visible ([APEX](apex-m16.md)). They are no evidence that APEX's design is as good as today's EPM.
+- **Minutes actually played were already ruled out** as an input of EPM's displayed forecasts: weight −0.002 ± 0.059 beyond the close, and 171 of 171 archived forecasts unchanged ([JALEN v4](jalen-v4-results.md)).
+- **Working explanation (Inferred):** the remodel gave EPM two things that APEX and JALEN lack, skills estimated stat by stat and ratings conditioned on tonight's players. #1038 builds both and tests them on game results.
+- **What this study does and does not show.** Changes inside APEX's present filter and head stop at about 0.01 RMSE. That says nothing about another architecture. The one usage term tested here is not the player-level conditioning that #1034 asks for.
+- **In-season tracking can be used live.** The plan on #1031 said that it could not. The public GitHub mirror has per-game tracking, hustle and matchups for 482 games of 2026–27.
 
 ## Limits
 
