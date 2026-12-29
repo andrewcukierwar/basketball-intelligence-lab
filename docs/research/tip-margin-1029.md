@@ -384,3 +384,38 @@ python scripts/tip_margin_score.py "$out/round13-calendar.csv" "$ROOT/data/proce
 ```
 
 Opus 5.6 independently reconstructed 904 games, refit all 14,439 forecasts, matched calendar labels and verified three cutoff perturbations. **R13 was worse than R8 in all twelve seasons, by 0.35666 RMSE pooled.** In a post-score reviewer diagnostic, matching the two shrinkage settings still improved on recency by 0.02301, while changing shrinkage alone cost 0.00025. Neither diagnostic is a new locked challenger. Of 21,107 older games, 5,481 could not be cross-checked against game-context sides.
+
+## Round 14: transporting errors across roster changes
+
+**Reject. Four smaller gains, 0/12 above +0.5.** The pooled loss against #671 was 0.01677. R14 improved on R8 only in the final two seasons. Repeatedly exposed history, not prospective evidence. No model selection by price. Same two missing prices and R8 timing limits as above.
+
+| Season | Priced | Close | R8 | Candidate | Gain | Weekly 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.91234 | -0.18721 | -0.36903 to -0.02661 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.65673 | -0.08411 | -0.20197 to 0.03105 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.49414 | -0.08981 | -0.23795 to 0.06263 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.42655 | -0.19650 | -0.35511 to -0.05694 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.82982 | -0.01956 | -0.12658 to 0.09127 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.75536 | -0.00515 | -0.13123 to 0.11039 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66776 | -0.08771 | -0.23262 to 0.04653 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.48302 | +0.15413 | 0.04262 to 0.26531 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.49063 | -0.00065 | -0.14851 to 0.13980 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50826 | +0.06369 | -0.09379 to 0.22745 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.46810 | +0.08941 | -0.02582 to 0.21216 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.81152 | +0.10091 | -0.01097 to 0.21500 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.88665 | -0.01677 | -0.05729 to 0.02364 |
+
+Unlike R4's minute regression or R13's within-club search, carry **forecast errors** across teams and seasons with projected players and pairs. Seed rotations with previous-season average minutes and appearances strictly before the league opener (60:40 prior to preseason, prior of 12 for newcomers; keep 25% for unseen incumbents). Assign the last observed club. The #938 supplemental 2019–20 archive adds 79 preseason games, 2,038 player rows across 30 NBA clubs. Exclude all 822 rows from 33 July restart games. Archived dates, not verified publication timestamps.
+
+Forecast five player-equivalents per side, updating 35% from each earlier regular game, removing observed departures and tiny weights. Exposures are signed shares and within-team products (not observed shared minutes). Predict the correction to R8 with their weighted sum. After the slate update each weight by `v × exposure × error / (169 + Σ v × exposure²)` with fixed `v` of 0.65 for individuals and 0.2 for pairs. Decay weights with 180/90-day half-lives respectively. These are heuristics, not estimated variances. Overlapping rotations can transfer club-level errors too.
+
+Post-lock diagnostics on **all 14,439 games**, including unpriced: R8 12.86274, R14 12.88623, without preseason 12.88613, without pairs 12.87828. Preseason reduced half the absolute minutes error per team opener from 115.97 to 84.82 (rotations normalized to 240); by game five, from 44.13 to 42.58. Better minute placement did not translate to better margins. These are component diagnostics, not separately scored candidates.
+
+Model `ca94a7f5`, scorer `c15a6906`, SHA-256 `4cc1eab77a3a70e63af4aff494bac6531c68ba337840d90f7cb97a0aa15cdd25`.
+
+```sh
+python scripts/tip_transfer.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round14.csv" --diagnostics
+python scripts/tip_margin_score.py "$out/round14.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reconstructed all forecasts, verified four temporal perturbations and confirmed July removal. R14 trails R8 by 0.02346 RMSE overall (weekly 95% interval on mean squared error reduction −0.920 to −0.280). Its +0.01222 advantage over R8 in the final two seasons is inconclusive (squared-error interval −0.428 to +1.095).
