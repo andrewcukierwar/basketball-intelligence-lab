@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 25](#round-25-playoff-carryover), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 26](#round-26-learned-persistence), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -806,4 +806,39 @@ Model `0e1e84cd`, lock `a43c863a`, SHA-256 `dec56a83572fc388e5171d3a331dd818d623
 ```sh
 python scripts/tip_accounting.py "$build" "$out/round8-schedule.csv" "$out/round25.csv" --playoffs
 python scripts/tip_margin_score.py "$out/round25.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 26: learned persistence
+
+**0/12 above +0.5**, seven smaller gains, best +0.19232 in 2021–22. Pooled +0.00558 (−0.03476 to +0.04598) vs #671. Improved over R8 in four seasons, 0.00110 worse pooled. No adoption. Same previously exposed seasons, two missing prices, archived inputs and inherited timing limits. Not witnessed T−0 captures. No prices used in forecasting, training or selection.
+
+| Season | Priced | Close | R8 | R26 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.90026 | -0.17513 | -0.36036 to -0.00291 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.59868 | -0.02607 | -0.14222 to 0.08943 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44731 | -0.04299 | -0.19515 to 0.11318 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40869 | -0.17863 | -0.33727 to -0.04254 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.75780 | 0.05246 | -0.05798 to 0.15953 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.71456 | 0.03564 | -0.10669 to 0.16267 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.68409 | -0.10403 | -0.24330 to 0.03013 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44482 | 0.19232 | 0.07550 to 0.30441 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45020 | 0.03978 | -0.08627 to 0.16781 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50808 | 0.06387 | -0.09035 to 0.22193 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.48206 | 0.07545 | -0.04266 to 0.19712 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82971 | 0.08272 | -0.02521 to 0.19137 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86430 | 0.00558 | -0.03476 to 0.04598 |
+
+Fit on 1996–97 through 2008–09 for the pilot; refit through 2013–14 and freeze for evaluation. Use the five R24 accounts in points, **not** pace-normalized. Remove home and rest effects, scale and rotate the differences so each combination has unit second moment and is uncorrelated with the others. Find directions with persistent performance against different opponents by diagonalizing the symmetrized 1–12 game lag moment. Estimate within-season retention by comparing with lags 31–42; use lags 1–24 spanning one offseason to estimate summer carry. These are approximate moments, not identified skill parameters. Shrinkage and bounds are assumptions. The diagonal filter treats each team's variance as independent and ignores the covariance between opponents induced by updates. The matched control uses 0.045 updates and 60% offseason carry.
+
+Standalone validation on 5,909 earlier games (seasons ending 2010–14): 11.81876 → 11.79091. On 14,437 priced games: 13.30609 → 13.27567, better in ten seasons (not 2020–21 or 2021–22), still 0.41247 worse than R8. The candidate updates a single slope on the learned-minus-fixed change against R8 errors after each date (zero prior, SD 0.35, noise 13). RMS change to R8 just 0.148 points. Paired weekly intervals on mean squared error reduction: +0.252 to +1.364 standalone, −0.093 to +0.037 vs R8, unadjusted for repeated research.
+
+Post-lock diagnostic on priced games: projecting actual-minus-fixed onto learned-minus-fixed gives slope 0.766 through the origin. R8-minus-fixed gives 0.738, leaving just 0.028 for actual-minus-R8, or 0.001 from 2018–19 onward. This describes overlap in the sample, not a new fitted candidate.
+
+Opus 5.6 independently reproduced the forecasts, scores, fitted directions, updates and cutoff checks. No blockers to recording a negative. The reviewer found that the frozen standalone home adjustment leaves an average +0.83 home bias (+1.99 in 2020–21), and squared errors in one direction reached 1.8 times the assumed variance. The home adjustment is shared by the two standalone arms. The pilot and post-lock overlap diagnostic are author checks, not independent replications.
+
+Model `b58c218d`, lock `f3705202`, SHA-256 `fafe5edc1f0ebb27cd10d658d707af984d1b67aa9b6a70c18dac6747159d7464`.
+
+```sh
+python scripts/tip_persistence.py "$build" "$out/round8-schedule.csv" "$out/round26.csv"
+python scripts/tip_margin_score.py "$out/round26.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
