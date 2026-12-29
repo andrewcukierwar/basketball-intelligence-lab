@@ -73,22 +73,45 @@ def rapm(build: Path, first: int, end: int) -> pd.DataFrame:
     return pd.concat(rows, ignore_index=True)
 
 
-def rotation(build: Path, data: Path, end: int) -> pd.DataFrame:
+def rotation(build: Path, data: Path, end: int, *, preseason: bool) -> pd.DataFrame:
     db = duckdb.connect(config={"threads": 2})
     history = db.execute(
         """select game_id,game_date::date,team_id,player_id,m,season_end from read_parquet(?) where season_end between 2012 and ? and not is_playoffs and m>0 order by game_date,game_id,team_id,player_id""",
         [str(build / "logs_2027.parquet"), end],
     ).fetchall()
-    pre = db.execute(
-        """select b.game_id,g.game_date::date,b.team_id,b.player_id,b.played_ms/60000.,b.season_end from read_parquet(?) b join read_parquet(?) g using(game_id) where b.season_end between 2013 and ? and b.game_id like '001%' and b.played_ms>0 and g.game_date is not null order by g.game_date,b.game_id,b.team_id,b.player_id""",
-        [
-            str(data / "preseason-nba-stats-938-v2/box.parquet"),
-            str(data / "preseason-nba-stats-938-v2/game.parquet"),
-            end,
-        ],
-    ).fetchall()
+    pre = warmups(db, data.parent / "raw", end) if preseason else []
     db.close()
-    return past_minutes(history, pre)
+    frame = past_minutes(history, pre)
+    if preseason:
+        verify_warmups(frame, end)
+    return frame
+
+
+def warmups(db: duckdb.DuckDBPyConnection, raw: Path, end: int) -> list[tuple[Any, ...]]:
+    """Licensed historical mirror (#938), not the supplemental gap archive."""
+    return db.execute(
+        """WITH dates AS (
+           SELECT game_id, game_date FROM read_parquet(?) WHERE game_id LIKE '001%'
+           UNION SELECT game_id, game_date FROM read_parquet(?) WHERE game_id LIKE '001%'
+        ), boxes AS (
+           SELECT game_id, team_id, player_id, played_ms/60000. AS minutes, season_end
+           FROM read_parquet(?) WHERE game_id LIKE '001%' AND played_ms > 0
+           AND season_end BETWEEN 2013 AND ? AND team_id BETWEEN 1610612737 AND 1610612766
+           QUALIFY sum(played_ms) OVER (PARTITION BY game_id,team_id) >= 235*60000
+        )
+        SELECT game_id,game_date::date,team_id,player_id,minutes,season_end
+        FROM boxes JOIN dates USING(game_id) WHERE game_date IS NOT NULL
+        ORDER BY game_date,game_id,team_id,player_id""",
+        [str(raw / "stats-mirror-936-v3" / f"{name}.parquet") for name in ("game", "schedule")]
+        + [str(raw / "stats-mirror-936-v2/box.parquet"), end],
+    ).fetchall()
+
+
+def verify_warmups(rows: pd.DataFrame, end: int) -> None:
+    """Check usable history in actual opening-game features, not just raw files."""
+    openers = rows[(rows.n == 0) & (rows.warmn > 0)]
+    if openers.groupby("year").team.nunique().to_dict() != {y: 30 for y in range(2013, end + 1)}:
+        raise ValueError("missing preseason minutes at team opener")
 
 
 def past_minutes(history: list[tuple[Any, ...]], pre: list[tuple[Any, ...]]) -> pd.DataFrame:
@@ -108,7 +131,13 @@ def past_minutes(history: list[tuple[Any, ...]], pre: list[tuple[Any, ...]]) -> 
         team: dict[int, int] = {}
         debut = min(key[0] for key in season)
         preseason = {k: [m for d, m in logs if d < debut] for k, logs in warm[s].items()}
-        preteam = {p: t for (t, p), v in preseason.items() if v}
+        # For transfers, assign the latest preseason club seen before opening night.
+        preteam = {
+            p: t
+            for _, t, p in sorted(
+                (day, t, p) for (t, p), logs in warm[s].items() for day, _ in logs if day < debut
+            )
+        }
         for d, items in groupby(sorted(season.items()), key=lambda z: z[0][0]):
             slate = list(items)
             for (_, g, t), actual in slate:
@@ -199,6 +228,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build", "data", "ledger", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--preseason",
+        action="store_true",
+        help="Use dated preseason minutes (round 4); default reproduces round 3 without them.",
+    )
     args = parser.parse_args()
     if hashlib.sha256(args.ledger.read_bytes()).hexdigest() != STATE:
         raise ValueError("not the pinned round two forecasts")
@@ -207,7 +241,10 @@ def main() -> None:
         games = calendar(db, args.build, 2018)
     early = games[games.year >= 2015].copy()
     early["gid"] = early.game_id.astype(int)
-    teams = projections(rotation(args.build, args.data, 2018), rapm(args.build, 2013, 2018))
+    teams = projections(
+        rotation(args.build, args.data, 2018, preseason=args.preseason),
+        rapm(args.build, 2013, 2018),
+    )
     for side in ["home", "away"]:
         early = early.merge(
             teams.rename(

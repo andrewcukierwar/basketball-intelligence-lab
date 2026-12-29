@@ -65,3 +65,21 @@ def test_rapm_month_is_predicted_before_its_possessions(model, tmp_path):
     write(2012, weights=(0.25, 0.8, 1.0))
     with pytest.raises(ValueError, match="segment weights"):
         model.rapm(tmp_path, 2013, 2013)
+
+
+def test_preseason_requires_usable_openers_each_year(model):
+    t = pd.DataFrame({"year": [2013] * 30, "team": range(30), "n": 0, "warmn": 1})
+    model.verify_warmups(t, 2013)
+    for bad in (t.iloc[:0], t.iloc[1:], t.assign(n=1), t.assign(warmn=0)):
+        with pytest.raises(ValueError, match="missing preseason"):
+            model.verify_warmups(bad, 2013)
+    with pytest.raises(ValueError):
+        model.verify_warmups(t, 2014)
+
+
+def test_latest_preseason_club_supersedes_old_team(model):
+    rows = model.past_minutes(
+        [(1, 5, 1, 24, 20, 2013), (1, 5, 2, 12, 20, 2013)],
+        [(0, 1, 2, 24, 12, 2013), (2, 4, 1, 24, 20, 2013), (3, 5, 2, 24, 41, 2013)],
+    )
+    assert rows[["team", "player_id", "finale"]].values.tolist() == [[1, 24, 20]]
