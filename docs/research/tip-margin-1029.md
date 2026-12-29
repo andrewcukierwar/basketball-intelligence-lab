@@ -700,8 +700,6 @@ python scripts/tip_margin_score.py "$out/round22.csv" "$ROOT/data/processed/mark
 
 ## Round 23: live turnovers
 
-**Draft pending independent review.**
-
 **0/12 above +0.5.** Six smaller gains, best +0.16622 in 2021–22. Pooled gain −0.00762 (−0.04889 to +0.03456). R23 lost 0.01430 RMSE to R8 pooled and improved in only three seasons. Paired weekly interval for mean squared error reduction vs R8: −0.607 to −0.129. No adoption. Same exposed seasons, missing two prices, and inherited R8 timing limitations. No prices used for forecasts or selection.
 
 | Season | Priced | Close | R8 | R23 | Gain | 95% interval |
@@ -732,6 +730,8 @@ On each date, before absorbing any results, estimate separate team ball-security
 | Surplus | 3.29403 | 3.28288 | 11 |
 
 RMS forecast change 0.530 points, maximum 2.610. Post-lock decomposition on priced games: the turnover adjustment alone cost 0.00234 RMSE vs R8 and the surplus adjustment alone cost 0.00852. These separate comparisons are not additive or new candidates.
+
+Opus 5.6 independently replayed the exact ledger, 2024 prefix, diagnostics, tests and scoring command. It found no blockers to recording the negative result. The reviewer’s separate reconstruction failed on a column error in its own script. Event attribution and the fit were reviewed in code, not independently reconstructed. Cutoff perturbations and the R8 interval were author checks, not reviewer replications.
 
 Model `12b77be3`, lock `586664a7`, SHA-256 `e7cd490b4456ea6b4189ef13a230a1663641a7483d9af20de71d780daf05d48a`.
 
