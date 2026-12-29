@@ -1,0 +1,7 @@
+# #1029 · assignment experiment
+
+Solo `research/t0-independent`, `bbf142ea..7c7e80df`. [Results, threshold calculation and reproduction](../research/tip-margin-1029.md#round-7-matching-projected-scorers-to-defenders). Goal still open: 0/12, largest +0.196, pooled +0.00451; worse than R6 by 0.0013 in the two later seasons together. No adoption. Use R6 for further comparisons. Development prefix byte-identical. Found 26 cross-team conflicts with positive projected minutes (not claims of actual player appearances), skipped their adjustment rather than resolving with hindsight. No prices in fit, no 2026–27 games. Three-day historical lag is not verified delivery. Prior rounds' exposed data and upstream limitations persist.
+
+Opus 5.6 reproduced `31ae81f9`/`7c7e80df`, independently checked temporal cutoffs, role signs, fallback counts and year-forward training. `python -m pytest -q tests/test_tip*.py tests/test_m15_market_audit.py tests/test_market_eval_lineage.py` 74 passed. Changed Python Ruff check/format, both scripts mypy and `git diff --check` passed. Not full CI. No PR or merge.
+
+Next: `source /tmp/bil-t0-env` (`$S/round6.csv`, `$S/round7.csv`), inspect pregame sources for *new* information with broad coverage before more recalibration. One avenue: pre-day defensive shot quality from prior rim contest location and shot distance, including earlier seasons, rather than assignment counts. Don't use revised season totals, market features, current-game appearances, other agents' files or 2026–27. No Muse; Opus 5.6 reviews only. Keep #1029 open.

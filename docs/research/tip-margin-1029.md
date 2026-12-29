@@ -141,3 +141,36 @@ Retrospective and exposed: screened ten sets of stakes terms and three penalties
 PYTHONPATH=src python scripts/tip_stakes.py "$build" "$out/round5.csv" "$out/round6.csv"
 python scripts/tip_margin_score.py "$out/round6.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
+
+## Round 7: matching projected scorers to defenders
+
+**0 of 12 over 0.5.** Retrospective, previously exposed, not adopted. Pooled +0.00451, paired 95% weekly interval [−0.03498, +0.04445]. **Worse after development**: pooled across seasons ending 2025 and 2026, R6 13.6607 → R7 13.6620, while 2020–24 improved by 0.0031. Intervals ignore selection. The development screen compared six options for seasons ending 2020–24. The selected interaction helped on all five; it helped 2024–25 but hurt 2025–26. These last two already had published scores. The seven seasonal wins originate in round two; not evidence of a prospective edge.
+
+| Season | Games | Close | R7 | Gain | Error² reduction still needed¹ |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.725 | 11.897 | -0.172 | 10.98% |
+| 2015–16 | 1,230 | 11.573 | 11.602 | -0.029 | 8.92% |
+| 2016–17 | 1,230 | 12.404 | 12.443 | -0.039 | 8.48% |
+| 2017–18 | 1,230 | 12.230 | 12.409 | -0.179 | 10.64% |
+| 2018–19 | 1,230 | 12.810 | 12.771 | +0.039 | 7.09% |
+| 2019–20 | 1,057 | 12.750 | 12.731 | +0.020 | 7.41% |
+| 2020–21 | 1,080 | 13.580 | 13.667 | -0.087 | 8.40% |
+| 2021–22 | 1,230 | 13.637 | 13.441 | +0.196 | 4.47% |
+| 2022–23 | 1,230 | 12.490 | 12.458 | +0.032 | 7.37% |
+| 2023–24 | 1,230 | 13.572 | 13.500 | +0.072 | 6.24% |
+| 2024–25 | 1,230 | 13.558 | 13.479 | +0.078 | 6.16% |
+| 2025–26 | 1,230 | 13.912 | 13.842 | +0.070 | 6.11% |
+| Pooled | 14,437 | 12.870 | 12.865 | +0.005 | 7.55% |
+
+¹ Fraction of **remaining** mean squared error to remove just to tie the threshold, `1 − ((close_RMSE − 0.5) / R7_RMSE)²`. Need strictly more. This describes the size of the gap, not an irreducible-error estimate.
+
+Historical assignment and box totals from 520 to 3 days before the game describe defensive roles, opponent difficulty, offensive creation and a size proxy. Pair projected T−30 players by size and offensive load versus assignment difficulty. Iteratively normalize the matrix to approximate projected minute shares and subtract a random matching with the same budgets. Home-minus-away differences in six load-weighted assignment statistics predict round-six residuals by ridge regression on earlier seasons (2018–19 onward). There are no verified pre-tip assignments or publication clocks here. No claim that historical matchup records were delivered on this schedule. No market information in the model. One statistic combines the other five, so individual ridge coefficients are not separately interpretable. These later snapshots can include revisions.
+
+Leave 2014–15 through 2018–19 unchanged, skip two clock exceptions and zero the adjustment for 26 games with the same player projected on both teams. No deletion or postgame resolution. Parent scores including any inherited roster error stay in the denominator. The development prefix through 2023–24 exactly matches the full ledger's first 11,979 forecasts. Model `31ae81f9`, scorer `7c7e80df`, SHA-256 `d2d9eeaeca492362c6ce97a792d000a047f21804ca0a1e3b7b921d77c179ee73`.
+
+```sh
+PYTHONPATH=src python scripts/tip_assignments.py "$build" "$ROOT/data/processed" "$out/round6.csv" "$out/round7.csv" --end 2026
+python scripts/tip_margin_score.py "$out/round7.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reproduced the ledger and scores, confirmed the 26 cross-team fallbacks plus both clock conflicts, and perturbed assignment and box counts from 2023-01-08: January 11 was the first date to change. No blockers to recording a negative result.
