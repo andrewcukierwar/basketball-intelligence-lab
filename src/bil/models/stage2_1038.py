@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 from scipy import sparse  # type: ignore[import-untyped]
-from scipy.linalg import cho_factor, cho_solve  # type: ignore[import-untyped]
+from scipy.linalg import solve_triangular  # type: ignore[import-untyped]
 
 from bil.models import skills_1031
 from bil.models import slice_1038 as sl
@@ -193,7 +193,12 @@ class Rapm:
         part[np.diag_indices(len(seen))] += ridge[seen]
         today = self.points - self.gram @ np.r_[np.zeros(self.free), mu]
         right = np.column_stack([today, self.missed])[seen]
-        found = cho_solve(cho_factor(part, overwrite_a=True, check_finite=False), right)
+        # Not scipy's Cholesky, which can fail silently on macOS (#691)
+        lower = np.linalg.cholesky(part)
+        half = solve_triangular(lower, right, lower=True)
+        found = solve_triangular(lower, half, lower=True, trans="T")
+        if not np.allclose(part @ found, right, rtol=1e-6, atol=1e-6 * np.abs(right).max()):
+            raise ArithmeticError("the solution does not satisfy its equations")
         out[False][seen], out[True][seen] = found.T
         return out
 

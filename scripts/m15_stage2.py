@@ -1,11 +1,11 @@
 """Stage 2 of the skills challenger: ratings from all skills and a daily RAPM, and its gates (#1038).
 
-    python scripts/m15_stage2.py {skills,prior,tune,daily,gate1,check,gate2} TABLE UPSTREAM JALEN OUT
+    python scripts/m15_stage2.py {skills,prior,tune,daily,gate1,check,gate2,why} TABLE UPSTREAM JALEN OUT
 
 ``skills`` forecasts 26 skills for everyone listed, ``prior`` learns their worth, ``tune`` picks the
 RAPM on possessions up to 2017-18 and ``daily`` rates everyone on every game day. Only ``gate1``
 (2018-21), ``check`` (2021-24, once, after gate 1) and ``gate2`` look at how they did. The design is
-registered on #1038. No EPM output and no market data is read.
+registered on #1038. ``why`` was added after the score. No EPM output and no market data is read.
 """
 
 from __future__ import annotations
@@ -220,13 +220,17 @@ def daily(upstream: Path, out: Path, last: int = LAST) -> None:
 
 
 def listed(
-    upstream: Path, jalen: Path, root: Path, out: Path, last: int
+    upstream: Path, jalen: Path, root: Path, out: Path, last: int, columns: slice = slice(0, 2)
 ) -> tuple[Table, dict[str, Any]]:
     """Each system's sum by game up to season ``last``, from the T-30 lists alone."""
     db = duckdb.connect()
     with np.load(out / "ratings.npz") as z:
         at = ~np.isnan(z["value"][:, 0])
-        mine = {"player": z["player"][at], "day": z["day"][at], "net": z["value"][at, :2].sum(1)}
+        mine = {
+            "player": z["player"][at],
+            "day": z["day"][at],
+            "net": z["value"][at, columns].sum(1),
+        }
     db.execute("CREATE TABLE mine (player BIGINT, day BIGINT, net DOUBLE)")
     db.register("mine_now", {k: v for k, v in mine.items()})
     db.execute("INSERT INTO mine SELECT player, day, net FROM mine_now")
@@ -286,17 +290,50 @@ def drawn(
     return {k: np.bincount(group, v * size)[draw].sum(1) / n for k, v in square.items()}
 
 
+def why(upstream: Path, jalen: Path, root: Path, out: Path) -> dict[str, Any]:
+    """After gate 1: its loss by part of the season, and that of the prior without the RAPM."""
+    made = {}
+    for name, columns in (("new", slice(0, 2)), ("prior alone", slice(2, 4))):
+        t, _ = listed(upstream, jalen, root, out, max(CHOOSE), columns)
+        y, week, scored = results(upstream, t, CHOOSE)
+        start = int(week[scored].min())
+        for k in ("new", "apex"):
+            x = np.column_stack([t[k], t["at home"], t["rest"]])
+            made[name if k == "new" else k] = (y - sl.head(x, y, week, start, 0, 0.0))[scored]
+    t = {k: v[scored] for k, v in t.items()}
+    opening = np.zeros(len(t["day"]), dtype=bool)
+    for s in CHOOSE:
+        opening |= (t["season"] == s) & (t["day"] < t["day"][t["season"] == s].min() + 60)
+    said: dict[str, Any] = {}
+    for label, some in (("all", opening | True), ("first 60 days", opening), ("later", ~opening)):
+        square = {k: e[some] ** 2 for k, e in made.items()}
+        many = drawn(t["day"][some] // 7, square, np.ones(int(some.sum())))
+        said[label] = {"games": int(some.sum())} | {
+            k: [float(np.sqrt(square[k].mean()) - np.sqrt(square["apex"].mean())),
+                *np.quantile(np.sqrt(many[k]) - np.sqrt(many["apex"]), [0.025, 0.975]).tolist()]
+            for k in ("new", "prior alone")}  # fmt: skip
+    return said
+
+
+def results(
+    upstream: Path, t: Table, seasons: tuple[int, ...]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Margins, weeks and which games are scored."""
+    db = duckdb.connect()
+    p = db.execute(f"""SELECT game_id::BIGINT game, sum(CASE WHEN home THEN 1 ELSE -1 END * pts) margin
+        FROM '{upstream}/logs_2027.parquet' WHERE season_end <= {max(seasons)}
+        GROUP BY 1 ORDER BY 1""").fetchnumpy()
+    if not np.isin(t["game"], p["game"]).all():
+        raise ValueError("games without a result")
+    y = np.asarray(p["margin"])[np.searchsorted(p["game"], t["game"])].astype(float)
+    return y, t["day"] // 7, np.isin(t["season"], seasons)
+
+
 def gate1(
     upstream: Path, jalen: Path, root: Path, out: Path, seasons: tuple[int, ...]
 ) -> dict[str, Any]:
     t, gone = listed(upstream, jalen, root, out, max(seasons))
-    db = duckdb.connect()
-    p = db.execute(f"""SELECT game_id::BIGINT game, sum(CASE WHEN home THEN 1 ELSE -1 END * pts) margin
-        FROM '{upstream}/logs_2027.parquet' GROUP BY 1 ORDER BY 1""").fetchnumpy()
-    if not np.isin(t["game"], p["game"]).all():
-        raise ValueError("games without a result")
-    y = np.asarray(p["margin"])[np.searchsorted(p["game"], t["game"])].astype(float)
-    week, scored = t["day"] // 7, np.isin(t["season"], seasons)
+    y, week, scored = results(upstream, t, seasons)
     if seasons == CHOOSE and scored.sum() != GAMES:
         raise ValueError(f"{scored.sum()} games, not the registered {GAMES}")
     arms = {"new": ("new",), "apex": ("apex",), "blend": ("apex", "new"), "jalen": ("jalen",)}
@@ -421,7 +458,7 @@ def main() -> None:
     parser.add_argument("--repo-root", type=Path, default=thin.ROOT)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument(
-        "mode", choices=("skills", "prior", "tune", "daily", "gate1", "check", "gate2")
+        "mode", choices=("skills", "prior", "tune", "daily", "gate1", "check", "gate2", "why")
     )
     for name in ("table", "upstream", "jalen", "out"):
         parser.add_argument(name, type=Path)
@@ -445,6 +482,8 @@ def main() -> None:
         if not first.exists() or not json.loads(first.read_text())["confirmed"]:
             print("Gate 1 is not confirmed: this describes the prior and decides nothing")
         said = gate2(a.upstream, a.out, a.workers)
+    elif a.mode == "why":
+        said = why(a.upstream, a.jalen, a.repo_root, a.out)
     else:
         if a.mode == "check":
             routes = json.loads((a.out / "gate1.json").read_text())["routes"]
@@ -456,7 +495,7 @@ def main() -> None:
         said = gate1(a.upstream, a.jalen, a.repo_root, a.out, seasons)
         if a.mode == "check":
             said["confirmed"] = [k for k, ok in routes.items() if ok and said["same sign"][k]]
-    if a.mode in ("gate1", "check", "gate2"):
+    if a.mode in ("gate1", "check", "gate2", "why"):
         (a.out / f"{a.mode}.json").write_text(json.dumps(said, indent=1))
     print(json.dumps(said, indent=1))
 
