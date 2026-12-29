@@ -52,7 +52,7 @@ def test_labels_find_players_in_seasons_of_unlike_scoring() -> None:
         value[..., 0], abs=1e-6
     )  # a point more for all is no skill
     assert value[..., 2] == pytest.approx(2 * value[..., 0], abs=1e-6)
-    assert (value * mass[None, :, None]).sum(1) == pytest.approx(0, abs=1e-4)
+    assert (value * mass[:, :, None]).sum(1) == pytest.approx(0, abs=1e-4)
 
 
 def test_a_label_is_the_repositorys_rapm() -> None:
@@ -125,8 +125,8 @@ class Two:
 
 def test_the_search_grows_a_grid_until_the_best_is_inside() -> None:
     grids = (
-        sp.Grid("a", (1.0, 2.0, 4.0), 2.0, 0.25, 1024.0),
-        sp.Grid("b", (1.0, 2.0), 2.0, 1.0, 4.0),
+        sp.Grid("a", **sp.doubling(1.0, 4.0, 0.25, 1024.0)),
+        sp.Grid("b", **sp.doubling(1.0, 2.0, 1.0, 4.0)),
     )
 
     def loss(some: list[Two]) -> list[float]:
@@ -141,6 +141,20 @@ def test_the_search_grows_a_grid_until_the_best_is_inside() -> None:
 
 def test_the_search_ignores_a_gain_too_small_to_mean_anything() -> None:
     best, _ = sp.search(
-        Two(), (sp.Grid("a", (4.0, 8.0), 2.0, 1.0, 16.0),), lambda some: [-1e-4 * s.a for s in some]
+        Two(), (sp.Grid("a", (4.0, 8.0), (), (16.0,)),), lambda some: [-1e-4 * s.a for s in some]
     )
     assert best.a == 4.0
+
+
+def test_possessions_weigh_a_label_even_when_shared_by_two_lineups() -> None:
+    off, dfn = np.array([[1, 2, 3, 4, 5], [1, 2, 3, 4, 6]]), np.array([[7, 8, 9, 10, 11]] * 2)
+    s = sp.season_sums(np.random.default_rng(6).normal(size=(1, 8)), np.ones((1, 3)), np.full(1, 0.5), off, dfn,
+                       np.array([0.25, 0.75]), np.zeros(2, np.int64))  # fmt: skip
+    _, _, mass = sp.label([s], 10.0)
+    assert mass[0].tolist() == pytest.approx([0.5] * 4 + [0.125, 0.375] + [0] * 5)
+    assert mass[1].tolist() == pytest.approx([0] * 6 + [0.5] * 5)
+
+
+def test_doubling_lists_the_grid_and_its_extension() -> None:
+    got = sp.doubling(100.0, 400.0, 25.0, 1600.0)
+    assert got == {"values": (100, 200, 400), "below": (50, 25), "above": (800, 1600)}

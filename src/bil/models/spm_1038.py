@@ -74,7 +74,7 @@ def season_sums(
 
 
 def label(parts: Sequence[Season], pull: float) -> tuple[Index, Array, Array]:
-    """Players, their offense and defense by target, and their weight, over the seasons in ``parts``.
+    """Players, their offense and defense by target, and their possessions, over the seasons in ``parts``.
 
     Each season has its own scoring level. Both sides are centered by possessions.
     """
@@ -82,6 +82,7 @@ def label(parts: Sequence[Season], pull: float) -> tuple[Index, Array, Array]:
     k, c = len(players), CONTEXT - 1
     gram = np.zeros((c + 2 * k, c + 2 * k))
     right = np.zeros((c + 2 * k, parts[0].right.shape[1]))
+    mass = np.zeros((2, k))  # weighted possessions on each side
     for p in parts:
         first = p.gram[0]
         g = p.gram[1:, 1:] - np.outer(first[1:], first[1:]) / first[0]
@@ -90,11 +91,11 @@ def label(parts: Sequence[Season], pull: float) -> tuple[Index, Array, Array]:
         to = np.r_[np.arange(c), c + spot, c + k + spot]
         gram[np.ix_(to, to)] += g
         right[to] += h
-    mass = np.diag(gram)[c:].reshape(2, k).sum(0)
+        mass[:, spot] += np.abs(first[CONTEXT:]).reshape(2, -1)
     ridge = np.r_[np.full(c, 1e-6 * float(np.max(np.diag(gram)[:c])) + 1e-9), np.full(2 * k, pull)]
     gram[np.diag_indices(len(gram))] += ridge
     value = spd(gram, right)[c:].reshape(2, k, -1)
-    value -= (value * mass[None, :, None]).sum(1, keepdims=True) / mass.sum()
+    value -= (value * mass[:, :, None]).sum(1, keepdims=True) / mass.sum(1)[:, None, None]
     return players, value, mass
 
 
@@ -246,9 +247,19 @@ class Mixed:
 class Grid:
     name: str
     values: tuple[Any, ...]
-    step: float = 0.0  # factor between values; none for settings that cannot be extended
-    low: float = 0.0
-    high: float = 0.0
+    below: tuple[Any, ...] = ()  # what the grid may be extended by, nearest first
+    above: tuple[Any, ...] = ()
+
+
+def doubling(low: float, high: float, lowest: float, highest: float) -> dict[str, tuple[Any, ...]]:
+    """Values from ``low`` to ``high`` by factors of two, and the extension on both sides."""
+    steps = [low * 2.0**i for i in range(-40, 41)]
+    slack = 1e-9
+    return {
+        "values": tuple(s for s in steps if low * (1 - slack) <= s <= high * (1 + slack)),
+        "below": tuple(s for s in reversed(steps) if lowest * (1 - slack) <= s < low * (1 - slack)),
+        "above": tuple(s for s in steps if high * (1 + slack) < s <= highest * (1 + slack)),
+    }
 
 
 def search(start: Any, grids: Sequence[Grid], loss: Callable[[list[Any]], list[float]],
@@ -268,25 +279,26 @@ def search(start: Any, grids: Sequence[Grid], loss: Callable[[list[Any]], list[f
         return [known[s] for s in some]
 
     values = {g.name: list(g.values) for g in grids}
+    more = {g.name: (list(g.below), list(g.above)) for g in grids}
     said: dict[str, Any] = {}
     for sweep in range(sweeps):
         before = best
         for g in grids:
-            v = values[g.name]
+            v, (below, above) = values[g.name], more[g.name]
             while True:
                 lost = of([replace(best, **{g.name: a}) for a in v])
                 here = of([best])[0]
                 low = int(np.argmin(lost))
                 pick = v[low] if lost[low] < here - least else getattr(best, g.name)
                 at = v.index(pick)
-                if g.step and at == 0 and v[0] / g.step >= g.low * (1 - 1e-9):
-                    v.insert(0, v[0] / g.step)
-                elif g.step and at == len(v) - 1 and v[-1] * g.step <= g.high * (1 + 1e-9):
-                    v.append(v[-1] * g.step)
+                if at == 0 and below:
+                    v.insert(0, below.pop(0))
+                elif at == len(v) - 1 and above:
+                    v.append(above.pop(0))
                 else:
                     break
             best = replace(best, **{g.name: pick})
-            edge = bool(g.step) and at in (0, len(v) - 1)
+            edge = bool(g.below or g.above) and at in (0, len(v) - 1)
             said[g.name] = {"best": pick, "at a limit": edge,
                             "errors": {str(a): b for a, b in zip(v, lost, strict=True)}}  # fmt: skip
         if best == before:

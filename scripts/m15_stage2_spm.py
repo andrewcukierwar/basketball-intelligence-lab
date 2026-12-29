@@ -52,13 +52,14 @@ class Choice:
 
 
 RIDGES = (0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
+MORE_RIDGES = (0.0003, 0.0001), (3.0, 10.0, 30.0, 100.0)
 SPM_GRIDS = (
     sp.Grid("inputs", ("T", "E")),
     sp.Grid("window", (3, 5, 8, 0)),
-    sp.Grid("pull", (1000.0, 2000.0, 4000.0, 8000.0, 16000.0), 2.0, 125.0, 1_024_000.0),
+    sp.Grid("pull", **sp.doubling(1000.0, 16_000.0, 125.0, 1_024_000.0)),
     sp.Grid("mix", sp.MIXES),
-    sp.Grid("box", RIDGES, 10**0.5, 1e-4, 100.0),
-    sp.Grid("track", RIDGES, 10**0.5, 1e-4, 100.0),
+    sp.Grid("box", RIDGES, *MORE_RIDGES),
+    sp.Grid("track", RIDGES, *MORE_RIDGES),
     sp.Grid("blend", (0.0, 0.25, 0.5, 0.75, 1.0)),
 )
 
@@ -67,7 +68,11 @@ SPM_GRIDS = (
 
 
 def volumes() -> list[tuple[str, str, str | None]]:
-    """How each feature is made from counts: numerator, whose opportunities, and a share's volume."""
+    """How each feature is made from counts: numerator, whose opportunities, and a share's volume.
+
+    A share counts as its excess makes per opportunity of its volume. For guarded twos that is per
+    guarded possession, where the skills use accuracy times all guarded use.
+    """
     pairs = [("two_pct", "two_rate"), ("three_pct", "three_rate"), ("ft_pct", "ft_rate")]
     worth = {"two_pct": 200.0, "three_pct": 300.0, "ft_pct": 100.0}
     assert list(worth) == list(sl.SHARES)
@@ -148,7 +153,7 @@ def jalen_sums(job: tuple[int, Path, Path, Path]) -> None:
     day, of = raw["day"].astype(np.int64), raw["idx"].astype(np.int64)
     # The playoffs of 2013-14 and 2017-18 have no stored week; the last one before them stands in
     week = np.searchsorted(monday, day - (day - 1) % 7, side="right") - 1
-    if (day - monday[week])[raw["reg"]].max() > 6:
+    if week.min() < 0 or (day - monday[week])[raw["reg"]].max() > 6:
         raise ValueError(f"regular-season weeks without a prior in {season}")
     parts, share = [], raw["base"].astype(float)
     for side, ids in ((0, raw["off"]), (1, raw["defn"])):
@@ -204,11 +209,11 @@ class Bench:
     def _rows(self, a: int, b: int, inputs: str, pull: float) -> tuple[sp.Rows, sp.Rows]:
         """One window's regression sums, for offense (box) and defense (box and tracking)."""
         players, value, mass = self.label(a, b, pull)
-        ids, x = self.stats(max(a, SKILLS_FROM) if inputs == "E" else a, b, inputs)
+        ids, x = self.stats(a, b, inputs)
         both, i, j = np.intersect1d(players, ids, return_indices=True)
         return (
-            sp.rows(x[j][:, :BOX], value[0, i], mass[i]),
-            sp.rows(x[j], value[1, i], mass[i]),
+            sp.rows(x[j][:, :BOX], value[0, i], mass[0, i]),
+            sp.rows(x[j], value[1, i], mass[1, i]),
         )
 
     def windows(
@@ -223,7 +228,7 @@ class Bench:
         """What each feature is worth on offense and on defense, before scaling."""
         mix = np.array(c.mix)
         parts = [self.rows(a, b, c.inputs, c.pull)
-                 for a, b in self.windows(season, c.window, START, LABELS_TO)]  # fmt: skip
+                 for a, b in self.windows(season, c.window, SKILLS_FROM if c.inputs == "E" else START, LABELS_TO)]  # fmt: skip
         offense = sp.spm([p[0] for p in parts], c.box) @ mix
         cut = [
             sp.Rows(p[1].weight, p[1].mean[:BOX], p[1].gram[:BOX, :BOX], p[1].right[:BOX])
