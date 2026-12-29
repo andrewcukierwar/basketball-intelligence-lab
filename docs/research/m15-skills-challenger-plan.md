@@ -1,6 +1,6 @@
 # M15 · Plan for the skills challenger (#1038, with #1031 and #1034)
 
-**Plan only. Nothing here is fitted yet.** Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
+**Nothing here is fitted yet.** Delivery 1, the [table of player-games](m15-player-games.md), is built. Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
 
 ## Goal
 
@@ -37,10 +37,10 @@ So a **thin slice through all three stages comes early**, before every part is p
 | Source | From | Live path |
 |---|---|---|
 | Box scores | 1996–97 | Exists |
-| Tracking: touches, passes, contested shots, shots defended at the rim, rebound chances | 2013–14 | **To add.** Same mirror, 482 games of 2026–27 today |
+| Tracking: touches, passes, contested shots, shots defended at the rim, rebound chances | 2013–14 | **Added** ([delivery 1](m15-player-games.md)) |
 | Hustle: deflections, screens, charges, box-outs | 2016–17 | Exists, every morning |
-| Shot clock | Coverage to be audited | Exists, every morning |
-| Matchups: who was guarded, shots allowed, turnovers forced | 2017–18 | **To add** to the same morning fetch |
+| Shot clock | 2013–14, known for over 99.5% of shots in every season. No skill uses it yet | Exists, every morning |
+| Matchups: who was guarded, shots allowed, turnovers forced | 2017–18 | **Added**, in the same fetch |
 
 The daily build stops on a wrong schema and lists missing games in `source_gaps`. Past values were served after the games, so history is **retrospective**.
 
@@ -63,6 +63,7 @@ Each estimate is made on the distance from the league, so that era, opponent and
 `skill = lg_now + (Σ w·[n − d·(lg + opp) + d·Δage] + k·(m − lg_now)) / (Σ w·d + k)`
 
 - `n` and `d` are a past game's count and opportunities, `lg` the league rate then, and `opp` how far the opponent's allowed rate was from it. `opp` uses earlier days only and is shrunk to zero.
+- League rates of several tracking stats drift, and some jumped at the start of 2026–27 ([delivery 1](m15-player-games.md)). For counts per possession the engine therefore also tries `n` divided by the league rate then, times the rate now, instead of the difference. The choice is registered per kind of stat, not per stat.
 - `Δage` moves an old game along the stat's age curve to today's age.
 - `m` is the expected value from age, size, position, draft slot and experience. A rookie starts there.
 - `w` fades by **days or by possessions**, whichever predicts better. Half-life and `k` come from Differential Evolution.
@@ -89,9 +90,9 @@ With the box skills only: a linear prior, a weekly prior-centered RAPM, and cond
 
 1. **Minutes.** `minutes_v2` T−30 projections as they are. A second arm shares out missing players' minutes again under 240, so its effect can be seen alone. Fitting and forecasting use the same projections, never who really played.
 2. **Shots are conserved.** Each player's use of possessions (shots, 0.44 of free throws, turnovers) starts from his skill and moves with who else plays. The minutes-weighted total is held at one full team. When a star sits, his possessions therefore go to named teammates, more to those who already carry a load.
-3. **A larger load changes efficiency.** The *predicted* change in a player's use moves his shooting and turnovers, with slopes learned per stat. Realized use never enters, because players shoot more on nights when they shoot well.
+3. **A larger load changes efficiency.** The *predicted* change in a player's use moves his shooting and turnovers, with slopes learned per stat from **1996–97 onward**, more than 20 seasons. Realized use never enters, because players shoot more on nights when they shoot well. For the seasons before T−30 projections exist (2016–17), the predicted change comes from which teammates took part and from everyone's *earlier* minutes and use, never from the player's own shots that night. Who took part is known only after those old games, so the slopes are also fitted on 2016–17 onward with T−30 minutes, and the two are compared before the long history is used.
 4. **Opponents enter as interactions only:** his rim shots against their rim defense, his threes against their defense of threes, his turnovers against their pressure. Each opponent term is centered, so ordinary defensive strength stays in the opponents' own ratings.
-5. **Back to impact.** Tonight's skills give a new prior `μ′`, and the rating moves by the difference: `β_tonight = β + α·(μ′ − μ)`. What RAPM knows beyond the skills, `β − μ`, stays. `α` has one value for teammates and one for opponents, learned from earlier seasons with a starting value of 1.
+5. **Back to impact.** Tonight's skills give a new prior `μ′`, and the rating moves by the difference: `β_tonight = β + α·(μ′ − μ)`. What RAPM knows beyond the skills, `β − μ`, stays. `α` has one value for teammates and one for opponents, learned from earlier seasons with a starting value of 1. Only `α` needs T−30 lineups, so 2018–19 has two seasons to learn it from. Few seasons for two numbers are acceptable; the slopes do not share that limit.
 6. **Add up** to margin, total and win chance in a small walk-forward game model. Rest, home and season type enter once, in the skills or in this model, not in both.
 
 A first draft passed the new prior through the RAPM instead: `β + (XᵀWX + Λ)⁻¹Λ(μ′ − μ)`. That is the exact answer for a changed long-run prior, but it would cancel most of tonight's change for veterans, whose own record outweighs any prior. It is kept as one comparison arm.
