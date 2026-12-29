@@ -10,6 +10,8 @@ Know, with proof of when, what was said before a game about how much a player wi
 
 Suppose a limit takes 10 minutes from a player 4 points per 100 better than his replacement, and the projection missed all of it. The margin moves by about 0.8 points. If that happens in one game out of ten, margin RMSE falls by roughly **0.003**. That is an **Inferred** estimate, not a measurement. News on limits is worth having for minutes and for single games. It will not close the gap to EPM by itself.
 
+**Step 1 is done:** [players back from injury do not play less than projected if they play, but they play more often](m15-injury-minutes.md).
+
 ## Three steps, each needing its own approval
 
 **1. Use what is already saved. No new source, no job.**

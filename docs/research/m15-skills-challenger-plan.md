@@ -1,6 +1,6 @@
 # M15 · Plan for the skills challenger (#1038, with #1031 and #1034)
 
-Delivery 1, the [table of player-games](m15-player-games.md), is built, and [Stage 1](m15-skills-stage1.md) has passed on 27 of 28 skills. The [thin slice](m15-thin-slice.md) found no gain from conditioning. [Stage 2](m15-stage2.md) failed its gate. A [second design](m15-stage2-spm.md) with SPMs on RAPM labels has a competitive prior, but its ratings also trail APEX's. #1038 stays open for the maintainer; Stage 3 is not built. Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
+Delivery 1, the [table of player-games](m15-player-games.md), is built, and [Stage 1](m15-skills-stage1.md) has passed on 27 of 28 skills. The [thin slice](m15-thin-slice.md) found no gain from conditioning. [Stage 2](m15-stage2.md) failed its gate. A [second design](m15-stage2-spm.md) with SPMs on RAPM labels has a competitive prior, but its ratings also trail APEX's. A [third](m15-game-values.md) learned player values from game margins instead and trails too. #1038 stays open for the maintainer; Stage 3 is not built. Evidence class of the design: **Inferred** from [EPM's published method](epm-methodology.md) where it follows it, otherwise **Original**. All results will be **Experimental**.
 
 ## Goal
 

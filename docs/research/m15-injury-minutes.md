@@ -1,6 +1,6 @@
 # Do players back from injury play less than projected? (#1002, step 1)
 
-**No. If they play, they play about as much as projected. But they play more often than projected.** On 2021–22 to 2023–24, `minutes_v2` gives players on their first chance back 1.6 to 1.9 minutes too few on average. Evidence: **Experimental**, diagnostic, because the old reports carry a published time, not a saved time. The tests were [registered](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1002#issuecomment-8202205125), then [changed once](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1002#issuecomment-8202275644), both before any outcome was looked at. No new source, job or forecast change.
+**No. If they play, they play about as much as projected. But they play more often than projected.** On 2021–22 to 2023–24, `minutes_v2` gives players on their first chance back 1.7 to 2.2 minutes too few on average, and 1.6 to 1.9 too few compared with similar players. Evidence: **Experimental**, diagnostic, because the old reports carry a published time, not a saved time. The tests were [registered](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1002#issuecomment-8202205125), then [changed once](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1002#issuecomment-8202275644), both before any outcome was looked at. No new source, job or forecast change.
 
 ## Result
 
@@ -30,9 +30,9 @@ Each season was corrected by the mean error of earlier seasons, for all groups, 
 | Absolute error of `min_t30` | 2.721 → 2.739, worse | +0.06, +0.45, +0.45, worse |
 | Squared error (added after the result) | 23.47 → 23.33, better | −2.6, −2.7, −4.3, better |
 
-Both are expected. Many of these players sit, so a mean correction moves the forecast away from 0 minutes. Absolute error punishes that, squared error does not. A margin forecast needs the mean, so squared error is the better guide there.
+Many of these players sit, and a mean correction moves their forecast further from 0. Absolute error favors the median; squared error favors the mean, which a margin forecast needs. Better squared error in minutes does not show that margins improve; that was not tested.
 
-**A flat number of minutes is the wrong repair.** The error is in the *chance of playing*. After the result, a split by today's status showed it most for players still questionable (54% projected, 64% played) and those no longer on the report (53% and 61%), less for probable or available (77% and 79%).
+**A flat number of minutes is probably the wrong repair.** The evidence points mainly to a *chance of playing* that is set too low. After the result, a split by today's status showed it most for players still questionable (54% projected, 64% played) and those no longer on the report (53% and 61%), less for probable or available (77% and 79%).
 
 ## What it means
 
