@@ -14,6 +14,7 @@ LEDGER = "7f2052d127e534be846b0e2bab3a2474e9ff9a1c04f88e37f4d40966a1baac22"
 STATE = "f20465ca50a1eec3e7e3879a82bdc5b8e7fa223c6861d2c099e04bbf2c9e96b1"
 ROTATION = "19eebcc8a8e557bd9ec41e65f930b66f5b435051fa3774c2a5493ad78e874522"
 WARMUP = "1e9e8fd1e4c64d862ddd437400e101215b3a70ddd3128380bc8c385ba5184c45"
+SPLIT = "ebf54c26b836da5517c206af17f02975270080b6ab1e3166c2cdfe944d439efc"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -61,6 +62,7 @@ def score(ledger: Path, lines: Path) -> None:
         STATE: "2 / state",
         ROTATION: "3 / regular history",
         WARMUP: "4 / preseason",
+        SPLIT: "5 / split box priors",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
