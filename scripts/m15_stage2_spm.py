@@ -1,0 +1,353 @@
+"""Second design of Stage 2: SPM priors on multi-season RAPM labels, then a daily RAPM (#1038).
+
+    python scripts/m15_stage2_spm.py {sums,spm,prior,tune,daily,games} UPSTREAM JALEN REFERENCE SKILLS OUT
+
+SKILLS is the output of ``m15_stage2.py skills`` and ``prior``. ``sums`` condenses the possessions by
+season, ``spm`` searches the labels and SPMs on 2014-17, ``prior`` compares them on 2017-18 with the
+first design's prior and JALEN's box prior in REFERENCE. Only after that passes do ``tune`` and
+``daily`` make ratings, and only ``games`` looks at margins. The design is registered on #1038.
+No EPM output and no market data is read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import asdict, dataclass, replace
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import m15_stage2 as first
+import m15_thin_slice as thin
+import numpy as np
+
+from bil.models import slice_1038 as sl
+from bil.models import spm_1038 as sp
+from bil.models import stage2_1038 as s2
+
+START, LAST = 1997, 2024
+SKILLS_FROM, LABELS_TO, SPM_FROM, TRACKED = 1998, 2002, 2005, 2014
+CALIBRATE = 5
+SEARCHED, GATE = (2015, 2016, 2017), 2018
+RAPM_FROM, TUNED = 2009, (2015, 2018)
+BOX, TRACK = s2.BOX, len(s2.DEFENSE)
+SHARE_OF_JALEN = 0.9
+Table = dict[str, np.ndarray]
+
+
+@dataclass(frozen=True)
+class Choice:
+    """Settings of the labels and SPMs."""
+
+    inputs: str = "T"
+    window: int = 5  # 0 for all seasons
+    pull: float = 4000.0
+    mix: tuple[float, float, float] = (1.0, 0.0, 0.0)
+    box: float = 0.03
+    track: float = 0.1
+    blend: float = 0.5
+
+
+RIDGES = (0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
+SPM_GRIDS = (
+    sp.Grid("inputs", ("T", "E")),
+    sp.Grid("window", (3, 5, 8, 0)),
+    sp.Grid("pull", (1000.0, 2000.0, 4000.0, 8000.0, 16000.0), 2.0, 125.0, 1_024_000.0),
+    sp.Grid("mix", sp.MIXES),
+    sp.Grid("box", RIDGES, 10**0.5, 1e-4, 100.0),
+    sp.Grid("track", RIDGES, 10**0.5, 1e-4, 100.0),
+    sp.Grid("blend", (0.0, 0.25, 0.5, 0.75, 1.0)),
+)
+
+
+# --- Sums --------------------------------------------------------------------------------------------
+
+
+def volumes() -> list[tuple[str, str, str | None]]:
+    """How each feature is made from counts: numerator, whose opportunities, and a share's volume."""
+    pairs = [("two_pct", "two_rate"), ("three_pct", "three_rate"), ("ft_pct", "ft_rate")]
+    worth = {"two_pct": 200.0, "three_pct": 300.0, "ft_pct": 100.0}
+    assert list(worth) == list(sl.SHARES)
+    out: list[tuple[str, str, str | None]] = [(a, a, b) for a, b in pairs]
+    out += [(k, k, None) for k in sl.COUNTS]
+    out.append(("time", "time", None))
+    for k in s2.DEFENSE:
+        out.append((k, k, None) if isinstance(k, str) else (k[1], k[1], k[0]))
+    return out
+
+
+WORTH = {"two_pct": 200.0, "three_pct": 300.0}
+
+
+def player_totals(r: Table, season: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Players of a season with the numerator and denominator of every feature, league taken off."""
+    at = np.flatnonzero((r["season"] == season) & (r["m"] > 0))
+    ids, who = np.unique(r["player"][at], return_inverse=True)
+
+    def total(v: np.ndarray, use: np.ndarray) -> np.ndarray:
+        return np.bincount(who, np.where(use, v, 0.0), len(ids))
+
+    top, base = [], []
+    for name, _, volume in volumes():
+        if name == "time":
+            top.append(total(r["m"][at], at >= 0))
+            base.append(np.bincount(who, minlength=len(ids)).astype(float))
+            continue
+        n, d = r[f"n_{name}"][at], r[f"d_{name}"][at]
+        ok = ~np.isnan(n) & (np.nan_to_num(d) > 0)
+        league = n[ok].sum() / d[ok].sum() if ok.any() else 0.0
+        top.append(WORTH.get(name, 100.0) * (total(n, ok) - league * total(d, ok)))
+        over = r[f"d_{volume}"][at] if volume else d
+        base.append(total(over, ~np.isnan(over) & (ok | (volume is not None and ok.any()))))
+    return ids, np.column_stack(top), np.column_stack(base)
+
+
+def one_season(job: tuple[int, Path, Path, Path]) -> int:
+    season, upstream, skills, out = job
+    r = dict(np.load(skills / "rows.npz"))
+    with np.load(upstream / "panels" / f"{season - 1}.npz") as z:
+        raw = {k: z[k] for k in ("Y", "off", "defn", "idx", "base", "ctx", "day", "reg")}
+    y = sp.targets(raw["Y"].astype(float))
+    context = raw["ctx"].astype(float)
+    weight = thin.bil_joint.leverage(context)
+    whole = sp.season_sums(context, y, weight, raw["off"].astype(np.int64), raw["defn"].astype(np.int64),
+                           raw["base"].astype(float), raw["idx"].astype(np.int64))  # fmt: skip
+    save: dict[str, Any] = {"players": whole.players, "gram": whole.gram, "right": whole.right}
+    save["ids"], save["top"], save["base"] = player_totals(r, season)
+    if season >= SKILLS_FROM:
+        x = np.load(skills / "x.npy", mmap_mode="r")
+        at = np.flatnonzero((r["season"] == season) & (r["m"] > 0))
+        ids, who = np.unique(r["player"][at], return_inverse=True)
+        poss = r["poss"][at]
+        keep = np.r_[np.arange(BOX), np.arange(BOX + len(s2.OFFENSE), x.shape[1])]
+        value = np.asarray(x[at])[:, keep] * poss[:, None]
+        save["e ids"], save["e base"] = ids, np.bincount(who, poss)
+        save["e top"] = np.column_stack([np.bincount(who, v) for v in value.T])
+        # What the morning's skills say of each possession
+        p = thin.panel(upstream, season, {k: r[k] for k in ("season", "player", "day")})
+        design = s2.design(p, *first.sides(p, np.asarray(x)))
+        save["held"], save["held right"] = s2.moments(design, weight, y[:, 0])
+        save["square"] = float(weight @ y[:, 0] ** 2)
+        some = weight * raw["reg"]
+        save["regular"], save["regular right"] = s2.moments(design, some, y[:, 0])
+        save["regular square"] = float(some @ y[:, 0] ** 2)
+    np.savez(out / f"season-{season}.npz", **save)
+    return season
+
+
+def jalen_sums(job: tuple[int, Path, Path, Path]) -> None:
+    """JALEN's prior of each week, added up over the lineups of a season."""
+    season, upstream, reference, out = job
+    with np.load(reference) as z:
+        players, monday, value = z["players"], z["monday"], z["value"].astype(float)
+    with np.load(upstream / "panels" / f"{season - 1}.npz") as z:
+        raw = {k: z[k] for k in ("Y", "off", "defn", "idx", "base", "ctx", "day", "reg")}
+    day, of = raw["day"].astype(np.int64), raw["idx"].astype(np.int64)
+    # The playoffs of 2013-14 and 2017-18 have no stored week; the last one before them stands in
+    week = np.searchsorted(monday, day - (day - 1) % 7, side="right") - 1
+    if (day - monday[week])[raw["reg"]].max() > 6:
+        raise ValueError(f"regular-season weeks without a prior in {season}")
+    parts, share = [], raw["base"].astype(float)
+    for side, ids in ((0, raw["off"]), (1, raw["defn"])):
+        spot = np.searchsorted(players, ids)
+        if not (players[spot] == ids).all():
+            raise ValueError("players without a prior")
+        parts.append(np.bincount(of, value[week[of][:, None], spot, side].sum(1) * share, len(day)))
+    context = raw["ctx"].astype(float)
+    y, weight = raw["Y"][:, 0].astype(float), thin.bil_joint.leverage(context)
+    x = np.column_stack([np.ones(len(y)), context, parts[0], -parts[1]])
+    save = {}
+    for name, w in (("", weight), ("regular ", weight * raw["reg"])):
+        save[f"{name}gram"], save[f"{name}right"] = s2.moments(x, w, y)
+        save[f"{name}square"] = w @ y**2
+    np.savez(out / f"jalen-{season}.npz", **save)
+
+
+# --- Prior -------------------------------------------------------------------------------------------
+
+
+class Bench:
+    """The sums of all seasons, and priors made from them without looking past a season."""
+
+    def __init__(self, out: Path, last: int) -> None:
+        self.z = {s: dict(np.load(out / f"season-{s}.npz")) for s in range(START, last + 1)}
+        self.whole = {s: sp.Season(z["players"], z["gram"], z["right"]) for s, z in self.z.items()}
+        self.held = {
+            s: sp.Held(z["held"], z["held right"], float(z["square"]))
+            for s, z in self.z.items() if "held" in z
+        }  # fmt: skip
+        self.label = lru_cache(None)(self._label)
+        self.stats = lru_cache(None)(self._stats)
+        self.rows = lru_cache(None)(self._rows)
+
+    def _label(self, a: int, b: int, pull: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return sp.label([self.whole[s] for s in range(a, b + 1)], pull)
+
+    def _stats(self, a: int, b: int, inputs: str) -> tuple[np.ndarray, np.ndarray]:
+        """Players and their features over a window."""
+        names = ("ids", "top", "base") if inputs == "T" else ("e ids", "e top", "e base")
+        z = [self.z[s] for s in range(a, b + 1)]
+        ids, who = np.unique(np.concatenate([p[names[0]] for p in z]), return_inverse=True)
+        top = np.concatenate([p[names[1]] for p in z])
+        base = np.concatenate([p[names[2]] for p in z])
+        base = base if base.ndim == 2 else np.repeat(base[:, None], top.shape[1], 1)
+        n = np.column_stack([np.bincount(who, v) for v in top.T])
+        d = np.column_stack([np.bincount(who, v) for v in base.T])
+        x = np.divide(n, d, out=np.zeros_like(n), where=d > 0)
+        if inputs == "T":
+            x[:, BOX - 1] = 10 * np.log(np.maximum(x[:, BOX - 1], 1.0) / s2.TYPICAL)
+        return ids, x
+
+    def _rows(self, a: int, b: int, inputs: str, pull: float) -> tuple[sp.Rows, sp.Rows]:
+        """One window's regression sums, for offense (box) and defense (box and tracking)."""
+        players, value, mass = self.label(a, b, pull)
+        ids, x = self.stats(max(a, SKILLS_FROM) if inputs == "E" else a, b, inputs)
+        both, i, j = np.intersect1d(players, ids, return_indices=True)
+        return (
+            sp.rows(x[j][:, :BOX], value[0, i], mass[i]),
+            sp.rows(x[j], value[1, i], mass[i]),
+        )
+
+    def windows(
+        self, season: int, window: int, first_season: int, first_end: int
+    ) -> list[tuple[int, int]]:
+        """Windows that end before ``season``; 0 is one window of everything."""
+        if window == 0:
+            return [(first_season, season - 1)]
+        return [(max(first_season, e - window + 1), e) for e in range(first_end, season)]
+
+    def weights(self, c: Choice, season: int) -> tuple[np.ndarray, np.ndarray]:
+        """What each feature is worth on offense and on defense, before scaling."""
+        mix = np.array(c.mix)
+        parts = [self.rows(a, b, c.inputs, c.pull)
+                 for a, b in self.windows(season, c.window, START, LABELS_TO)]  # fmt: skip
+        offense = sp.spm([p[0] for p in parts], c.box) @ mix
+        cut = [
+            sp.Rows(p[1].weight, p[1].mean[:BOX], p[1].gram[:BOX, :BOX], p[1].right[:BOX])
+            for p in parts
+        ]
+        box = np.r_[sp.spm(cut, c.box) @ mix, np.zeros(TRACK)]
+        if season < TRACKED + 2 or c.blend == 0:
+            return offense, box
+        late = [self.rows(a, b, c.inputs, c.pull)[1]
+                for a, b in self.windows(season, c.window, TRACKED, TRACKED)]  # fmt: skip
+        late = [sp.Rows(p.weight, p.mean, p.gram, p.right @ mix[:, None]) for p in late]
+        track = sp.spm(late, c.track, box[:, None])[:, 0]
+        return offense, (1 - c.blend) * box + c.blend * track
+
+    def columns(self, c: Choice, season: int) -> np.ndarray:
+        """The weights as two columns over the lineup sums of the morning's skills."""
+        attack, defend = (len(k) for k in s2.columns(2))
+        offense, defense = self.weights(c, season)
+        out = np.zeros((attack + defend, 2))
+        out[:BOX, 0] = offense
+        out[attack:, 1] = defense
+        return out
+
+    def beta(self, c: Choice, season: int) -> np.ndarray:
+        """Context and the two scales, from up to five earlier seasons."""
+        past = range(max(SPM_FROM, season - CALIBRATE), season)
+        return sp.scales([self.held[t].onto(self.columns(c, t)) for t in past])
+
+    def loss(self, c: Choice, seasons: tuple[int, ...]) -> float:
+        lost = sum(
+            sp.error(self.held[s].onto(self.columns(c, s)), self.beta(c, s)) for s in seasons
+        )
+        return lost / sum(self.held[s].gram[0, 0] for s in seasons)
+
+
+def search_spm(out: Path) -> dict[str, Any]:
+    bench = Bench(out, max(SEARCHED))
+    best, said = sp.search(
+        Choice(), SPM_GRIDS, lambda some: [bench.loss(c, SEARCHED) for c in some]
+    )
+    said = {"best": asdict(best)} | said
+    (out / "spm.json").write_text(json.dumps(said, indent=1))
+    return said
+
+
+def chosen(out: Path) -> Choice:
+    best = json.loads((out / "spm.json").read_text())["best"]
+    return Choice(**(best | {"mix": tuple(best["mix"])}))
+
+
+def compare_priors(skills: Path, out: Path) -> dict[str, Any]:
+    """The prior's gate, on the regular season of 2017-18: JALEN's prior is stored for all its weeks."""
+    bench, c = Bench(out, GATE), chosen(out)
+    past = range(GATE - CALIBRATE, GATE)
+    z = bench.z[GATE]
+    held = sp.Held(z["regular"], z["regular right"], float(z["regular square"]))
+    lost: dict[str, float] = {}
+    size: dict[str, list[float]] = {}
+
+    def add(name: str, calibrate: list[sp.Held], test: sp.Held) -> None:
+        beta = sp.scales(calibrate)
+        lost[name], size[name] = sp.error(test, beta), beta[sp.CONTEXT :].round(3).tolist()
+
+    def ours(name: str, columns: Callable[[int], np.ndarray]) -> None:
+        add(name, [bench.held[t].onto(columns(t)) for t in past], held.onto(columns(GATE)))
+
+    ours("none", lambda t: np.zeros((len(held.gram) - sp.CONTEXT, 0)))
+    ours("new", lambda t: bench.columns(c, t))
+    box, other = replace(c, blend=0.0), replace(c, inputs="E" if c.inputs == "T" else "T")
+    ours("new, box alone", lambda t: bench.columns(box, t))
+    ours("new, other inputs", lambda t: bench.columns(other, t))
+    old, attack = np.load(skills / "prior.npz"), len(s2.columns(2)[0])
+
+    def first_design(t: int) -> np.ndarray:
+        w = old[str(t)][first.FREE :]
+        return np.column_stack(
+            [np.r_[w[:attack], 0 * w[attack:]], np.r_[0 * w[:attack], w[attack:]]]
+        )
+
+    ours("first design", first_design)
+    jalen = {t: dict(np.load(out / f"jalen-{t}.npz")) for t in (*past, GATE)}
+    kept = [sp.Held(jalen[t]["gram"], jalen[t]["right"], float(jalen[t]["square"])) for t in past]
+    z = jalen[GATE]
+    add(
+        "JALEN box prior",
+        kept,
+        sp.Held(z["regular gram"], z["regular right"], float(z["regular square"])),
+    )
+    share = {k: 1 - v / lost["none"] for k, v in lost.items()}
+    jalens = share["JALEN box prior"]
+    said = {
+        "possessions, weighted": float(held.gram[0, 0]), "error of context": lost["none"] / held.gram[0, 0],
+        "share removed": share, "of JALEN's": {k: v / jalens for k, v in share.items()}, "scales": size,
+        "passes": bool(share["new"] > share["first design"] and share["new"] >= SHARE_OF_JALEN * jalens),
+    }  # fmt: skip
+    (out / "prior-gate.json").write_text(json.dumps(said, indent=1))
+    return said
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--repo-root", type=Path, default=thin.ROOT)
+    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("mode", choices=("sums", "spm", "prior", "tune", "daily", "games"))
+    for name in ("upstream", "jalen", "reference", "skills", "out"):
+        parser.add_argument(name, type=Path)
+    a = parser.parse_args()
+    if a.mode == "sums":
+        a.out.mkdir(parents=True)
+        with ProcessPoolExecutor(a.workers) as pool:
+            list(
+                pool.map(one_season, [(s, a.upstream, a.skills, a.out) for s in range(START, LAST)])
+            )
+            some = range(GATE - CALIBRATE, GATE + 1)
+            list(pool.map(jalen_sums, [(s, a.upstream, a.reference, a.out) for s in some]))
+        return
+    if a.mode == "spm":
+        said = search_spm(a.out)
+    elif a.mode == "prior":
+        said = compare_priors(a.skills, a.out)
+    else:
+        raise SystemExit("not built yet")
+    print(json.dumps(said, indent=1))
+
+
+if __name__ == "__main__":
+    main()
