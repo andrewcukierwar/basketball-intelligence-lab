@@ -75,3 +75,27 @@ After the commands above, with the same environment:
 python scripts/tip_state.py "$build" "$ROOT/data/processed" "$out/predictions.csv" "$out/round2.csv" --end 2026
 python scripts/tip_margin_score.py "$out/round2.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
+
+## Rounds 3 and 4: prior player impact × rotation (2026-12-29)
+
+Both **0/12**. These are exposed historical fits. The new component only covers the first four seasons, which lack comparable official injury lists. This limit was chosen **after** screening against observed margins: a half blend hurt in all six seasons ending 2019–24. The weight and target blend were also screened on the reported early seasons. All seven smaller wins and the best gain (+0.186 in 2022) come unchanged from round two. No new T−0 feed or adoption.
+
+| Ending | Close | R2 | R3 regular history | R4 + preseason | R4 gain vs close |
+|---|---:|---:|---:|---:|---:|
+| 2015 | 11.725 | 12.077 | 11.975 | 11.971 | −0.246 |
+| 2016 | 11.573 | 11.660 | 11.606 | 11.601 | −0.028 |
+| 2017 | 12.404 | 12.544 | 12.480 | 12.494 | −0.090 |
+| 2018 | 12.230 | 12.406 | 12.417 | 12.415 | −0.185 |
+| **All 12 pooled** | **12.86988** | **12.89322** | **12.87656** | **12.87686** | **−0.00698** |
+
+The player arm estimates opponent-adjusted player impact from up to 36 earlier months of fractional possession segments (80% actual, 20% shooting-regressed). The 2012–13 panel ends one day early. A boosted tree fits minutes on earlier seasons only. The rotation uses earlier dates only and cannot see same-day trades. Relative minute weights sum to five. The player forecast gets 40%, reduced when the thinner team projects under 200 minutes. Missing ratings default to −2.5.
+
+**Correction:** R3 used prior regular-season boxes only. A supplementary preseason source had no relevant rows. Opus caught this; the default now explicitly skips preseason and reproduces R3 byte for byte. Opening candidate pools covered only about 69% of minutes. R4 is a corrected follow-up after seeing R3, not an independent confirmation. It keeps the same formula but includes dated #938 `stats-mirror-936-v2` boxes and v3 dates before season debut. Six team boxes under 235 minutes were discarded. The remaining 15,725 player rows cover 30 teams in each of six training/scoring years. `--preseason` refuses missing team-opener feature coverage; it does not guarantee every game is recorded. R4 improves three seasons slightly but worsens 2017 enough to offset that.
+
+```sh
+python scripts/tip_rotation.py "$build" "$ROOT/data/processed" "$out/round2.csv" "$out/round3.csv"
+python scripts/tip_rotation.py "$build" "$ROOT/data/processed" "$out/round2.csv" "$out/round4.csv" --preseason
+for n in 3 4; do
+  python scripts/tip_margin_score.py "$out/round$n.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+done
+```
