@@ -32,6 +32,7 @@ TREND_FIRST = 29  # recent less long form of ten rates, none of them defensive
 ARMS = ("base", "defence_ridge", "within_position", "slow_drift", "less_trust", "matchup")
 MATCHUP = ("two_blend", "three_blend", "assignment", "forced_tov", "matchup_fouls", "no_history")
 MATCHUPS = "data/processed/matchups-v2-reviewed"
+EVERY_SEASON = 9999
 INPUTS = ("enrich_v2", "skeleton", "rotation", "logs", "minutes_v2")
 
 
@@ -196,6 +197,25 @@ def swap(arm: str, cfg: Any, put: Callable[[Any, str, Any], None]) -> None:
         raise ValueError(f"unknown arm {arm}")
 
 
+class EveryBirthday:
+    """The builder's connection, reading all birth dates although the replay stops early.
+
+    The age table lists some players from a later season than their first game, so the builder's own
+    cut at the last season would lose the age of players such as Wembanyama.
+    """
+
+    def __init__(self, con: Any) -> None:
+        self.con = con
+
+    def execute(self, sql: str, values: Any = None) -> Any:
+        if "first_season <= ?" in sql:
+            values = [values[0], EVERY_SEASON]
+        return self.con.execute(sql, values) if values is not None else self.con.execute(sql)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.con, name)
+
+
 def replay(cfg: Any, arm: str, last: int, install: Any = swap) -> None:
     """One replay through season end ``last`` into ``cfg.out``, whose inputs are in place."""
     held: list[tuple[Any, str, Any]] = []
@@ -240,6 +260,8 @@ def replay(cfg: Any, arm: str, last: int, install: Any = swap) -> None:
         put(ratings, "step_state_clock", step)
         put(ratings, "extract_snapshot", split)
         put(ratings, "MAX_S", last)
+        run = ratings._replay
+        put(ratings, "_replay", lambda c, con: run(c, EveryBirthday(con)))
         ratings.build_ratings(cfg)
     finally:
         for owner, name, value in reversed(held):

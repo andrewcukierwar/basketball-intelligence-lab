@@ -5,6 +5,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pytest
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import m15_engine_lab as lab  # noqa: E402
 import m15_head_bundle as bundle  # noqa: E402
 import m15_head_cleanup as cleanup  # noqa: E402
+import m15_rating_arms as arms  # noqa: E402
 
 BLOCKS = {
     "box": (0, 44),
@@ -119,3 +121,15 @@ def test_pruning_leaves_no_spread_in_the_matchups():
     held = {k: np.ones((4, 9)) for k in ("off_team", "def_team", "off_player", "def_player")}
     out = cleanup.pruned(held | {"names": []}, match=True, pressure=False)
     assert all(not out[k].any() for k in held) and held["off_team"].all()
+
+
+def test_a_replay_that_stops_early_keeps_every_birthday():
+    with duckdb.connect() as db:
+        db.execute(
+            "CREATE TABLE a AS SELECT * FROM (VALUES (1, 2020), (2, 2025)) t(p, first_season)"
+        )
+        con = arms.EveryBirthday(db)
+        sql = "SELECT p FROM a WHERE p > ? AND first_season <= ? ORDER BY p"
+        assert con.execute(sql, [0, 2024]).fetchall() == [(1,), (2,)]
+        assert con.execute("SELECT p FROM a WHERE first_season <= $1", [2024]).fetchall() == [(1,)]
+        assert con.execute("SELECT count(*) FROM a").fetchall() == [(2,)]
