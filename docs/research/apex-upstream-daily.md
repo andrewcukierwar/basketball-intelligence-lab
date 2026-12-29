@@ -52,7 +52,7 @@ If the fetch fails, the job uses the newest earlier files and says so. `upstream
 | When | What | Time |
 |---|---|---:|
 | After the live runner's first finished pass | Source files, coach release and a whole bundle | 25 to 40 min |
-| 45 minutes before each tip | Minutes, features and forecasts again from the newest injury reports and JALEN pass, with the morning's ratings. Only the due games are sealed | about 3 min |
+| 45 minutes before each tip | Minutes, features and forecasts again from the newest injury reports and JALEN pass, with the morning's ratings. Only the due games are sealed | 2 to 3 min |
 | When starting fives, scratches or the paired JALEN forecast change | The T−0 forecast | seconds |
 
 - **Every group of tips gets its own receipt.** The [receipt rule](../agent-runs/2026-12-28-m15-receipt-admission.md) admits a T−30 receipt signed 25 to 60 minutes before tip. Waves start from 45 down to 29 minutes, so a wave can fail once or twice and still be made again in time, whatever the minute of the tip.
@@ -64,6 +64,8 @@ If the fetch fails, the job uses the newest earlier files and says so. `upstream
 - Receipts are signed in `staging` and copied to `store`, which never replaces a file. Every run first publishes what an earlier run left behind. A game that was not sealed in time stays missing.
 - **Problems** are written once to standard error, which the ops watchdog reads, and kept in the day's `problems.json`. They include every scheduled game that passes 25 minutes without a T−30 receipt or tips without a T−0 receipt, a late signature, a refused receipt, a failed download, and a day without a bundle two hours before its first tip.
 - A wave's bundle and replay are deleted when it ends. Morning bundles, source files and T−0 states go after three days. Receipts, the minutes of each wave and `upstream.json` stay.
+
+**Rehearsal of December 28.** The morning's bundle took 39 minutes beside other builds, at 6.1 GB. The first three waves took 2 minutes 20 seconds each, at up to 5.4 GB, and were signed 42.6 minutes before tip. The first two games got no T−0 receipt: a part of the saved state could not be written. That was fixed during the evening, and the third game was sealed at T−0, 15 minutes before tip.
 
 **What the new inputs change.** The day of December 27 was built twice from the same refresh, without and with the draft class, the combine, and the fresh hustle and shot-clock files. Only 2026–27 moved, apart from four postponed games of 2025–26 that an earlier fix covers (#1002). Over the 477 games of 2026–27, H2 margins moved by 0.17 points on average and 1.7 at most, H2 totals by 0.17 and 1.1, and the blend's margins by 0.09 and 0.9. Whether this is better cannot be said without scoring games of this season, which was not done.
 
