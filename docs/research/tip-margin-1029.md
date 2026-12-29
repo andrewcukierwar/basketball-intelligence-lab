@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 19](#round-19-shared-rating-credit), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 20](#round-20-return-spells), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -591,4 +591,39 @@ Model `0a3d0b0b`, lock `c42f9bf7`, SHA-256 `c442544a679584c4443f4e86206bee9c5cb3
 ```sh
 python scripts/tip_credit.py "$build" "$out/round19.csv"
 python scripts/tip_margin_score.py "$out/round19.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 20: return spells
+
+**0/12 above +0.5.** Seven smaller gains, best +0.18836 in 2021–22. R20 trailed its R8 parent in ten seasons by 0.00492 pooled (paired weekly interval for squared-error reduction −0.199 to −0.059). No adoption. Same two missing prices; exposed seasons, inherited R8 inputs, not verified historical T−0 captures. No prices used for modeling or selection.
+
+| Season | Priced | Close | R8 | R20 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.90322 | -0.17809 | -0.36450 to -0.00369 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60038 | -0.02777 | -0.14438 to 0.08896 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44404 | -0.03971 | -0.18911 to 0.11480 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40434 | -0.17429 | -0.33168 to -0.03900 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76685 | 0.04341 | -0.06617 to 0.14944 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72338 | 0.02683 | -0.10862 to 0.14557 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.70246 | -0.12241 | -0.26646 to 0.01807 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44878 | 0.18836 | 0.07197 to 0.30210 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.46507 | 0.02491 | -0.10049 to 0.15183 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50331 | 0.06864 | -0.08234 to 0.22727 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.48384 | 0.07367 | -0.04345 to 0.19414 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82866 | 0.08377 | -0.02580 to 0.19298 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86812 | 0.00176 | -0.03836 to 0.04170 |
+
+After one to ten missed team games, forecast regulars with ≥5 appearances and ≥20 minutes on average over up to ten appearances that season for the club. An appearance elsewhere ends a spell for subsequent dates. Training excludes December 2007 duplicate-player game `0020700367`. Multiply a boosted probability of returning by separately predicted minutes conditional on playing. Fit the basic (role, games missed) and richer box models through 2013–14. On 29,309 player-games the extra information cut minutes RMSE from 12.1604 to 11.8050.
+
+From 2019–20 compare matched fits on earlier report-era seasons (starting 2018–19), with and without the latest reported team list published **before midnight Eastern starting game day**, for this and the preceding game. Match printed names to the player's last appearance via #936 v3 defense; never use inferred report IDs. Omission isn't clearance. On 19,740 player-games minutes RMSE fell from 11.7645 to 9.3682 and Brier score from 0.17546 to 0.10652, but conditional minutes barely changed (6.4624 to 6.4330).
+
+Convert both differences to home-minus-away points on R11's assumed replacement scale. Fit ridge to earlier seasons' R8 errors with a reset in 2018–19; priors and shrinkage are heuristic. Changes were only 0.174 points RMS. The 2020–21 loss vs R8 (0.03537) followed a −0.49 report coefficient learned from one season. **Post-lock overlap check**, not independently reviewed: excluding the two known clock conflicts, on the same 19,735 rows, earlier-list minutes RMSE was 9.3677 vs 5.7966 for archived `minutes_v2` at T−30 (Brier 0.10649 vs 0.03614). The latter has later information and feeds upstream forecasts; this is not a matched-time experiment or an input to R20.
+
+Opus 5.6 independently reproduced the ledger, diagnostic and scores, rebuilt 54,655 training and evaluation rows, and checked three perturbation dates. All 14,022 matched statuses agreed with source IDs; 183 listed cases missed by name remained unknown. Archived publication times and historical revisions are not independently witnessed.
+
+Model `2757afdc`, lock `aff89c92`, SHA-256 `007fcf67749cc8609ecaaba8d97182d527ce0112eb57e47ef93dfc5c39fa90fe`.
+
+```sh
+python scripts/tip_return.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round20.csv"
+python scripts/tip_margin_score.py "$out/round20.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
