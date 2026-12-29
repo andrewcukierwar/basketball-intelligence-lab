@@ -32,7 +32,7 @@ RAPM_FROM, TUNE = 2009, (2015, 2018)  # possessions kept, and the seasons that s
 LIVES, PULLS = (200.0, 400.0, 800.0), (1000.0, 2000.0, 4000.0, 8000.0)
 EPOCH = 726468  # January 1, 1990 as a proleptic ordinal, the panels' day count
 SPREAD = 13.2  # points: what a game misses by, and so what one unit of doubt about a shift is worth
-TARGET = 2  # of the panel: the mean of actual, luck-adjusted and located points per 100
+TARGET = 2  # of the panel: actual points per 100, half of each shot's result replaced by its expected value
 
 
 def rows(table: Path, upstream: Path, root: Path, stats: tuple[str, ...] = sl.STATS,

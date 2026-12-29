@@ -290,19 +290,21 @@ def drawn(
     return {k: np.bincount(group, v * size)[draw].sum(1) / n for k, v in square.items()}
 
 
-def why(upstream: Path, jalen: Path, root: Path, out: Path) -> dict[str, Any]:
+def why(
+    upstream: Path, jalen: Path, root: Path, out: Path, seasons: tuple[int, ...] = CHOOSE
+) -> dict[str, Any]:
     """After gate 1: its loss by part of the season, and that of the prior without the RAPM."""
     made = {}
     for name, columns in (("new", slice(0, 2)), ("prior alone", slice(2, 4))):
-        t, _ = listed(upstream, jalen, root, out, max(CHOOSE), columns)
-        y, week, scored = results(upstream, t, CHOOSE)
+        t, _ = listed(upstream, jalen, root, out, max(seasons), columns)
+        y, week, scored = results(upstream, t, seasons)
         start = int(week[scored].min())
         for k in ("new", "apex"):
             x = np.column_stack([t[k], t["at home"], t["rest"]])
             made[name if k == "new" else k] = (y - sl.head(x, y, week, start, 0, 0.0))[scored]
     t = {k: v[scored] for k, v in t.items()}
     opening = np.zeros(len(t["day"]), dtype=bool)
-    for s in CHOOSE:
+    for s in seasons:
         opening |= (t["season"] == s) & (t["day"] < t["day"][t["season"] == s].min() + 60)
     said: dict[str, Any] = {}
     for label, some in (("all", opening | True), ("first 60 days", opening), ("later", ~opening)):
