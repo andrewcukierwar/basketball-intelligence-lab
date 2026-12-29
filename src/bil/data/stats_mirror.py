@@ -348,6 +348,44 @@ def defense_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
         yield {**row, "matchup_ms": time, "plausible": plausible}
 
 
+MATCHUPS = {
+    "switches": "switchesOn",
+    "field_goals_made": "matchupFieldGoalsMade",
+    "field_goals_attempted": "matchupFieldGoalsAttempted",
+    "threes_made": "matchupThreePointersMade",
+    "threes_attempted": "matchupThreePointersAttempted",
+    "free_throws_attempted": "matchupFreeThrowsAttempted",
+    "assists": "matchupAssists",
+    "turnovers": "matchupTurnovers",
+    "blocks": "matchupBlocks",
+    "shooting_fouls": "shootingFouls",
+}
+
+
+def matchup_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
+    """``boxscorematchupsv3``: what each player did while one opponent guarded him, from 2017-18.
+
+    A missing field raises: this table feeds a daily build, which must not read a new layout as zeros.
+    """
+    season, name = path.split("/")
+    box = payload.get("boxScoreMatchups") or {}
+    for side, other in (("homeTeam", "awayTeam"), ("awayTeam", "homeTeam")):
+        team = box.get(side) or {}
+        for player in team.get("players") or []:
+            for guard in player.get("matchups") or []:
+                line = guard["statistics"]
+                yield {
+                    "game_id": name.removesuffix(".json"),
+                    "season_end": int(season),
+                    "off_team_id": int(team["teamId"]),
+                    "def_team_id": int(box[other]["teamId"]),
+                    "off_player_id": int(player["personId"]),
+                    "def_player_id": int(guard["personId"]),
+                    "possessions": float(line["partialPossessions"]),
+                    **{key: int(line[field]) for key, field in MATCHUPS.items()},
+                }
+
+
 def season_rows(path: str, payload: dict[str, Any]) -> Iterator[Row]:
     """A season dashboard (hustle, shot dashboard): one row per player and season type, totals."""
     season, name = path.split("/")
@@ -403,6 +441,7 @@ TABLES: dict[str, tuple[str, Callable[[str, dict[str, Any]], Iterator[Row]]]] = 
     "schedule": ("scheduleleaguev2", schedule_rows),
     "tracking": ("boxscoreplayertrackv3", tracking_rows),
     "defense": ("boxscoredefensivev2", defense_rows),
+    "matchups": ("boxscorematchupsv3", matchup_rows),
     "hustle": ("hustlestatsboxscore", hustle_rows),
     "hustle_season": ("leaguehustlestatsplayer", season_rows),
     "ptshot_season": ("leaguedashplayerptshot", season_rows),
