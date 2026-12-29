@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 20](#round-20-return-spells), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 21](#round-21-coaching-matchups), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -626,4 +626,37 @@ Model `2757afdc`, lock `aff89c92`, SHA-256 `007fcf67749cc8609ecaaba8d97182d527ce
 ```sh
 python scripts/tip_return.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round20.csv"
 python scripts/tip_margin_score.py "$out/round20.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+## Round 21: coaching matchups
+
+**0/12 above +0.5.** Seven smaller gains, best +0.19309 in 2021–22. Pooled gain +0.00672 (−0.03306 to +0.04670). Versus R8 the gain was under 0.00004, with seven seasons better but both last seasons worse. Opus's paired weekly interval for mean squared error reduction vs R8 was −0.010 to +0.012. No adoption. Same two unpriced games as R8, and the same exposure, inherited inputs and lack of witnessed T−0 captures. No prices used for fitting or selection.
+
+| Season | Priced | Close | R8 | R21 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89711 | -0.17198 | -0.35680 to -0.00012 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.59985 | -0.02724 | -0.14347 to 0.08851 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44363 | -0.03931 | -0.18900 to 0.11506 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40626 | -0.17621 | -0.33384 to -0.04095 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76606 | 0.04420 | -0.06536 to 0.15008 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72363 | 0.02658 | -0.10901 to 0.14540 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66746 | -0.08741 | -0.22708 to 0.04733 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44406 | 0.19309 | 0.07707 to 0.30575 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45538 | 0.03460 | -0.09291 to 0.16244 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50473 | 0.06723 | -0.08618 to 0.22673 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47689 | 0.08062 | -0.03458 to 0.19880 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82853 | 0.08390 | -0.02378 to 0.19241 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86316 | 0.00672 | -0.03306 to 0.04670 |
+
+Project each team's coach from its previous regular game **within the season**, never from today's game-night record. When unavailable use club history only. Across 26,498 games including warmup, 162 team-games had no coach ID. Only 210 adjacent within-season changes were observed, including temporary replacements; a change cannot be detected until the following game. Later corrections to the archived history are possible.
+
+Estimate opponent style from earlier games: three-point and free-throw attempts per field-goal attempt, turnovers per estimated possession, offensive rebound share and estimated pace. Center against evolving league rates. After all games on each date, update club, coach and coach-club sums of styles, forecast errors (capped at ±30) and their products. Score similarity using centered cross-products with a two-year half-life. The three terms are club response, coach-at-this-club minus club, and coach at **other** clubs only. Fit ridge on earlier seasons starting in 2005–06, with a six-year half-life. Errors before 2014–15 come from a simple club rating with site and back-to-back effects; later ones use R8. Scales, step sizes and shrinkage are assumptions.
+
+On all 14,439 forecasts, RMSE was 12.862750 with club alone, 12.862708 adding within-club coaching, and 12.862713 adding prior clubs. The cross-club term had nonzero values in 10,978 games but added no measurable benefit. Full changes vs R8 were 0.0282 points RMS, maximum 0.1741. Opus 5.6 independently rebuilt the features and season fits, reproduced the ledger and scores, and checked three date perturbations.
+
+Model `7e4b346d`, lock `8e20069f`, SHA-256 `11e2c1cf10d28b6bd1062e70fb895febbd4c4540c1b91646006932c32c9ccff9`.
+
+```sh
+python scripts/tip_coach.py "$build" "$ROOT/data/processed" "$out/round8-schedule.csv" "$out/round21.csv"
+python scripts/tip_margin_score.py "$out/round21.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
 ```
