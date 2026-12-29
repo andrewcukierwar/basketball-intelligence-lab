@@ -1,11 +1,12 @@
 """Second design of Stage 2: SPM priors on multi-season RAPM labels, then a daily RAPM (#1038).
 
-    python scripts/m15_stage2_spm.py {sums,spm,prior,tune,daily,games} UPSTREAM JALEN REFERENCE SKILLS OUT
+    python scripts/m15_stage2_spm.py {sums,spm,prior,tune,daily,games,why} UPSTREAM JALEN REFERENCE SKILLS OUT
 
 SKILLS is the output of ``m15_stage2.py skills`` and ``prior``. ``sums`` condenses the possessions by
 season, ``spm`` searches the labels and SPMs on 2014-17, ``prior`` compares them on 2017-18 with the
 first design's prior and JALEN's box prior in REFERENCE. Only after that passes do ``tune`` and
-``daily`` make ratings, and only ``games`` looks at margins. The design is registered on #1038.
+``daily`` make ratings, and only ``games`` looks at margins. ``why`` was added after
+the score and decides nothing. The design is registered on #1038.
 No EPM output and no market data is read.
 """
 
@@ -566,7 +567,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=thin.ROOT)
     parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("mode", choices=("sums", "spm", "prior", "tune", "daily", "games"))
+    parser.add_argument("mode", choices=("sums", "spm", "prior", "tune", "daily", "games", "why"))
     for name in ("upstream", "jalen", "reference", "skills", "out"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
@@ -588,6 +589,13 @@ def main() -> None:
     elif a.mode == "daily":
         daily(a.upstream, a.skills, a.out)
         return
+    elif a.mode == "why":
+        said = {
+            k: first.why(a.upstream, a.jalen, a.repo_root, a.out, v)
+            for k, v in WINDOWS.items()
+            if k != "both"
+        }
+        (a.out / "why.json").write_text(json.dumps(said, indent=1))
     else:
         said = games(a.upstream, a.jalen, a.repo_root, a.out)
     print(json.dumps(said, indent=1))

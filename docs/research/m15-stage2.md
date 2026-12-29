@@ -1,5 +1,7 @@
 # Stage 2 of the skills challenger: its ratings do not match APEX's (#1038)
 
+> **Superseded.** The maintainer kept #1038 open and asked for a design closer to the plan: [second design](m15-stage2-spm.md). Two corrections: the target here was actual points with half of each shot's result replaced by its expected value, not a mean of three targets as registered, so free-throw luck was not adjusted. And the prior's +0.195 below is against APEX's full ratings, not its prior.
+
 **The challenger fails gate 1 and stops.** In the same small game model, with the same T−30 minutes, its ratings miss margins by 0.062 more than APEX's [+0.017, +0.110] on 3,619 games. The bar was +0.02. Mixed with APEX's ratings they gain 0.001 [−0.012, +0.010]; the bar was 0.02. Evidence class: **Experimental**, retrospective. Design and settings were [registered](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1038#issuecomment-8199562527) before any score. No EPM output or market data was read.
 
 ## Gate 1
