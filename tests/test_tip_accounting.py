@@ -82,3 +82,36 @@ def test_incomplete_or_inconsistent_sides(model, games):
         f.loc[0, key] = value
         with pytest.raises(ValueError, match="calendar"):
             model.states(f)
+
+
+def test_playoff_rows_affect_history_not_ridge_labels(model, games):
+    games.loc[games.gid < 8, "year"] = 2014
+    games["postseason"] = games.gid.isin([6, 7])
+    f = model.forecasts(games)
+    assert f.game_id.astype(int).tolist() == [8, 9]
+    games.loc[games.postseason, "points"] = 999
+    pd.testing.assert_frame_equal(model.forecasts(games), f)
+    games.loc[games.gid == 6, "three"] = 44.0
+    g = model.forecasts(games)
+    assert not np.allclose(f.split, g.split)
+    games.loc[0, "postseason"] = True
+    with pytest.raises(ValueError, match="postseason"):
+        model.forecasts(games)
+
+
+def test_carryover_only_learns_after_date(model):
+    f = pd.DataFrame(
+        dict(
+            day=[1, 1, 2, 3],
+            margin=[2.0, -5.0, 4.0, 1.0],
+            anchor=1.0,
+            split=3.0,
+            with_playoffs=[5.0, 1.0, 4.0, 3.0],
+        )
+    )
+    early = model.carryover(f)
+    assert early[:2].tolist() == [2.0, 0.0]
+    f.loc[0, "margin"] = 50.0
+    later = model.carryover(f)
+    np.testing.assert_array_equal(early[:2], later[:2])
+    assert later[2] > early[2] and later[3] == early[3] == 1.0

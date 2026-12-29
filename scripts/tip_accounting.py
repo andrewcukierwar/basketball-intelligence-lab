@@ -15,23 +15,24 @@ from tip_network import PARENT
 ACCOUNTS = ["plays", "extra", "two", "three", "line"]
 
 
-def history(build: Path, end: int) -> pd.DataFrame:
+def history(build: Path, end: int, playoffs: bool = False) -> pd.DataFrame:
     if not 2015 <= end <= 2026:
         raise ValueError("historical seasons only")
     with duckdb.connect() as db:
         f = db.execute(
             """
         with boxes as (
-          select season_end as year,game_date::date as day,game_id gid,team_id team,
+          select season_end as year,game_date::date as day,game_id gid,team_id team,is_playoffs as postseason,
             if(count(home)=count(*) and min(home)=max(home),min(home),null) as host,
             sum(pts) as box_points, round((sum(m)-240)/25) as ot,
             sum(fga+tov-oreb)+0.44*sum(fta) as plays, sum(oreb-tov) as extra,
             sum(2*(fgm-fg3m)-(fga-fg3a)) as two, sum(3*fg3m-fg3a) as three,
             sum(ftm)-0.44*sum(fta) as line
-          from read_parquet(?) where not is_playoffs and season_end between 1997 and ? group by all
+          from read_parquet(?) where season_end between 1997 and ?
+          and (not is_playoffs or (? and season_end < ?)) group by all
         ), schedule as (
           select s as year,d::date as day,g as gid,t as team,hm,neutral,pts
-          from read_parquet(?) where not po and s between 2015 and ?
+          from read_parquet(?) where s between 2015 and ? and (not po or (? and s < ?))
         ) select boxes.*,if(year<2015,host,hm) as home,if(year<2015,false,neutral) as neutral,
             if(year<2015,box_points,pts) as points
           from boxes left join schedule using(year,day,gid,team) order by day,gid,home desc
@@ -39,14 +40,27 @@ def history(build: Path, end: int) -> pd.DataFrame:
             [
                 str(build / "logs_2027.parquet"),
                 end,
+                playoffs,
+                end,
                 str(build) + "-replay/apex_v3_calendar_2027.parquet",
+                end,
+                playoffs,
                 end,
             ],
         ).df()
-    if (f.year < 2015).sum() != 2 * 21107 or not np.allclose(
+    if ((f.year < 2015) & ~f.postseason).sum() != 2 * 21107 or not np.allclose(
         f[ACCOUNTS].sum(axis=1, skipna=False), f.box_points, rtol=0, atol=1e-7
     ):
         raise ValueError("incomplete historical accounting")
+    if playoffs:
+        post = f[f.postseason].groupby("year").day
+        regular = f[~f.postseason].groupby("year").day
+        if (
+            set(post.groups) != set(range(1997, end))
+            or (post.min() <= regular.max().reindex(post.groups)).any()
+            or (post.max() >= regular.min().shift(-1).reindex(post.groups)).any()
+        ):
+            raise ValueError("missing or overlapping postseason")
     return f
 
 
@@ -129,6 +143,13 @@ def states(f: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 def forecasts(f: pd.DataFrame) -> pd.DataFrame:
     x, expected, _ = states(f)
+    if "postseason" in f:
+        mask = f.postseason.to_numpy(dtype=bool)
+        if not np.array_equal(mask[::2], mask[1::2]):
+            raise ValueError("inconsistent postseason flag")
+        # Only the daily ratings see playoffs. Both fit and output remain regular season.
+        x, expected = x[~mask[::2]], expected[~mask[::2]]
+        f = f.loc[~mask]
     g = f.iloc[::2]
     result = g[["day", "year"]].copy()
     result.insert(0, "game_id", g.gid.astype(str).str.zfill(10))
@@ -161,17 +182,43 @@ def integrate(f: pd.DataFrame) -> np.ndarray:
     return np.asarray(pred)
 
 
-def replay(build: Path, parent: Path, end: int) -> pd.DataFrame:
+def carryover(f: pd.DataFrame) -> np.ndarray:
+    """One slope on the incremental forecast from adding earlier playoff histories."""
+    if not f.day.is_monotonic_increasing or f.day.isna().any():
+        raise ValueError("unordered dates")
+    delta = (f.with_playoffs - f.split).to_numpy(float)
+    errors = (f.margin - f.anchor).to_numpy(float)
+    # Half transfer a priori; R8 could already include some of the same information.
+    precision = (13 / 0.35) ** 2
+    numerator = 0.5 * precision
+    result = f.anchor.to_numpy(float, copy=True)
+    for rows in f.groupby("day", sort=False).indices.values():
+        z = delta[rows]
+        result[rows] += z * (numerator / precision)
+        precision += z @ z
+        numerator += z @ errors[rows]
+    return np.asarray(result)
+
+
+def replay(build: Path, parent: Path, end: int, playoffs: bool = False) -> pd.DataFrame:
     if hashlib.sha256(parent.read_bytes()).hexdigest() != PARENT:
         raise ValueError("expected schedule-corrected round 8")
     base = pd.read_csv(parent, dtype={"game_id": str}, parse_dates=["day"])
     base = base[base.year <= end].reset_index(drop=True)
-    f = forecasts(history(build, end))
+    games = history(build, end, playoffs)
+    f = forecasts(games.loc[~games.postseason])
     for key in ["game_id", "day", "year", "margin"]:
         if not np.array_equal(f[key], base[key]):
             raise ValueError(f"calendar mismatch: {key}")
     f["anchor"] = base.candidate
-    f["candidate"] = integrate(f)
+    if playoffs:
+        extended = forecasts(games)
+        if not extended.game_id.equals(f.game_id):
+            raise ValueError("misaligned regular season")
+        f["with_playoffs"] = extended.split
+        f["candidate"] = carryover(f)
+    else:
+        f["candidate"] = integrate(f)
     return f
 
 
@@ -180,7 +227,12 @@ if __name__ == "__main__":
     for arg in ("build", "parent", "output"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--end", type=int, choices=[2024, 2026], default=2026)
+    parser.add_argument(
+        "--playoffs",
+        action="store_true",
+        help="R25: include earlier playoff games in team ratings only",
+    )
     args = parser.parse_args()
-    replay(args.build, args.parent, args.end).to_csv(
+    replay(args.build, args.parent, args.end, args.playoffs).to_csv(
         args.output, index=False, float_format="%.9f", mode="x"
     )
