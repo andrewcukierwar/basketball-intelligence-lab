@@ -129,6 +129,7 @@ DESIGNS |= {
         lead, penalties={**lead.penalties, "position": (30e3, 30e3), "crossed": (60e3, 60e3)}
     ),
     "no_all_pm": replace(asym, without=ALL_PLUS_MINUS),
+    "no_all_pm_noise": replace(asym, without=ALL_PLUS_MINUS, noise=1.25),  # for the full engine
     "asym_teams": replace(asym, teams=5e3),
     "no_all_pm_teams": replace(asym, without=ALL_PLUS_MINUS, teams=5e3),
 }  # fmt: skip
@@ -153,6 +154,28 @@ DESIGNS |= {
     "free_all_no_matchup": replace(
         everything, penalties={k: v for k, v in everything.penalties.items() if k != "matchup"}
     ),
+}
+
+
+# Round five: a curved prior, on the sums of ``m15_curved_sums.py`` only.
+DESIGNS |= {
+    f"curved_{int(r / 1e3)}": replace(free, penalties={**free.penalties, "curved": (r, 1.4 * r)})
+    for r in (30e3, 100e3, 300e3, 1000e3)
+}
+DESIGNS |= {
+    f"curved_all_{int(r / 1e3)}": replace(
+        everything, noise=1.0, penalties={**everything.penalties, "curved": (r, 1.4 * r)}
+    )
+    for r in (100e3, 300e3)
+}
+
+# Round six: hinges on box, age and tracking inputs only, off where an input is missing.
+DESIGNS |= {
+    f"{k}_curved_{int(r / 1e3)}": replace(
+        DESIGNS[k], penalties={**DESIGNS[k].penalties, "curved": (r, 1.4 * r)}
+    )
+    for k in ("no_all_pm", "asym_pos_matchup")
+    for r in (200e3, 600e3, 2000e3)
 }
 
 
@@ -302,6 +325,16 @@ class Filter:
         self.cov = self.cov - gain.T @ gain
 
 
+def bend(x: np.ndarray, hinges: Any) -> np.ndarray:
+    """The inputs with their hinges beside them."""
+    z = (x[:, : len(hinges["mean"])] - hinges["mean"]) @ hinges["slope"] + hinges["at"]
+    out = np.maximum(0, z) - hinges["level"]
+    # An input that nobody has yet (tracking before 2013-14) says nothing, so its hinges are off.
+    absent = ~x[:, : len(hinges["mean"])].any(axis=0)
+    out[:, (hinges["slope"][absent] != 0).any(axis=0)] = 0.0
+    return np.concatenate([x, out], axis=1)
+
+
 def replay(folder: Path, name: str) -> dict[str, Any]:
     d = DESIGNS[name]
     said = json.loads((folder / "weeks.json").read_text())
@@ -309,6 +342,7 @@ def replay(folder: Path, name: str) -> dict[str, Any]:
     k = max(hi for _, hi in blocks.values())
     grams = np.load(folder / "gram.npy", mmap_mode="r")
     moments = np.load(folder / "moment.npy", mmap_mode="r")
+    hinges = dict(np.load(folder / "hinges.npz")) if (folder / "hinges.npz").exists() else None
     prior, state = Prior(d, blocks, k), Filter(d)  # type: ignore[arg-type]
     mix, noise = reading()
     noise *= d.noise
@@ -332,6 +366,8 @@ def replay(folder: Path, name: str) -> dict[str, Any]:
                 z["gram"].astype(float),
                 z["moment"],
             )
+        if hinges is not None:
+            x = bend(x, hinges)
         start = np.concatenate([np.zeros((F, 3)), x @ total[:k], x @ total[k:]])
         state.enter(who, x[:, blocks["box"][1] - 1])
         cols, m = state.at(who), len(who)
