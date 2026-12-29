@@ -35,6 +35,7 @@ LINKS = "624c0eca7ae36d6c33a2bd8e60cbb1024acdf4cce705d91e5f0e57d2c030ec6f"
 TAKEAWAY = "e7cd490b4456ea6b4189ef13a230a1663641a7483d9af20de71d780daf05d48a"
 ACCOUNTING = "2f7b7a8d884ff725f371031bbfe43d1f69b47ed866832fe91764d601aeda6d24"
 CARRYOVER = "dec56a83572fc388e5171d3a331dd818d62346e1fe80756a310d5fe94bfafbf4"
+PERSISTENCE = "fafe5edc1f0ebb27cd10d658d707af984d1b67aa9b6a70c18dac6747159d7464"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
@@ -105,6 +106,7 @@ def score(ledger: Path, lines: Path) -> None:
         TAKEAWAY: "23 / live turnovers",
         ACCOUNTING: "24 / integrated scoring accounts",
         CARRYOVER: "25 / playoff carryover",
+        PERSISTENCE: "26 / learned persistence",
     }
     if digest not in names:
         raise ValueError("not the locked #1029 forecasts")
