@@ -133,3 +133,20 @@ def test_swapped_ledger_fails_before_loading_lines(tmp_path):
     fake.write_bytes(b"changed")
     with pytest.raises(ValueError, match="locked"):
         score["score"](fake, tmp_path / "nonexistent")
+
+
+def test_state_arm_uses_same_paired_gate():
+    score = runpy.run_path(str(scripts / "tip_margin_score.py"))
+    games = pd.DataFrame(
+        dict(
+            day=pd.to_datetime(["2016-11-11", "2016-11-12"]),
+            margin=[5.0, -1.0],
+            close=[2.0, 2.0],
+            candidate=[5.0, 1.0],
+            anchor=0.0,
+            physical=1.0,
+        )
+    )
+    result = score["compare"](games)
+    assert result["gain"] == pytest.approx(3 - np.sqrt(2))
+    assert result["passed"] and "ceiling" not in result

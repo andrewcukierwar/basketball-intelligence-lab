@@ -11,19 +11,20 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 LEDGER = "7f2052d127e534be846b0e2bab3a2474e9ff9a1c04f88e37f4d40966a1baac22"
+STATE = "f20465ca50a1eec3e7e3879a82bdc5b8e7fa223c6861d2c099e04bbf2c9e96b1"
 LINES = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
 def compare(games: pd.DataFrame) -> dict[str, float]:
-    arms = ["close", "candidate", "prior", "reference", "team"]
+    state = "anchor" in games
+    arms = ["close", "candidate"] + (
+        ["anchor", "physical"] if state else ["prior", "reference", "team"]
+    )
     squared = games[arms].sub(games.margin, axis=0).pow(2)
     if not len(games) or not np.isfinite(squared).all().all():
         raise ValueError("empty or invalid pairs")
     rms = np.sqrt(squared.mean())
     gain = float(rms["close"] - rms["candidate"])
-    revised = games.delta.abs() > 1e-8
-    # Upper bound for any edit confined to these same games. No refit.
-    ceiling = rms["close"] - np.sqrt(squared.candidate.mask(revised, 0.0).mean())
     # Whole Monday weeks, identical draws for the two arms, weighted by games.
     weeks = squared[["close", "candidate"]].groupby(games.day.dt.to_period("W-SUN"))
     weights = np.random.default_rng(1029).multinomial(
@@ -31,20 +32,26 @@ def compare(games: pd.DataFrame) -> dict[str, float]:
     )
     draws = np.sqrt(weights @ weeks.sum().to_numpy() / (weights @ weeks.size().to_numpy())[:, None])
     lo, hi = np.quantile(draws[:, 0] - draws[:, 1], [0.025, 0.975])
-    return {
+    result = {
         "n": len(games),
-        "revised": int(revised.sum()),
         **rms.to_dict(),
         "gain": gain,
         "lo": float(lo),
         "hi": float(hi),
-        "ceiling": float(ceiling),
         "passed": gain > 0.5,
     }
+    if not state:
+        revised = games.delta.abs() > 1e-8
+        # Upper bound for any edit confined to these same games. No refit.
+        result["ceiling"] = float(
+            rms["close"] - np.sqrt(squared.candidate.mask(revised, 0.0).mean())
+        )
+        result["revised"] = int(revised.sum())
+    return result
 
 
 def score(ledger: Path, lines: Path) -> None:
-    if hashlib.sha256(ledger.read_bytes()).hexdigest() != LEDGER:
+    if hashlib.sha256(ledger.read_bytes()).hexdigest() not in (LEDGER, STATE):
         raise ValueError("not the locked #1029 forecasts")
     games = pd.read_csv(ledger, dtype={"game_id": str}, parse_dates=["day"])
     if hashlib.sha256(lines.read_bytes()).hexdigest() != LINES:
