@@ -158,3 +158,18 @@ def test_possessions_weigh_a_label_even_when_shared_by_two_lineups() -> None:
 def test_doubling_lists_the_grid_and_its_extension() -> None:
     got = sp.doubling(100.0, 400.0, 25.0, 1600.0)
     assert got == {"values": (100, 200, 400), "below": (50, 25), "above": (800, 1600)}
+
+
+def test_all_mixes_at_once_are_the_same_as_one_by_one() -> None:
+    rng = np.random.default_rng(7)
+    s = made(rng, rng.normal(0, 3, (2, 25)), 3000, 100.0)
+    mu = rng.normal(0, 2, 50)
+    whole = sp.Mixed(25, 100.0)
+    whole.gram, whole.right = s.gram.copy(), s.right.copy()
+    many = whole.solve(mu, 300.0, 900.0, 2.0, sp.MIXES)
+    for i, mix in enumerate(sp.MIXES):
+        one = sp.Mixed(25, 100.0)
+        one.gram, one.right = s.gram.copy(), np.repeat((s.right @ mix)[:, None], 3, 1)
+        assert many[9:, i] == pytest.approx(
+            one.solve(mu, 300.0, 900.0, 2.0, [(1.0, 0.0, 0.0)])[9:, 0], abs=1e-6
+        )

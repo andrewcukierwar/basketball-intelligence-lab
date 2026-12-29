@@ -366,11 +366,18 @@ class Replay:
         self.ids = np.unique(self.r["player"][late])
         self.number = np.full(len(self.x) + 1, len(self.ids))
         self.number[:-1][late] = np.searchsorted(self.ids, self.r["player"][late])
-        self.key = self.r["player"] * 100_000 + self.r["day"]
+        with np.load(skills / "rows.npz") as z:
+            listed = ~np.isnan(z["min_t30"])
+        # Who took part without being on the T-30 list is known a day later
+        self.key = self.r["player"] * 100_000 + self.r["day"] + ~listed
         self.rapm = sp.Mixed(len(self.ids) + 1, life)
 
     def mu(self, day: int, season: int) -> np.ndarray:
-        """This season's prior for everybody. An absent player's last skills are valued with its weights."""
+        """This season's prior for everybody, from what was known before the games of ``day``.
+
+        Skills of the day itself count only for players on the T-30 lists, which begin in 2016-17. An
+        absent player's last skills are valued with this season's weights.
+        """
         spot = np.searchsorted(self.key, self.ids * 100_000 + day, side="right") - 1
         known = (spot >= 0) & (self.r["player"][spot] == self.ids)
         out = np.zeros((2, len(self.ids) + 1))
@@ -434,7 +441,7 @@ def tune(upstream: Path, skills: Path, out: Path, workers: int) -> dict[str, Any
 
     with ProcessPoolExecutor(workers) as pool:
         best, said = sp.search(sp.Settings(), RAPM_GRIDS, loss)
-    said = {"best": asdict(best)} | said
+    said = {"best": asdict(best), "settings evaluated, mixes included": len(known)} | said
     (out / "rapm.json").write_text(json.dumps(said, indent=1))
     return said
 
@@ -467,7 +474,7 @@ WINDOWS = {
     "both": tuple(range(2019, 2025)),
 }
 ARMS = {"new": ("new",), "apex": ("apex",), "blend": ("apex", "new"), "jalen": ("jalen",)}
-BAR = 0.02
+BAR, GAMES = 0.02, 3943
 
 
 def calibration(y: np.ndarray, f: np.ndarray, week: np.ndarray) -> dict[str, Any]:
@@ -495,6 +502,9 @@ def games(upstream: Path, jalen: Path, root: Path, out: Path) -> dict[str, Any]:
     t, gone = first.listed(upstream, jalen, root, out, LAST)
     y, week, _ = first.results(upstream, t, WINDOWS["both"])
     scored = np.isin(t["season"], WINDOWS["both"])
+    for label, count in (("2018-21", first.GAMES), ("2021-24", GAMES)):
+        if np.isin(t["season"], WINDOWS[label]).sum() != count:
+            raise ValueError(f"{label} does not have its {count} games")
     start = int(week[scored].min())
     forecast = {}
     for name, parts in ARMS.items():
@@ -528,9 +538,13 @@ def games(upstream: Path, jalen: Path, root: Path, out: Path) -> dict[str, Any]:
             k: np.linalg.lstsq(np.column_stack([t[k], t["at home"], t["rest"]])[at], y[at], rcond=None)[0][0]
             for k in ("new", "apex")
         }  # fmt: skip
+        raw[str(s)] = {"slope beside home and rest": raw[str(s)], "raw sum": {}}
+        for k in ("new", "apex", "jalen"):
+            use = at & (t["regular"] | (k != "jalen"))
+            raw[str(s)]["raw sum"][k] = calibration(y[use], t[k][use], week[use])
         square = {k: (y - forecast[k])[at] ** 2 for k in ("new", "apex", "blend")}
         raw[str(s)] |= {f"{k} rmse": float(np.sqrt(v.mean())) for k, v in square.items()}
-    said["seasons: slope of the raw sum, and errors"] = raw
+    said["by season"] = raw
     first_window = said["2021-24, all"]
     route = {
         "alone": first_window["new"]["against apex"] <= BAR,
