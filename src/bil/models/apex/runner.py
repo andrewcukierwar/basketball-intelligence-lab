@@ -109,6 +109,7 @@ class RunnerPaths:
     team_filename: str = "team_apex_daily_2027.parquet"
     enrich_filename: str = "enrich_v2_2027.parquet"
     players_filename: str = "players_2027.npy"
+    shot_clock: Path | None = None  # this morning's shots.parquet, else the frozen file
 
 
 def _sha256_file(path: Path) -> str:
@@ -149,6 +150,7 @@ def build_calendar(
     live_refresh_dir: Path | None = None,
     allow_authorized_2027: bool = False,
     max_game_date: str | None = None,
+    shot_clock: Path | None = None,
 ) -> pd.DataFrame:
     """Build strictly causal 2013..max_season_end calendar with ``game-context-v4`` coaches.
 
@@ -163,6 +165,7 @@ def build_calendar(
     )
     slate_gids, _ = read_live_slate(live_refresh_dir)
 
+    shots = shot_clock or repo_root / "data/processed/shot-clock-946-v1/shots.parquet"
     con = duckdb.connect()
     hist_max = min(2026, max_season_end)
     files = [
@@ -237,7 +240,7 @@ def build_calendar(
             WHERE rn = 1
         ), clk AS (
             SELECT game_id::INT g, team_id::BIGINT t, countif(shot_clock <= 7) late
-            FROM '{repo_root}/data/processed/shot-clock-946-v1/shots.parquet'
+            FROM '{shots}'
             WHERE season_end BETWEEN 2013 AND {max_season_end} GROUP BY ALL
         )
         SELECT * FROM games JOIN ctx USING(g, t, d, s) LEFT JOIN clk USING(g, t)
@@ -1129,6 +1132,7 @@ def run_full_replay(
         live_refresh_dir=paths.live_refresh_dir,
         allow_authorized_2027=allow_authorized_2027,
         max_game_date=max_game_date,
+        shot_clock=paths.shot_clock,
     )
     h2_df, ledger_df, states, frames = run_h2_with_frames(
         paths,

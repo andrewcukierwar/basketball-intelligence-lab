@@ -1159,7 +1159,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
             enforce_window_gates=False,
         )
 
-    # Copy all 19 pinned modules to a temp repo to test both clean verify & module-hash drift
+    # Copy the pinned modules to a temp repo to test both clean verify & module-hash drift
     fake_repo = tmp_path / "fake-repo"
     for rel in prereg.PINNED_APEX_MODULES:
         dst = fake_repo / rel
@@ -1171,7 +1171,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
     )
     assert rec["status"] == "dry_run_not_enrollable"
     ver = prereg.verify(freeze_dir, fake_repo, allow_no_tsa=True, enforce_window_gates=False)
-    assert ver["ok"] is True and ver["window_games"] == 2 and ver["pinned_modules_verified"] == 19
+    assert ver["ok"] is True and ver["window_games"] == 2 and ver["pinned_modules_verified"] == 26
 
     # Mutating a single pinned module must fail verify loudly
     mut_p = fake_repo / "src/bil/models/apex/runner.py"

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
 import tempfile
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -12,13 +14,21 @@ from pathlib import Path
 import duckdb
 
 from bil.data.mirror_capture import sha256_path
+from bil.data.stint_split_ftaware import build_season
 from bil.models.apex.runner import read_live_slate
 
 from .coaches import ET, capture, prepare_context
-from .config import CONTEXT, RAW, V4, BuildConfig
+from .config import CONTEXT, RAW, SPLIT, V4, BuildConfig
 from .features import build_features
 from .minutes import build_minutes
 from .ratings import build_ratings
+from .sources import check
+
+RATINGS = (
+    "ratings_apex_daily_2027.parquet",
+    "team_apex_daily_2027.parquet",
+    "gold_history_2027.parquet",
+)
 
 
 def check_refresh(refresh: Path, day: date) -> frozenset[str]:
@@ -113,9 +123,13 @@ def check_context(cfg: BuildConfig) -> None:
             raise ValueError(f"Live context disagrees with team logs for {mismatch[0]}")
 
 
-def validate_bundle(cfg: BuildConfig) -> dict[str, int]:
-    """Check downstream join keys for every projected player, including both sides of the slate."""
+def validate_bundle(cfg: BuildConfig, *, late: bool = False) -> dict[str, int]:
+    """Check downstream join keys for every projected player, including both sides of the slate.
+
+    With ``late``, players who joined today's slate after the ratings were made are counted, not refused.
+    """
     with duckdb.connect() as db:
+        db.execute("SET VARIABLE today = ?::DATE", [cfg.day])
         for table, name in (
             ("m", "minutes_v2"),
             ("r", "ratings_apex_daily"),
@@ -154,25 +168,72 @@ def validate_bundle(cfg: BuildConfig) -> dict[str, int]:
             if db.execute(f"SELECT 1 FROM {table} WHERE {invalid} LIMIT 1").fetchone():
                 raise ValueError(f"Non-finite {table} data")
         for table, key in (("t", "team_id"), ("r", "player_id"), ("e", "player_id")):
+            allowed = "AND NOT (n IS NULL AND m.game_date::DATE=getvariable('today'))"
             if db.execute(f"""
                 WITH keyed AS (SELECT season_end,game_date,{key},count(*) n FROM {table} GROUP BY ALL)
                 SELECT 1 FROM m LEFT JOIN keyed USING(season_end,game_date,{key})
-                WHERE n IS DISTINCT FROM 1
+                WHERE n IS DISTINCT FROM 1 {allowed if late and table == "r" else ""}
             """).fetchone():
                 raise ValueError(f"Missing or duplicate {table} join")
         row = db.execute("""SELECT count(DISTINCT game_id),count(DISTINCT coach_top5),
                         count(DISTINCT coach_top7) FROM m WHERE season_end=2027""").fetchone()
         if not row or min(row[1:]) < 2:
             raise ValueError("Constant coach features")
-        return dict(zip(("games_2027", "distinct_top5", "distinct_top7"), row, strict=True))
+        unrated = db.execute(
+            """SELECT count(*) FROM m ANTI JOIN r USING(season_end,game_date,player_id)
+            WHERE min_t30>0"""
+        ).fetchall()[0][0]
+        names = ("games_2027", "distinct_top5", "distinct_top7", "players_without_rating")
+        return dict(zip(names, (*row, unrated), strict=True))
 
 
-def build(cfg: BuildConfig, cache: Path, *, offline: bool = False) -> None:
+def games_known(refresh: Path) -> str:
+    """A digest of the completed games in a refresh. The day's copied stand-ins do not count."""
+    with duckdb.connect() as db:
+        rows = db.execute(
+            """SELECT lpad(game_id::VARCHAR, 10, '0') g, team_id::BIGINT, sum(pts)::BIGINT,
+                round(sum(min))::BIGINT
+            FROM read_parquet(?) WHERE min > 0 GROUP BY ALL ORDER BY ALL""",
+            [str(refresh / RAW / "player_game_logs.parquet")],
+        ).fetchall()
+    today = read_live_slate(refresh)[0]
+    said = json.loads((refresh / "season/extension.json").read_text())
+    split = said["files"][str((SPLIT / "possession_segment.parquet").relative_to("season/data"))]
+    text = json.dumps([split, [r for r in rows if r[0] not in today]])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def reuse_ratings(cfg: BuildConfig, base: Path) -> dict[str, object]:
+    """Take the ratings from this morning's bundle.
+
+    Ratings need 24 minutes and change only with completed games. Minutes need 2 and change with
+    every injury report. The record says whether a result has come in since the ratings were made.
+    """
+    said = json.loads((base / "upstream.json").read_text())
+    if said["day"] != cfg.day.isoformat():
+        raise ValueError(f"{base} is not a bundle for {cfg.day}")
+    for name in RATINGS:
+        shutil.copyfile(base / name, cfg.out / name)
+        if sha256_path(cfg.out / name) != said["artifact_sha256"][name]:
+            raise ValueError(f"{base / name} differs from its manifest")
+    same = said["games_known"] == games_known(cfg.refresh)
+    if not same:
+        print(f"WARNING: a result came in after {base} was made")
+    return {"ratings_from": str(base), "ratings_know_every_game": same}
+
+
+def build(
+    cfg: BuildConfig, cache: Path, *, offline: bool = False, base: Path | None = None
+) -> None:
+    """The whole bundle, or with ``base`` the same bundle around ratings that are already made."""
     target = cfg.out
     if target.exists():
         raise FileExistsError(target)
-    if any("'" in str(p) for p in (cfg.root, cfg.refresh, cfg.out, cfg.panels, cfg.ft_dir)):
+    if any("'" in str(p) for p in (cfg.root, cfg.refresh, cfg.out, cfg.panels, cfg.split)):
         raise ValueError("DuckDB artifact paths may not contain single quotes")
+    for folder in (cfg.games, cfg.newcomers):
+        if folder:
+            check(folder, cfg.day)
     if cfg.standins != check_refresh(cfg.refresh, cfg.day):
         raise ValueError("Slates disagree")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -180,29 +241,31 @@ def build(cfg: BuildConfig, cache: Path, *, offline: bool = False) -> None:
         capture(cache)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=f".{target.name}-") as temp:
         cfg = replace(cfg, out=Path(temp))
+        if cfg.ft_dir is None:
+            build_season(cfg.refresh / SPLIT, cfg.split)
         coaches = prepare_context(cfg, cache)
         check_context(cfg)
         build_minutes(cfg)
         build_features(cfg)
-        build_ratings(cfg)
-        finish(cfg, coaches)
+        more: dict[str, object] = {}
+        if base:
+            more = reuse_ratings(cfg, base)
+        else:
+            build_ratings(cfg)
+        finish(cfg, {**coaches, **more}, late=base is not None)
         cfg.out.rename(target)
-
-
-TRACKING = Path("data/processed/boxscore-tracking-672/mirror-v3/player_game.parquet")
-SHOT_CLOCK = Path("data/processed/shot-clock-946-v1/shots.parquet")
 
 
 def source_gaps(cfg: BuildConfig) -> dict[str, dict[str, object]]:
     """This season's completed games without hustle or shot-clock data (#1001).
 
-    Both files are built by hand. Enrichment turns what they lack into zeros without a word.
+    Enrichment turns what the files lack into zeros without a word.
     """
     out: dict[str, dict[str, object]] = {}
     with duckdb.connect() as db:
         for name, file, there in (
-            ("hustle", TRACKING, "hus_deflections IS NOT NULL"),
-            ("shot_clock", SHOT_CLOCK, "shot_clock IS NOT NULL"),
+            ("hustle", cfg.hustle, "hus_deflections IS NOT NULL"),
+            ("shot_clock", cfg.shots, "shot_clock IS NOT NULL"),
         ):
             games, missing, first = db.execute(
                 f"""WITH g AS (SELECT DISTINCT game_id::BIGINT g, game_date::DATE d
@@ -210,7 +273,7 @@ def source_gaps(cfg: BuildConfig) -> dict[str, dict[str, object]]:
                          s AS (SELECT DISTINCT game_id::BIGINT g FROM read_parquet(?) WHERE {there})
                 SELECT count(*), count(*) FILTER (s.g IS NULL), min(d) FILTER (s.g IS NULL)
                 FROM g LEFT JOIN s USING(g)""",
-                [str(cfg.out / "logs_2027.parquet"), str(cfg.root / file)],
+                [str(cfg.out / "logs_2027.parquet"), str(file)],
             ).fetchall()[0]
             out[name] = {
                 "games": games,
@@ -222,19 +285,24 @@ def source_gaps(cfg: BuildConfig) -> dict[str, dict[str, object]]:
     return out
 
 
-def finish(cfg: BuildConfig, coaches: dict[str, object]) -> None:
-    summary = validate_bundle(cfg)
+def finish(cfg: BuildConfig, coaches: dict[str, object], *, late: bool = False) -> None:
+    summary = validate_bundle(cfg, late=late)
     files = [
         cfg.root / V4,
         cfg.refresh / CONTEXT,
         cfg.refresh / "shared.pkl",
         cfg.refresh / "season/extension.json",
-        cfg.ft_dir / "possession_segment.parquet",
-        cfg.ft_dir / "attempt_ledger.parquet",
+        cfg.split / "possession_segment.parquet",
+        cfg.split / "attempt_ledger.parquet",
+        cfg.hustle,
+        cfg.shots,
     ]
+    if cfg.newcomers:
+        files.append(cfg.newcomers / "manifest.json")
     manifest = {
         "day": cfg.day.isoformat(),
         "created_utc": datetime.now(UTC).isoformat(),
+        "games_known": games_known(cfg.refresh),
         "standins": sorted(cfg.standins),
         "live_refresh_dir": str(cfg.refresh),
         "snapshots": str(cfg.snapshots),
@@ -242,7 +310,7 @@ def finish(cfg: BuildConfig, coaches: dict[str, object]) -> None:
         **coaches,
         **summary,
         "source_gaps": source_gaps(cfg),
-        "source_sha256": {str(p): sha256_path(p) for p in files},
+        "source_sha256": {str(p): sha256_path(p) for p in files if not p.is_relative_to(cfg.out)},
         "builder_sha256": {
             p.name: sha256_path(p) for p in sorted(Path(__file__).parent.glob("*.py"))
         },

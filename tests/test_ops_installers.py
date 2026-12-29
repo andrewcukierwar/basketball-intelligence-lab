@@ -209,3 +209,21 @@ def test_install_refuses_non_executable_python_before_creating_runtime(tmp_path:
     )
     assert done.returncode == 66, done.stderr
     assert not (support / "runtime").exists()
+
+
+def test_the_apex_job_renders_and_installs_nothing(tmp_path: Path) -> None:
+    config = tmp_path / "config.json"
+    config.write_text("{}")
+    script = Path(__file__).resolve().parents[1] / "scripts/install_apex_live_launchd.sh"
+    home = tmp_path / "home"
+    subprocess.run(
+        [str(script), "--config", str(config), "--render-dir", str(tmp_path / "out")],
+        check=True,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(home)},
+    )
+    plist = plistlib.loads(
+        (tmp_path / "out/com.basketball-intelligence-lab.apex-live.plist").read_bytes()
+    )
+    assert plist["ProgramArguments"][1:] == ["-m", "bil.models.apex_upstream.live", str(config)]
+    assert plist["StartInterval"] == 300 and plist["RunAtLoad"] is False
+    assert not home.exists()

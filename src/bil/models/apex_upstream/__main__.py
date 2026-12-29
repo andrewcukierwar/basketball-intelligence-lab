@@ -27,7 +27,7 @@ def main() -> None:
         "--panels", type=Path, required=True, help="Historical 1996.npz through 2025.npz"
     )
     parser.add_argument(
-        "--ft-dir", type=Path, required=True, help="FT-aware 2026-27 split directory"
+        "--ft-dir", type=Path, help="FT-aware 2026-27 split, made from the refresh if absent"
     )
     parser.add_argument(
         "--coach-cache", type=Path, required=True, help="Persistent dated coach releases"
@@ -37,6 +37,11 @@ def main() -> None:
         action="store_true",
         help="Reuse the captured releases without fetching",
     )
+    parser.add_argument("--games", type=Path, help="This morning's sources.games folder")
+    parser.add_argument("--newcomers", type=Path, help="The sources.newcomers folder")
+    parser.add_argument(
+        "--ratings-from", type=Path, help="A bundle of the same day whose ratings are used again"
+    )
     parser.add_argument("--out-dir", type=Path, required=True, help="New bundle directory")
     args = parser.parse_args()
     cfg = BuildConfig(
@@ -45,11 +50,13 @@ def main() -> None:
         out=args.out_dir.resolve(),
         snapshots=args.snapshots.resolve(),
         panels=args.panels.resolve(),
-        ft_dir=args.ft_dir.resolve(),
+        ft_dir=args.ft_dir and args.ft_dir.resolve(),
         day=args.day,
         standins=frozenset(read_live_slate(args.live_refresh_dir)[0]),
+        games=args.games and args.games.resolve(),
+        newcomers=args.newcomers and args.newcomers.resolve(),
     )
-    build(cfg, args.coach_cache.resolve(), offline=args.offline_coaches)
+    build(cfg, args.coach_cache.resolve(), offline=args.offline_coaches, base=args.ratings_from)
 
 
 if __name__ == "__main__":

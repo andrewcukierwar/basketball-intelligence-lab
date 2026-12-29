@@ -2,30 +2,45 @@
 
 **Original** scorer. The numbers below are a **retrospective rehearsal** on exposed games. No game of the registered window (January 1 to April 11, 2027) has been read, and nothing is enrolled.
 
-## The registered trial will almost surely end "inconclusive"
+## The decision rule (version 2)
 
-The primary test asks whether the 50/50 blend of APEX H2 and JALEN v1 beats JALEN v1 at T−30. To pass, its margin RMSE must be at least 1% lower, which is about 0.13 points.
+The maintainer replaced the first rule on December 28, 2026 (ADR-0146). It asked for an RMSE at least 1% lower, about 0.13 points. For the gain seen in 2021–26, that passes in 0.1% of trials of this length.
 
-| Past regular seasons | Games | Blend minus JALEN v1 | 95% interval |
+Two arms are registered at T−30, both against JALEN v1 on the same games. An arm passes when all of this holds:
+
+| | 50/50 blend | APEX H2 alone |
+|---|---:|---:|
+| RMSE difference | below 0 | below 0 |
+| Upper end of its 95% interval | below 0.05 points | below 0.10 points |
+| Upper end of the 95% interval of the log-loss difference | below 0.005 | below 0.010 |
+| Mean margin error | at most 1.0 | at most 1.0 |
+
+H2 counts only if the blend passed first, so the two tests do not raise the chance of a false claim. H2 is half of the blend, so a given difference between the two models is twice as large for H2 alone. Its margins are doubled for that reason. A trial also needs 13 weeks and 500 paired games. Coverage below 95% is a warning (ADR-0145).
+
+The home-win bias is reported and has no gate. The old limit of 0.02 is missed by chance in 22% of such trials for the blend and 30% for H2. The mean margin error keeps its limit of 1.0, which costs 6% and 10%.
+
+### What a pass means
+
+A pass says that the arm did better in this trial and that a loss larger than the margin is unlikely. It does **not** say that the arm is better beyond chance. The scorer reports that separately (`better_beyond_chance`).
+
+| Past regular seasons | Games | Blend minus JALEN v1 | H2 minus JALEN v1 |
 |---|---:|---:|---:|
-| 2021–22 to 2023–24 | 3,690 | −0.018 | −0.045 to +0.008 |
-| 2021–22 to 2025–26 | 6,140 | −0.033 | −0.055 to −0.011 |
+| 2021–22 to 2023–24 | 3,690 | −0.018 (−0.045 to +0.008) | +0.009 (−0.044 to +0.063) |
+| 2021–22 to 2025–26 | 6,140 | −0.033 (−0.055 to −0.011) | −0.016 (−0.059 to +0.028) |
 
-| True gain in points | Margin gates | All registered gates |
+| True RMSE gain in points | Blend passes | H2 passes its own gates |
 |---:|---:|---:|
-| 0.033 (as seen in 2021–26) | 0.1% | under 0.1% |
-| 0.05 | 0.4% | 0.3% |
-| 0.10 | 14% | 10% |
-| 0.15 | 69% | 51% |
-| 0.20 | 98% | 68% |
+| −0.10 (worse) | under 0.1% | 1% |
+| −0.05 (worse) | 1% | 8% |
+| 0 | 33% | 30% |
+| 0.016 (H2 in 2021–26) | | 39% |
+| 0.033 (blend in 2021–26) | 69% | |
+| 0.05 | 82% | 58% |
+| 0.10 | 94% | 78% |
 
-These are chances of passing in 15 weeks (about 740 games), from 20,000 trials made of whole weeks drawn from 2021–26. The seasons through 2023–24 alone give the same picture. The standard error is about 0.032 points, as large as the gain itself. Half of the blend is the control, so the two forecasts are close by construction.
+An arm that is exactly as good as JALEN v1 passes about one time in three. That is the price of a rule that a small gain can meet in one half season. The margins were set from these past seasons, before any game of the window.
 
-The safeguards cap the chance even for a large gain. The limit of 0.02 on the home-win bias alone is missed by chance in about 22% of such trials.
-
-The larger gains assume that the two forecasts stay as close as they were, and that the win probabilities do not improve with the margins. The second assumption makes the last column somewhat pessimistic.
-
-**Decision for the maintainer before the first enrolled tip (January 1, 17:00 ET):** keep the gate and accept that a pass is not to be expected, or register another primary question. This run changes neither the protocol nor its threshold. An "inconclusive" result must not be read as "no gain".
+The chances come from 20,000 trials of 15 weeks (about 740 games), made of whole weeks drawn from 2021–26. The standard error of the RMSE difference is 0.032 points for the blend and 0.065 for H2. The seasons through 2023–24 alone give similar chances: 36% at no gain and 88% at 0.05 for the blend.
 
 ## What the scorer does
 
@@ -34,7 +49,7 @@ The larger gains assume that the two forecasts stay as close as they were, and t
 - **`trial`** takes the signed receipts that `apex_admission` admits and records each one with its digest. It needs the signed enrollment freeze and scores exactly the schedule that freeze pinned. It refuses before the window has closed, without a written adoption of the receipt rule dated before the first tip, or when a game has neither a final nor a written reason. The freeze check compares the pinned code too, so run it from a checkout where those files are unchanged.
 - **`rehearsal`** runs the same scoring on an archived replay and refuses any game of the window.
 - Thresholds come from the registered protocol. The paired scoring and bootstrap are those of the M12 protocol; its count of 20 weeks is replaced by the 13 registered here.
-- Only blend against JALEN v1 at T−30 decides. It also reports H2 alone, T−0, the change from T−30 to T−0 on the same games, months, totals and calibration.
+- The blend and then H2 decide, both against JALEN v1 at T−30. It also reports T−0, the change from T−30 to T−0 on the same games, months, totals and calibration.
 - Lines come from a separate file of one book, with open, T−30 and close kept apart and missing quotes counted. A quote seen at another time than its clock counts as missing. Lines have no weight.
 
 ```sh
@@ -49,6 +64,6 @@ The rehearsal gives the same figures as the [historical report](m15-historical-m
 
 Scoring in April verifies the enrollment against the baseline and re-pin folders at the absolute paths saved in its manifest. Keep those folders where they are until then.
 
-1. **Totals have no control.** The protocol registers `m12_totals_full`, but no job seals its forecasts. Without them, the totals claim cannot be scored.
-2. **No daily run.** Nothing seals the APEX arms at T−30 or T−0. Each missed day costs coverage, and 95% of 725 games are needed.
-3. **The receipt rule** for games with several receipts is not adopted ([handoff](../agent-runs/2026-12-28-m15-receipt-admission.md)).
+1. **The receipt rule** for games with several receipts is not adopted in writing yet ([handoff](../agent-runs/2026-12-28-m15-receipt-admission.md)).
+
+The two other gaps are closed. The [daily job](apex-upstream-daily.md#the-daily-job) seals both APEX arms, and each T−30 receipt also holds the live runner's own total as `m12_totals_full`.

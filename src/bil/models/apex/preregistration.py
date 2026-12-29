@@ -10,9 +10,12 @@ Additive, standalone prospective protocol for APEX (`apex-m16-v3`) running along
     enrollment-eve re-pin must carry ``pin_kind == "enrollment_eve"``, ``pinned_at_utc`` in
     ``[2026-12-29 ET, first tip)``, verified RFC 3161 receipt strictly after the baseline pin
     and before first tip, and a distinct pin hash from the baseline.
-  - Scope disclosure: pins all 19 tracked APEX, live-CLI, JALEN v1 control, and signing modules;
-    records explicitly that upstream ``minutes_v2``, ``ratings_apex_daily``, ``team_apex_daily``,
-    and ``enrich_v2`` builders must be tracked/automated before live enrollment.
+  - Decision rule (version 2, ADR-0146): each APEX arm must have a lower RMSE than JALEN v1 on the
+    same games, and its 95% interval must exclude a loss larger than ``NON_INFERIORITY``. Version 1
+    asked for a gain of 1%, which a trial of this length almost never shows.
+  - Scope disclosure: pins the tracked APEX, live-CLI, JALEN v1 control and signing modules and the
+    upstream builders of minutes, ratings and enrichment. The timer that runs them
+    (``apex_upstream/live.py``) is covered by the git commit only.
   - Strictly market-free: zero market fields enter any forecast arm; closing spreads/totals/ML
     are scored strictly post-window as an eval-only diagnostic under ADR-0084.
 """
@@ -34,10 +37,7 @@ import duckdb
 from bil.evaluation import rfc3161_receipts
 from bil.evaluation.m12_preregistration import (
     ALPHA,
-    CONTRACT_FLOOR_POINTS,
-    MAX_ABS_HOME_WIN_BIAS,
     MAX_ABS_MEAN_MARGIN_ERROR,
-    MAX_WIN_LOGLOSS_DEGRADATION,
     MIN_PAIRED_COVERAGE,
 )
 from bil.evaluation.m12_preregistration_v2 import (
@@ -65,12 +65,11 @@ from bil.models.apex.config import (
 from bil.models.m12_frozen_candidate import (
     BOOTSTRAP_DRAWS,
     BOOTSTRAP_SEED,
-    MIN_REL_IMPROVEMENT,
     PRIMARY_METRIC,
 )
 
 ET = ZoneInfo("America/New_York")
-APEX_PREREG_VERSION = "apex-preregistration-2027-v1"
+APEX_PREREG_VERSION = "apex-preregistration-2027-v2"
 WINDOW_START_ET = "2027-01-01"
 WINDOW_END_ET = "2027-04-11"
 FIRST_ENROLLED_TIP_UTC = datetime(2027, 1, 1, 22, 0, 0, tzinfo=UTC)  # 2027-01-01 17:00 ET
@@ -80,7 +79,14 @@ MIN_NONEMPTY_WEEKS = 13
 MIN_PAIRED_GAMES = 500
 DEFAULT_LAST_INSPECTED_GAME_DATE = "2026-12-26"
 
-# All 19 tracked modules & scripts participating in APEX forecasts, JALEN v1 control, T-0 & signing.
+# The largest loss against JALEN v1 that the upper end of the 95% interval may still allow. H2 is half
+# of the blend, so the same difference between the two models is twice as large for H2 alone.
+NON_INFERIORITY = {
+    "apex_ens_v1": {"rmse_points": 0.05, "log_loss": 0.005},
+    "apex_h2": {"rmse_points": 0.10, "log_loss": 0.010},
+}
+
+# Tracked modules & scripts participating in APEX forecasts, JALEN v1 control, T-0 & signing.
 PINNED_APEX_MODULES: tuple[str, ...] = (
     "src/bil/models/apex/__init__.py",
     "src/bil/models/apex/config.py",
@@ -101,6 +107,13 @@ PINNED_APEX_MODULES: tuple[str, ...] = (
     "src/bil/live/joint.py",
     "src/bil/live/tipoff.py",
     "src/bil/evaluation/rfc3161_receipts.py",
+    "src/bil/models/apex_upstream/coaches.py",
+    "src/bil/models/apex_upstream/config.py",
+    "src/bil/models/apex_upstream/daily.py",
+    "src/bil/models/apex_upstream/features.py",
+    "src/bil/models/apex_upstream/minutes.py",
+    "src/bil/models/apex_upstream/ratings.py",
+    "src/bil/models/apex_upstream/sources.py",
 )
 
 
@@ -353,26 +366,34 @@ def build_manifest(
             "first_enrolled_tip_utc": FIRST_ENROLLED_TIP_UTC.isoformat(),
             "game_id_prefix": "002",
             "fixed_stopping": True,
-            "no_interim_looks": True,
+            "scored_once_after_the_window": True,
+            "monitoring": "read-only checks of coverage, clocks and failures; no outcome changes a model",
         },
         "gates": {
             "min_nonempty_weeks": MIN_NONEMPTY_WEEKS,
             "min_paired_games": MIN_PAIRED_GAMES,
-            "min_paired_coverage": MIN_PAIRED_COVERAGE,
         },
+        "warnings": {"paired_coverage_below": MIN_PAIRED_COVERAGE},
         "primary_inference": {
             "primary_metric": PRIMARY_METRIC,
-            "min_abs_improvement_pts": CONTRACT_FLOOR_POINTS,
-            "min_rel_improvement": MIN_REL_IMPROVEMENT,
+            "design": "non_inferiority_with_a_better_point_estimate",
+            "control": "jalen_v1",
+            "clock": "T-30_pregame",
+            "rule": (
+                "RMSE difference below 0, upper end of its 95% interval below rmse_points, and "
+                "upper end of the 95% interval of the log-loss difference below log_loss"
+            ),
+            "non_inferiority_margins": NON_INFERIORITY,
+            "order": ["apex_ens_v1", "apex_h2"],
+            "order_rule": "a pass of a later arm counts only if every earlier arm passed",
             "alpha": ALPHA,
             "cluster_unit": "monday_sunday_week",
             "bootstrap_draws": BOOTSTRAP_DRAWS,
             "bootstrap_seed": BOOTSTRAP_SEED,
             "safeguards": {
-                "max_win_logloss_degradation": MAX_WIN_LOGLOSS_DEGRADATION,
                 "max_abs_mean_margin_error": MAX_ABS_MEAN_MARGIN_ERROR,
-                "max_abs_home_win_bias": MAX_ABS_HOME_WIN_BIAS,
             },
+            "reported_without_a_gate": ["home_win_bias", "calibration", "market_lines"],
         },
         "registered_arms": {
             "primary_rs_margin": {
@@ -414,10 +435,14 @@ def build_manifest(
             "tracked_in_manifest": (
                 "APEX modules, live CLI/wrapper, starting_fives, core JALEN v1 model modules "
                 "(bil_joint, bil_joint_context, bil_xrapm_pure, live/joint, live/tipoff), "
-                "and rfc3161_receipts (19 files)"
+                "rfc3161_receipts, and the upstream builders of minutes, ratings and enrichment "
+                "(26 files)"
             ),
             "covered_by_git_commit_not_individually_pinned": [
                 "transitive evaluation helpers imported by bil/live/joint.py",
+                "the timer src/bil/models/apex_upstream/live.py and the receipt rule",
+                "source builders in src/bil/data (stats_mirror, hustle_games_946, shot_clock_946, "
+                "stint_split_ftaware)",
                 "M12 Totals control modules (src/bil/evaluation/m12_totals.py, m12_totals_v2.py)",
             ],
             "external_upstream_tables": [
@@ -427,8 +452,8 @@ def build_manifest(
                 "enrich_v2",
             ],
             "note": (
-                "Upstream minutes/ratings/enrichment builders currently run outside src/bil; "
-                "full live enrollment requires daily upstream updates and enrollment-eve re-pin."
+                "The tables are built every day by src/bil/models/apex_upstream; each bundle's "
+                "upstream.json records its inputs and builder digests."
             ),
         },
         "frozen_hyperparameters": {

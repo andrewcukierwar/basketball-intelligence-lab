@@ -2251,3 +2251,19 @@ V2 remains the event source of record.
   - Hard PBP accounting invariants (every accepted game must pass structural, scoring, lineup, and plus-minus reconciliation).
   - Never commit private `data/` files or redistribute unlicensed sources.
 - **Links:** `ADR-0051`, `ADR-0080`, `ADR-0084`, `ADR-0141`, `ADR-0144`, [#947](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/947), [#1008](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1008), [#1009](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1009), [APEX scorer analysis](research/m15-apex-scorer.md)
+
+## ADR-0146 — APEX 2027 trial: non-inferiority rule, sealing before each tip, and fresh inputs
+
+- **Date:** 2026-12-28
+- **Status:** Accepted. The maintainer approved the five points in session on December 28, 2026. Two steps are still open: the written adoption of the receipt rule and the enrollment freeze on December 31. **Evidence class:** Original protocol; margins and chances from retrospective, exposed seasons. No game of the window was read.
+- **Context.** Version 1 of the protocol asked for a 1% lower RMSE, which a trial of 725 games shows in 0.1% of cases for the gain seen before. No job sealed the APEX arms. The builder read hustle, shot-clock and draft files that had stopped being updated.
+- **Decision.**
+  - **Rule.** `apex-preregistration-2027-v2` registers the 50/50 blend and then APEX H2, each against JALEN v1 at T−30. An arm needs a lower RMSE, and its 95% intervals must exclude a loss of 0.05 points and 0.005 log loss (blend) or 0.10 and 0.010 (H2). H2 counts only after the blend. The 1% gain and the 0.02 home-win-bias limit are gone; the bias is reported. The mean margin error keeps its limit of 1.0. The 95% coverage limit is a warning, as ADR-0145 asks; 13 weeks and 500 paired games stay required. Market lines at the same clock stay a diagnostic (ADR-0084).
+  - **Clocks.** The receipt window stays at 25 to 60 minutes. The job runs every five minutes and seals each group of tips from 45 minutes out, so the window is not widened to fit one daily seal.
+  - **Totals.** Each T−30 receipt also holds the live runner's `full` total as `m12_totals_full`, so the totals comparison stays in the trial.
+  - **Inputs.** The 2026 draft class, its combine and missing player heights are added. Hustle, shot-clock and the FT-aware split are rebuilt every morning.
+  - **Pins.** The freeze now also pins the seven upstream builder modules (26 files). The timer itself is covered by the commit. The trial runs from its own worktree, so `main` stays open.
+  - **Monitoring.** Coverage, clocks and failures may be watched during the window. No outcome may change a model, and the scorer still runs only once, after the window.
+- **Alternatives.** A superiority test without the 1% needs far more than 725 games for a gain of 0.03. A looser window would admit forecasts that miss late injury news.
+- **Consequences.** A pass means that the arm did better in this trial and that a larger loss is unlikely. It does not prove that the arm is better: an equally good arm passes about one time in three. Promotion still needs the maintainer.
+- **Links:** [scorer and chances](research/m15-apex-scorer.md), [daily job](research/apex-upstream-daily.md), ADR-0145, ADR-0144, ADR-0084, #1001, #1004, #1008, #1020
