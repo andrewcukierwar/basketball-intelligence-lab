@@ -349,3 +349,38 @@ python scripts/tip_margin_score.py "$out/round12.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 independently reconstructed the features, rates and forecasts and checked three future perturbations and 94,988 possession durations. The mean number of observed counters per team-game jumped from 7.90 in 2016–17 to 10.31 in 2017–18. A timing or source change is possible; the cause is unresolved.
+
+## Round 13: standalone rotation analogues
+
+**Reject. No wins over the close, 0/12 above +0.5.** Pooled gain −0.34997 (paired weekly 95% interval −0.41346 to −0.28641). Unlike R9–12, this is a standalone forecast: the comparator in the ledger is a recency-only version, **not R8**. Rotation similarity improves on that comparator by 0.03812 pooled (paired weekly interval for mean squared error reduction +0.595 to +1.429) and in ten seasons. Neither result establishes incremental value on top of a stronger model. Historical, repeatedly exposed, no T−0 news or price inputs. No promotion.
+
+| Season | Priced | Close | Recency | R13 | Gain |
+|---|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 12.13419 | 12.07319 | -0.34806 |
+| 2015–16 | 1,230 | 11.57261 | 11.76246 | 11.76248 | -0.18986 |
+| 2016–17 | 1,230 | 12.40432 | 12.66244 | 12.64721 | -0.24289 |
+| 2017–18 | 1,230 | 12.23005 | 12.55380 | 12.53019 | -0.30014 |
+| 2018–19 | 1,230 | 12.81026 | 13.08078 | 13.04127 | -0.23101 |
+| 2019–20 | 1,057 | 12.75021 | 12.85965 | 12.89489 | -0.14468 |
+| 2020–21 | 1,080 | 13.58005 | 14.33217 | 14.25803 | -0.67798 |
+| 2021–22 | 1,230 | 13.63715 | 14.13099 | 14.04973 | -0.41259 |
+| 2022–23 | 1,230 | 12.48998 | 12.85485 | 12.84419 | -0.35422 |
+| 2023–24 | 1,230 | 13.57195 | 14.08907 | 14.03907 | -0.46711 |
+| 2024–25 | 1,230 | 13.55752 | 13.91333 | 13.84089 | -0.28337 |
+| 2025–26 | 1,230 | 13.91243 | 14.45697 | 14.41200 | -0.49957 |
+| All | 14,437 | 12.86988 | 13.25797 | 13.21985 | -0.34997 |
+
+Use up to 160 previous team games with 32- and 210-day half-lives. Summarize site/rest-adjusted and clipped margins, three-point and foul-shot deviations, offensive rebounds less turnovers, and a proxy for the strength of the previous opponents when played. Forecast minute shares from the last eight team games, multiplying weights by 0.65 for each step back. Each past rotation gets similarity `exp(−6 × total variation distance)` to that forecast. Add the deviation of these similarity-weighted summaries from the time-only ones. Their shrinkage also differs (one versus four zero observations), so this does not isolate similarity alone. Use home-minus-away features with neutral and rest adjustments. Fit ridge regressions only on earlier seasons with a six-year half-life, starting with the season ending 1998 after a 1997 warmup. The 21,107 pre-evaluation games use logs for sides and player sums for scores; older neutral sites are not distinguished. Player keys are equality labels, not evidence of future participation. The method has no direct way to anticipate trades, debuts, injuries or offseason departures. The calendar is as played; archival box revisions are possible.
+
+Post-score diagnostic: flag an in-season shift when at least 35% of team minutes move between successive five-game blocks. For the 1,379 priced games with such a shift on either team in the preceding 14 days, RMSE improved by 0.0670 vs recency. The other 13,058 improved by 0.0349, including early games with insufficient history. The flagged group accounts for only 0.00672 of the pooled 0.03812 improvement. This is not a confirmed transaction label or a selection rule.
+
+Before locking, player point sums gave a one-point discrepancy on `0021500994` and `0021601203`. Discarded that unscored build. Use designated calendar sides and team scores for all evaluation seasons, including subsequent histories. All 14,439 game IDs, dates, seasons and targets now match R8. The model does not load the R8 ledger. The same two unpriced games are excluded only at scoring.
+
+Model `40b76ab3` corrected in `6278f93c`, scorer `ebac66f2`, SHA-256 `94256bc164c4018218193580c970a2ed13ad6b460a68ae038669866eb0d853bd`. Two corrected runs matched byte for byte, including the prefix against `--end 2024`.
+
+```sh
+PYTHONPATH=src python scripts/tip_analog.py "$build" "$out/round13-calendar.csv"
+python scripts/tip_margin_score.py "$out/round13-calendar.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
+
+Opus 5.6 independently reconstructed 904 games, refit all 14,439 forecasts, matched calendar labels and verified three cutoff perturbations. **R13 was worse than R8 in all twelve seasons, by 0.35666 RMSE pooled.** In a post-score reviewer diagnostic, matching the two shrinkage settings still improved on recency by 0.02301, while changing shrinkage alone cost 0.00025. Neither diagnostic is a new locked challenger. Of 21,107 older games, 5,481 could not be cross-checked against game-context sides.
