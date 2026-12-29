@@ -190,6 +190,24 @@ def test_gaps_name_the_games_a_source_lacks() -> None:
     }  # fmt: skip
 
 
+def test_a_source_that_ends_during_the_season_stops_the_build() -> None:
+    db = duckdb.connect()
+    db.execute("""CREATE TABLE player_games AS SELECT 2026 AS season_end, i AS game_id,
+        DATE '2026-01-01' + (i // 10)::INT AS game_date FROM range(100) t(i)""")
+    pg.stop_if_broken(db, 2026, {"tracking": [*range(60), *range(85, 100)]})
+    with pytest.raises(pg.PlayerGamesError, match="tracking lacks most"):
+        pg.stop_if_broken(db, 2026, {"hustle": [], "tracking": list(range(84, 100))})
+    db.execute("DELETE FROM player_games WHERE game_id >= 29")
+    pg.stop_if_broken(db, 2026, {"tracking": list(range(29))})
+
+
+def test_more_makes_than_attempts_stop_the_build() -> None:
+    db = world()
+    db.execute("UPDATE logs SET ftm = 9 WHERE game_id = 2 AND player_id = 101")
+    with pytest.raises(pg.PlayerGamesError, match="ft_pct"):
+        pg.assemble(db)
+
+
 def panel(path: Path, share: list[float]) -> Path:
     lineup = np.arange(1, 6)
     np.savez(

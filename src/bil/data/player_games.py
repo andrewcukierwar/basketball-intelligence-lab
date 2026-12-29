@@ -95,6 +95,11 @@ TWICE, PLAUSIBLE = (1.9, 2.1), (0.7, 1.3)
 #: Possessions counted over those estimated from the box score: 0.976 to 0.984 in each of 31 seasons
 COUNTED = 0.98
 USAGE_DAYS, USAGE_PRIOR = 365, 200.0
+#: Stats that are a part of their opportunities
+SHARES = ("two_pct", "three_pct", "ft_pct", "oreb_won", "dreb_won", "rim_allowed", "guarded_two_pct",
+          "guarded_three_pct")  # fmt: skip
+#: More than a night of games. A source without half of the latest ones is broken, not late.
+LATEST = 30
 
 
 class PlayerGamesError(ValueError):
@@ -277,10 +282,11 @@ def assemble(db: duckdb.DuckDBPyConnection) -> None:
             coalesce(chances_raised AND has_chances, false) chances_raised,
             {pairs} FROM wide""")
     for stat in STATS:
+        above = f"OR n_{stat} > d_{stat}" if stat in SHARES else ""
         n = db.execute(f"""SELECT count(*) FROM player_games WHERE n_{stat} < 0 OR d_{stat} < 0
-            OR (n_{stat} IS NULL) <> (d_{stat} IS NULL)""").fetchall()[0][0]
+            OR (n_{stat} IS NULL) <> (d_{stat} IS NULL) {above}""").fetchall()[0][0]
         if n:
-            raise PlayerGamesError(f"{stat}: {n} rows are negative or half recorded")
+            raise PlayerGamesError(f"{stat}: {n} rows are negative, half recorded or over 100%")
 
 
 def coverage(db: duckdb.DuckDBPyConnection) -> list[dict[str, Any]]:
@@ -316,6 +322,20 @@ def gaps(db: duckdb.DuckDBPyConnection, season: int) -> dict[str, list[int]]:
     return {k: sorted(r[0] for r in db.execute(q).fetchall()) for k, q in asked.items()}
 
 
+def stop_if_broken(db: duckdb.DuckDBPyConnection, season: int, lost: dict[str, list[int]]) -> None:
+    """A layout that changes during a season leaves the new games empty without any other error."""
+    latest = {
+        r[0]
+        for r in db.execute(
+            f"""SELECT DISTINCT game_id, game_date FROM player_games WHERE season_end = {season}
+            ORDER BY game_date DESC, game_id DESC LIMIT {LATEST}"""
+        ).fetchall()
+    }
+    for source, games in lost.items():
+        if len(latest) == LATEST and 2 * len(latest & set(games)) > LATEST:
+            raise PlayerGamesError(f"{source} lacks most of the latest {LATEST} games")
+
+
 def build(
     upstream: Path, history: Path, tables: Path, frozen: Path, out: Path, season: int = SEASON,
     first: int = 1997, **more: Any,
@@ -349,12 +369,14 @@ def build(
             FROM matchups WHERE season_end < {season} UNION ALL BY NAME
             FROM matchups_now WHERE season_end = {season})""")
         assemble(db)
+        lost = gaps(db, season)
+        stop_if_broken(db, season, lost)
         target = made / "player_games.parquet"
         db.execute(f"""COPY (FROM player_games ORDER BY game_date, game_id, player_id)
             TO '{target}' (FORMAT parquet, COMPRESSION zstd)""")
-        used = [logs, frozen, *panels.values()]
-        used += [tables / f"{t}.parquet" for t in (*FOLDERS, "schedule")]
-        used += [history / "matchups.parquet"]
+        used = {str(p): p for p in (logs, frozen, *panels.values())}
+        used |= {f"mirror/{t}.parquet": tables / f"{t}.parquet" for t in (*FOLDERS, "schedule")}
+        used["history/matchups.parquet"] = history / "matchups.parquet"
         said = {
             "version": VERSION,
             "attribution": sm.ATTRIBUTION,
@@ -362,9 +384,9 @@ def build(
             "evidence": "retrospective before this build",
             "through": str(db.execute("SELECT max(game_date) FROM player_games").fetchall()[0][0]),
             **more,
-            "source_gaps": gaps(db, season),
+            "source_gaps": lost,
             "coverage": coverage(db),
-            "input_sha256": {str(p): sha256_path(p) for p in used},
+            "input_sha256": {k: sha256_path(p) for k, p in used.items()},
             "outputs": {target.name: sha256_path(target)},
         }
         (made / "manifest.json").write_text(json.dumps(said, indent=1, sort_keys=True) + "\n")
