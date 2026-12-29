@@ -39,6 +39,20 @@ APEX_LIFE = 450.0
 CHOOSE, DRAWS = (2019, 2020, 2021), 2000
 
 
+def traits(c: dict[str, np.ndarray]) -> np.ndarray:
+    """What is known of each player before his season."""
+    height = (c["height"] - 78) / 3
+    pos = c["position"].astype(str)
+    big, wing = np.char.find(pos, "C") >= 0, np.char.find(pos, "F") >= 0
+    pick = np.where(c["pick"] > 0, np.log(61 / np.clip(c["pick"], 1, 60)) / 2, 0.0)
+    rookie, second = c["exp"] == 0, c["exp"] == 1
+    out: np.ndarray = np.column_stack(
+        [height, height**2, (c["weight"] - 215) / 25 - height, big, wing, pick, c["pick"] == 0,
+         rookie, second, np.log1p(c["exp"]) - 1.5, rookie * pick, rookie * height]
+    ).astype(float)  # fmt: skip
+    return out
+
+
 def load(table: Path, root: Path, through: int) -> tuple[duckdb.DuckDBPyConnection, sk.Games]:
     db = duckdb.connect()
     db.execute("SET threads=2")
@@ -66,19 +80,10 @@ def load(table: Path, root: Path, through: int) -> tuple[duckdb.DuckDBPyConnecti
             least(greatest(season_end - 1 - coalesce(from_year::INT, season_end - 1), 0), 10) exp,
             coalesce(pick, 0) pick FROM t"""
     ).fetchnumpy()
-    height = (c["height"] - 78) / 3
-    pos = c["position"].astype(str)
-    big, wing = np.char.find(pos, "C") >= 0, np.char.find(pos, "F") >= 0
-    pick = np.where(c["pick"] > 0, np.log(61 / np.clip(c["pick"], 1, 60)) / 2, 0.0)
-    rookie, second = c["exp"] == 0, c["exp"] == 1
-    traits = np.column_stack(
-        [height, height**2, (c["weight"] - 215) / 25 - height, big, wing, pick, c["pick"] == 0,
-         rookie, second, np.log1p(c["exp"]) - 1.5, rookie * pick, rookie * height]
-    ).astype(float)  # fmt: skip
     whole = {k: c[k].astype(np.int64) for k in ("player_id", "day", "season_end", "opponent_id")}
     return db, sk.Games(
         whole["player_id"], whole["day"], whole["season_end"], c["is_playoffs"].astype(bool),
-        whole["opponent_id"], c["poss"].astype(float), c["age"].astype(float), traits,
+        whole["opponent_id"], c["poss"].astype(float), c["age"].astype(float), traits(c),
     )  # fmt: skip
 
 
