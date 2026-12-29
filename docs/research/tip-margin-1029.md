@@ -1,6 +1,6 @@
 # Historical T−0 margin challenger · #1029
 
-**Latest test: [round 17](#round-17-time-to-first-attempt), 0/12 above 0.5.** No model adopted.
+**Latest test: [round 18](#round-18-opponent-foul-pressure), 0/12 above 0.5.** No model adopted.
 
 ## Round 1: last published report
 
@@ -525,3 +525,37 @@ python scripts/tip_margin_score.py "$out/round17.csv" "$ROOT/data/processed/mark
 ```
 
 Opus 5.6 independently reconstructed all shots, verified forecasts and three temporal perturbations. Its diagnostic after removing season averages reduced delayed-share RMSE from 0.0748 to 0.0631: some apparent improvement against a weak baseline reflects season drift. The weekly interval for mean squared margin error reduction relative to R8 (−0.127 to +0.011) spans zero. The separate two-game sensitivity above was not independently reviewed.
+
+## Round 18: opponent foul pressure
+
+**0/12 above +0.5; seven smaller wins.** Pooled +0.00670 vs #671 (paired weekly interval −0.03307 to +0.04661). Six improvements vs R8, pooled +0.00002. Previously exposed history, no adoption. Same two unpriced games, inherited R8 timing limitations and no witnessed T−0 captures. No price inputs or selection.
+
+| Season | Priced | Close | R8 | R18 | Gain | 95% interval |
+|---|---:|---:|---:|---:|---:|---:|
+| 2014–15 | 1,230 | 11.72513 | 11.89749 | 11.89828 | -0.17315 | -0.35813 to -0.00087 |
+| 2015–16 | 1,230 | 11.57261 | 11.59996 | 11.60075 | -0.02814 | -0.14548 to 0.08888 |
+| 2016–17 | 1,230 | 12.40432 | 12.44395 | 12.44370 | -0.03937 | -0.18839 to 0.11470 |
+| 2017–18 | 1,230 | 12.23005 | 12.40735 | 12.40755 | -0.17750 | -0.33471 to -0.04257 |
+| 2018–19 | 1,230 | 12.81026 | 12.76628 | 12.76602 | +0.04424 | -0.06527 to 0.15009 |
+| 2019–20 | 1,057 | 12.75021 | 12.72296 | 12.72334 | +0.02687 | -0.10848 to 0.14565 |
+| 2020–21 | 1,080 | 13.58005 | 13.66709 | 13.66656 | -0.08651 | -0.22643 to 0.04839 |
+| 2021–22 | 1,230 | 13.63715 | 13.44481 | 13.44495 | +0.19220 | 0.07663 to 0.30487 |
+| 2022–23 | 1,230 | 12.48998 | 12.45555 | 12.45502 | +0.03495 | -0.09279 to 0.16273 |
+| 2023–24 | 1,230 | 13.57195 | 13.50464 | 13.50409 | +0.06786 | -0.08507 to 0.22641 |
+| 2024–25 | 1,230 | 13.55752 | 13.47663 | 13.47680 | +0.08072 | -0.03499 to 0.19952 |
+| 2025–26 | 1,230 | 13.91243 | 13.82734 | 13.82697 | +0.08546 | -0.02286 to 0.19463 |
+| All | 14,437 | 12.86988 | 12.86320 | 12.86318 | +0.00670 | -0.03307 to 0.04661 |
+
+Filter the pinned raw V2/V3 play descriptions to single-offender personal calls (including transition takes), requiring the first actor's team to match. Label two fouls in Q1 or three by halftime only when the full-game player count agrees with the box. Zero requires a covered game. 496,549/503,812 player boxes matched across 2006–07 to 2025–26, 300 games lacked calls. This checks historical labels, **not** today's appearance or foul status.
+
+Fit ridge on 130,214 reconciled observations through 2013–14. Project players from the last team game with at least 15 average minutes, using up to 20 previous appearances in season. Add opponent free throws, fouls drawn and early trouble forced over 20 earlier games, interacting with player rebounding/blocks and fouls. Both histories require five observations. Multiply the probability change by the fitted minutes association (−2.07 at average role, −1.41 per standard deviation of minutes) and R11's heuristic replacement scale. This is not a causal effect: the association reverses for about 10% of smaller-role projections. Apply home less away if both supported (13,466 games); otherwise keep R8.
+
+Conditional Brier score improved 0.087540 → 0.087394 on 197,890 player-games. Opus 5.6 found improvements in all twelve seasons but noted this excludes 15,278 nonappearances and 3,000 unreconciled labels, **not** their forecasts. Forecast change RMS 0.0223 points, maximum 0.1564. The largest seasonal RMS change was 0.0244, so even perfect alignment at this scale could not close the gap (reverse triangle inequality). Opus independently matched the raw calls, forecasts, scores, three timing perturbations and unchanged R17 replay. Its weekly interval for squared error reduction vs R8 was −0.008 to +0.009. No prospective inference; publication times unverified. A duplicate-player date in the old box history (`0020700367`, `0020700375`) is confined to pre-evaluation calibration.
+
+Model `227162eb`, lock `7f481fee`, SHA-256 `f2c50fdbbbad7eb2056121bf9136b84b452fb6c297d357903bdbc1e4b540f10e`.
+
+```sh
+PYTHONPATH=src python scripts/tip_whistle.py "$ROOT/data/processed" "$out/r18-personal.csv"
+python scripts/tip_trouble.py "$build" "$out/r18-personal.csv" "$out/round8-schedule.csv" "$out/round18.csv"
+python scripts/tip_margin_score.py "$out/round18.csv" "$ROOT/data/processed/market-eval-671/v2-38e2fde/lines.parquet"
+```
