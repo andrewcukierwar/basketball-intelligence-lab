@@ -1,8 +1,9 @@
 """The Tier 1 head bundle: the agreed changes of #1028, #1033 and #1034 judged together (#1035).
 
-``python scripts/m15_head_bundle.py BUNDLE CREWS PICKS OUT.json [LAST]``. No matchup terms, a recent
+``python scripts/m15_head_bundle.py BUNDLE CREWS PICKS OUT.json [LAST [RATINGS]]``. A recent
 home edge inside the head, lineup usage, and the schedule, incentive, referee and refit inputs that
-passed before. LAST 2026 is the one later look, after everything is frozen.
+passed before, with and without the nine matchup terms. RATINGS is a replay with another engine:
+its arms are still scored against today's head on today's ratings. LAST 2026 is the one later look, after everything is frozen.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import pandas as pd  # type: ignore[import-untyped]
 from m15_absences import player_state, team_table, terms
 from m15_context_bundle import CHANNELS, DECIDING, FINAL, columns, errors, fit, passes, weights
 from m15_head_cleanup import bias, pruned, recent_home
+from m15_rating_score import arm
 from m15_schedule_features import captured
 
 HOME_LIFE = 730.0  # days, chosen on 2018-19 to 2020-21 in the first test
@@ -39,8 +41,15 @@ def with_home_edge(inputs: dict[str, Any], days: Any, forecast: Any) -> dict[str
     }
 
 
-def run(bundle: Path, crews: Path, picks: Path, last: int) -> dict[str, Any]:
-    base, inputs = captured(bundle, last)
+def run(
+    bundle: Path, crews: Path, picks: Path, last: int, ratings: Path | None = None
+) -> dict[str, Any]:
+    today, inputs = captured(bundle, last)
+    base = today
+    if ratings:
+        base, inputs = arm(ratings, bundle, last)
+        if not np.array_equal(base.game_id, today.game_id):
+            raise ValueError("other games")
     truth, seasons, po = inputs["y"], inputs["seasons"], inputs["is_playoffs"]
     when = pd.DatetimeIndex(base.game_date)
     days = when.map(lambda d: d.toordinal()).to_numpy()
@@ -62,7 +71,7 @@ def run(bundle: Path, crews: Path, picks: Path, last: int) -> dict[str, Any]:
         "before": (inputs, old, months),
     }
     if last > DECIDING[-1]:
-        arms = {"bundle": arms["bundle"]}
+        arms = {"with_matchups": arms["with_matchups"]}
     judged = DECIDING if last == DECIDING[-1] else tuple(range(DECIDING[-1] + 1, last + 1))
     parts = {
         "regular": np.isin(seasons, judged) & ~po,
@@ -75,11 +84,11 @@ def run(bundle: Path, crews: Path, picks: Path, last: int) -> dict[str, Any]:
         found = {k: j.result()[0] for k, j in jobs.items()}
         signs = weights(yearly.result()[1], extra, (*old, "usage"), judged)
     home = inputs["x_design"][:, 0, inputs["names"].index("calibration")]
-    scored = {k: errors(f, base, truth, parts) for k, f in found.items()}
+    scored = {k: errors(f, today, truth, parts) for k, f in found.items()}
     return {
         "seasons": judged,
         "games": {k: int(v.sum()) for k, v in parts.items()},
-        "home_bias": {k: bias(f, truth, home, parts) for k, f in {"now": base, **found}.items()},
+        "home_bias": {k: bias(f, truth, home, parts) for k, f in {"now": today, **found}.items()},
         "arms": scored,
         "passes": {k: passes(v) for k, v in scored.items()},
         "weights": signs,
@@ -88,7 +97,9 @@ def run(bundle: Path, crews: Path, picks: Path, last: int) -> dict[str, Any]:
 
 if __name__ == "__main__":
     *paths, out = (Path(a) for a in sys.argv[1:5])
-    said = run(*paths, int(sys.argv[5]) if len(sys.argv) > 5 else 2024)
+    said = run(
+        *paths, int(sys.argv[5]) if len(sys.argv) > 5 else 2024, *(Path(a) for a in sys.argv[6:7])
+    )
     with out.open("x") as handle:
         handle.write(json.dumps(said, indent=1) + "\n")
     for k_, v_ in said["arms"].items():
