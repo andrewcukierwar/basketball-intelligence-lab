@@ -8,5 +8,5 @@
 - **Failed approach worth knowing:** college stats looked helpful until the missing size and pick were found. Check that inputs exist for the newest players before adding new ones.
 - **Review:** Astra found that some teams' minutes did not add up to 240, that a diagnosis used files from after a game, and wording that went too far. All fixed.
 - **Not touched:** margins of 2024–26, the January 1 trial, live jobs, any adopted model.
-- **Open:** rookies, defense beyond r 0.95, this season's spread, the first four weeks of games, which hardly improved (1.83 → 1.82). Most of that gap stays with EPM's own ratings, so look at minutes and the game model next.
+- **Open:** rookies, defense beyond r 0.95, this season's spread, the first four weeks of games, which hardly improved (1.83 → 1.82). This note first said that most of that gap stays with EPM's own ratings. That was wrong, see the [next handoff](2026-12-30-m15-epm-first-weeks.md): most of it is in our October ratings.
 - [Report](../research/m15-epm-fidelity.md). Branch `claude/issue-1047-rotations`.

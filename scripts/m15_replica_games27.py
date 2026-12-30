@@ -32,6 +32,10 @@ CONTEXT = "data/processed/game-context-v4-coach-two-column-r3/game_context.parqu
 FITTED, NOW = (2022, 2023, 2024), 2027
 SEALED = (2025, 2026)  # their margins stay unread
 LATER = pd.Timestamp("2026-11-20")
+#: What a point of tonight's opponent counts against a point of rating. Its own weight is poorly known
+#: from our margins; half fits them as well and EPM's better (ADR-0148)
+SHARE = 0.5
+OPENING = 3.0  # games in which the extra weight of listed minutes falls to a third
 PUBLISHED = {"game_id": "game", "epm_pred_home_margin_exact": "EPM", "epm_pred_total": "EPM total",
              "apex_v3_pred_home_margin": "APEX", "jalen_v1_pred_home_margin": "JALEN"}  # fmt: skip
 
@@ -94,6 +98,7 @@ def table(upstream: Path, fidelity: Path, shift: np.ndarray, chosen: tuple[int, 
     t = lists.merge(pd.concat(parts), on=["game", "player_id"], how="left")
     # The logs of a few old games do not say which side was at home
     t = t[~t.game.isin(t.game[t.home.isna()].unique())]
+    t = t.assign(before=opened(t))
     return t.assign(m30=t.m, m=trimmed(t))
 
 
@@ -110,6 +115,16 @@ def about(upstream: Path, root: Path) -> pd.DataFrame:
             ON n.game = h.game""").df()  # fmt: skip
 
 
+def opened(t: pd.DataFrame) -> pd.Series:
+    """How many games of the season each row's team had before this one."""
+    # The lists give a few old games two dates
+    g = t.groupby(["season", "team_id", "game"], as_index=False).gd.min().sort_values(["gd", "game"])  # fmt: skip
+    g["before"] = g.groupby(["season", "team_id"]).cumcount()
+    key = ["season", "team_id", "game"]
+    made = t[key].merge(g[[*key, "before"]], on=key, how="left", validate="many_to_one")
+    return pd.Series(made.before.to_numpy(), index=t.index)
+
+
 def trimmed(t: pd.DataFrame) -> pd.Series:
     """Expected minutes with what a team has too much of taken from the end of its bench.
 
@@ -117,9 +132,12 @@ def trimmed(t: pd.DataFrame) -> pd.Series:
     best ones time. Here the chance to play times the minutes if he plays is lowered by a share that
     fades with the minutes, until a team has 240; a team short of that is scaled up. The model's own
     exponent and cutoff for unlikely players are not used. The minutes if he
-    plays are half those of the model and half those EPM would list for him, as we rebuild them.
+    plays are those EPM would list for him, as we rebuild them, on opening day, and within a team's first
+    games become half those and half those of the model, which has little to go on at first.
     """
-    x = (t.p_play * (t.cond_min + t.ahead.fillna(t.cond_min)) / 2).fillna(0).to_numpy(float)
+    listed = 0.5 + 0.5 * np.exp(-t.before / OPENING)
+    x = t.p_play * (t.cond_min + listed * (t.ahead.fillna(t.cond_min) - t.cond_min))
+    x = x.fillna(0).to_numpy(float)
     _, team = np.unique(t.game * 2 + t.home.astype(bool), return_inverse=True)
     low, high = np.zeros(team.max() + 1), np.full(team.max() + 1, 48.0)
     bench = np.exp(-x / 12)
@@ -212,20 +230,20 @@ def main() -> None:
     plain = np.column_stack([g.o + g.d, g.court, g.rest]).astype(float)
     weights = {}
     before = np.column_stack([as_projected.o + as_projected.d, g.court, g.rest, as_projected.tonight]).astype(float)  # fmt: skip
-    for name, x in {"without the layer": plain, "minutes as projected": before, "replica": np.column_stack([plain, g.tonight])}.items():  # fmt: skip
+    for name, x in {"without the layer": plain, "minutes as projected": before, "replica": np.column_stack([g.o + g.d + SHARE * g.tonight, g.court, g.rest]).astype(float)}.items():  # fmt: skip
         weights[name] = np.linalg.lstsq(x[old], g.y[old].to_numpy(float), rcond=None)[0]
         g[name] = x @ weights[name]
     f = pd.read_csv(a.forecasts, usecols=list(PUBLISHED)).rename(columns=PUBLISHED)
     known = g.merge(f, on="game").dropna(subset=["EPM", "APEX", "JALEN"])
     z = known[known.season == NOW]
-    said: dict[str, Any] = {"weights: rating, home, rest, opponent": {k: v.tolist() for k, v in weights.items()}, "fitted games": int(old.sum()), "games": len(z),
+    said: dict[str, Any] = {"weights: rating, home, rest, opponent if apart": {k: v.tolist() for k, v in weights.items()}, "fitted games": int(old.sum()), "games": len(z),
                             "minutes without a rating": float(t.m[t.o.isna()].sum() / t.m.sum())}  # fmt: skip
     for season in SEALED if a.older else ():
         q = known[known.season == season]
         said[f"forecasts of {season - 1}-{season % 100}"] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
     if a.exports:
         said["EPM's ratings through our game model"] = with_epm(t, c, a.exports, z.set_index("game").EPM)  # fmt: skip
-    for name, on in {"all": z.gd == z.gd, "before November 20": z.gd < LATER, "after": z.gd >= LATER}.items():  # fmt: skip
+    for name, on in {"all": z.gd == z.gd, "first four weeks": z.gd < pd.Timestamp("2026-11-17"), "before November 20": z.gd < LATER, "after": z.gd >= LATER}.items():  # fmt: skip
         q = z[on]
         said[name] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
         said[name]["margin rmse"] = {k: float(np.sqrt(((q.y - q[k]) ** 2).mean())) for k in ("EPM", "replica", "without the layer", "APEX", "JALEN")}  # fmt: skip

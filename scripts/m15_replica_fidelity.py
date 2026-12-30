@@ -291,6 +291,8 @@ class Form:
     recent: float = 0.0  # seasons after which a label counts half; 0 for no fade
     #: Points by which a player without a game in the league starts lower on offense, higher on defense
     low: float = 0.0
+    #: The same for a mark that fades five times as fast, over his first months
+    first: float = 0.0
 
 
 KNOWN = {"nothing": (), "draft and years": PAST, "exposure": EXPOSED, "both": PAST + EXPOSED}
@@ -372,7 +374,9 @@ class Bench:
 
         def tilted(w: np.ndarray) -> np.ndarray:
             out = np.r_[w[:K], w[K:] + c.tilt * w[:K]]
-            out[NAMES.index("newish")] -= c.low * (1 if side == 0 else -1)
+            sign = 1 if side == 0 else -1
+            out[NAMES.index("newish")] -= c.low * sign
+            out[NAMES.index("new")] -= c.first * sign
             return out
 
         box = part(
@@ -473,6 +477,14 @@ def loaded(out: Path, folder: str) -> dict[tuple[float, float, float], np.ndarra
     return made
 
 
+ERAS = ("structure", "live-version")
+
+
+def era(date: pd.Timestamp) -> str:
+    """Which files say how newcomers start: those of 2026-27 from October 2026, those of 2023-24 before."""
+    return ERAS[int(date >= pd.Timestamp("2026-10-01"))]
+
+
 def both(out: Path) -> dict[tuple[float, float, float], np.ndarray]:
     old, new = loaded(out, "structure"), loaded(out, "live-version")
     return {k: np.concatenate([old[k], new[k]]) for k in old}
@@ -555,19 +567,49 @@ def search(labels: Path, out: Path) -> dict[str, Any]:
     return said
 
 
-def chosen(labels: Path, out: Path) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[float, float, float]]]:  # fmt: skip
+LOWER = (-2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5)  # added to a form's own start
+FIRST = (-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0)
+
+
+def newcomers(labels: Path, out: Path) -> dict[str, Any]:
+    """How much lower new players start on offense, by season, for the same choosers.
+
+    EPM rates newcomers otherwise in 2026-27 than in 2023-24. A whole structure for each season fits the
+    choosers better but the other players' defense worse, so everything else is shared.
+    """
     said, bench = json.loads((out / "search.json").read_text()), Bench(labels, out)
-    a, d = (
-        np.mean([bench.fit(Form(**f), i) for f in said[s]["near"]], axis=0)
-        for i, s in enumerate(("offense", "defense"))
-    )
-    return a, d, {s: tuple(said[s]["rapm"]) for s in said}  # type: ignore[misc]
+    forms = [Form(**f) for f in said["offense"]["near"]]
+    defend = np.mean([bench.fit(Form(**f), 1) for f in said["defense"]["near"]], axis=0)
+    fit = lru_cache(None)(bench.fit)
+    said["newcomers"] = {}
+    for folder in ERAS:
+        z = loaded(out, folder)[tuple(said["offense"]["rapm"])]
+        z = z[choosers(z[:, 1])]
+
+        def miss(v: tuple[float, float], z: np.ndarray = z) -> float:
+            w = np.mean([fit(replace(f, low=f.low + v[0], first=v[1]), 0) for f in forms], axis=0)
+            return agreement(rated(z, 0, w, defend), z[:, 3], z[:, 2])["miss"]
+
+        low, first_ = min(((i, j) for i in LOWER for j in FIRST), key=miss)
+        said["newcomers"][folder] = {"low": low, "first": first_, "miss": miss((low, first_)), "miss without": miss((0.0, 0.0))}  # fmt: skip
+    (out / "search.json").write_text(json.dumps(said, indent=1))
+    return dict(said["newcomers"])
+
+
+def chosen(labels: Path, out: Path, when: str = ERAS[1]) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[float, float, float]]]:  # fmt: skip
+    """Both sides' weights and RAPM settings, with newcomers as in the season of ``when``."""
+    said, bench = json.loads((out / "search.json").read_text()), Bench(labels, out)
+    new = said["newcomers"][when]
+    forms = {s: [Form(**f) for f in said[s]["near"]] for s in ("offense", "defense")}
+    forms["offense"] = [replace(f, low=f.low + new["low"], first=new["first"]) for f in forms["offense"]]  # fmt: skip
+    a, d = (np.mean([bench.fit(f, i) for f in v], axis=0) for i, v in enumerate(forms.values()))
+    return a, d, {s: tuple(said[s]["rapm"]) for s in forms}  # type: ignore[misc]
 
 
 def agree(labels: Path, out: Path) -> dict[str, Any]:
-    a, d, rapm = chosen(labels, out)
     said: dict[str, Any] = {}
-    for folder in ("structure", "live-version"):
+    for folder in ERAS:
+        a, d, rapm = chosen(labels, out, folder)
         z = loaded(out, folder)
         made, w = [], z[RAPMS[0]][:, 2]
         for i, side in enumerate(("offense", "defense")):
@@ -589,7 +631,8 @@ def everywhere(upstream: Path, labels: Path, exports: Path, out: Path) -> dict[s
     A file after a season's last game is read from the state of that day, not of the next October.
     """
     sp.targets = implied.lucky
-    a, d, rapm = chosen(labels, out)
+    weights = {e: chosen(labels, out, e) for e in ERAS}
+    rapm = weights[ERAS[0]][2]
     life = rapm["offense"][0]
     if life != rapm["defense"][0]:
         raise ValueError("both sides need one memory")
@@ -603,6 +646,7 @@ def everywhere(upstream: Path, labels: Path, exports: Path, out: Path) -> dict[s
 
     def read(when: int, day: int) -> None:
         folder, date, e = files[when]
+        a, d, _ = weights[era(pd.Timestamp(date))]
         spot, known, gram, right = mornings.standing(play, when, day)
         x = np.asarray(play.x[spot]) * known[:, None]
         mu = np.zeros((2, play.rapm.n))
@@ -640,7 +684,10 @@ def compared(z: np.ndarray) -> dict[str, Any]:
 
 
 def solved(job: tuple[Path, Path, Path, int]) -> int:
-    """Every listed player's offense and defense on every game day of a season."""
+    """Every listed player's offense and defense on every game day of a season, as rated in 2026-27.
+
+    The game model's weights come from earlier seasons, so those have to be rated the same way.
+    """
     upstream, labels, out, season = job
     sp.targets = implied.lucky
     a, d, rapm = chosen(labels, out)
@@ -674,7 +721,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--seasons", type=int, nargs="+", default=[2022, 2023, 2024, 2027])
     parser.add_argument(
-        "mode", choices=("skills", "sums", "carry", "search", "agree", "daily", "everywhere")
+        "mode",
+        choices=("skills", "sums", "carry", "search", "newcomers", "agree", "daily", "everywhere"),
     )
     for name in ("upstream", "skills", "labels", "exports", "out"):
         parser.add_argument(name, type=Path)
@@ -694,7 +742,7 @@ def main() -> None:
             for s in pool.map(solved, [(a.upstream, a.labels, a.out, s) for s in a.seasons]):
                 print(s, flush=True)
     else:
-        said = search(a.labels, a.out) if a.mode == "search" else agree(a.labels, a.out)
+        said = {"search": search, "newcomers": newcomers, "agree": agree}[a.mode](a.labels, a.out)
         for k, v in said.items():
             print(k, {i: round(j, 4) if isinstance(j, float) else j for i, j in v.items()} if isinstance(v, dict) else v)  # fmt: skip
 
