@@ -19,6 +19,7 @@ import m15_epm_implied as implied  # noqa: E402
 import m15_replica_fidelity as fid  # noqa: E402
 import m15_replica_games27 as games  # noqa: E402
 import m15_replica_mornings as mornings  # noqa: E402
+import m15_replica_offseason as offseason  # noqa: E402
 import m15_replica_skills27 as late  # noqa: E402
 import m15_skills_stage1 as stage1  # noqa: E402
 
@@ -408,6 +409,41 @@ def test_either_rating_is_tried_on_the_same_games(tmp_path: Path) -> None:
     right = games.games(t.assign(o=t.oepm, d=t.depm), c).set_index("game")
     said = right.o + right.d + 2 * right.court + 0.5 * right.tonight
     t = t.assign(o=t.oepm + rng.normal(size=len(t)), d=t.depm).drop(columns=["oepm", "depm", "nba_id"])  # fmt: skip
-    got = games.first_weeks(t, c, tmp_path, said)
+    got = games.first_weeks(t, c, tmp_path, said, np.array([1.0, 2, 0]))
     assert got["games"] == 240 and got["before the first full file"] == 24
-    assert got["EPM's ratings"]["first four weeks"] < 1e-6 < 0.5 < got["our ratings"]["later"]
+    assert (
+        got["EPM's ratings"]["first four weeks"]["miss"]
+        < 1e-6
+        < 0.5
+        < got["our ratings"]["later"]["miss"]
+    )
+    assert got["EPM's ratings"]["later"]["spread"] == pytest.approx(1)
+    # Only our offense is off here, so EPM's offense mends it and its defense does not
+    assert got["EPM's offense"]["later"]["miss"] < 1e-6
+    assert got["EPM's defense"]["later"] == pytest.approx(got["our ratings"]["later"])
+
+
+def test_a_break_counts_for_its_share_of_days() -> None:
+    days = [0, 50, 110, 250, 260]  # 60 days are no break, 140 are
+    for summer, passed in ((1.0, 260), (0.5, 190), (0.0, 120)):
+        r = fid.rp.sp.Mixed(2, 200.0)
+        r.gram[:], r.right[:] = 1.0, 1.0
+        move = offseason.shorter(fid.rp.sp.Mixed.move, summer)
+        for day in days:
+            move(r, day)
+        np.testing.assert_allclose(r.gram, 2 ** (-passed / 200))
+        np.testing.assert_allclose(r.right, 2 ** (-passed / 200))
+
+
+def test_a_process_with_another_clock_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fid.rp.sp.Mixed, "move", offseason.shorter(fid.rp.sp.Mixed.move, 0.5))
+    with pytest.raises(RuntimeError, match="another pair"):
+        offseason.one(("ratings", 300.0, 1.0, *[Path()] * 5))
+
+
+def test_the_choosers_alone_pick_the_pull() -> None:
+    row = {"side": "offense", "life": 300.0, "summer": 1.0, "thin": 0.0, "spread": 1.0}
+    miss = {("choosers", 1.0): 0.5, ("choosers", 2.0): 0.4, ("others", 1.0): 0.1, ("others", 2.0): 0.9}  # fmt: skip
+    rows = [{**row, "files": e, "who": w, "pull": p, "miss": m} for (w, p), m in miss.items() for e in fid.ERAS]  # fmt: skip
+    got = offseason.best(pd.DataFrame(rows))
+    assert got.pull.tolist() == [2.0] and got["miss structure others"].tolist() == [0.9]

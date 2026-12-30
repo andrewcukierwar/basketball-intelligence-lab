@@ -10,3 +10,11 @@
 - **Review:** Astra found that the corrected claim and the next-game finding were stated too strongly, and stale numbers. Both diagnoses are now in the scripts, with a direct test on players who sat out.
 - **Open:** October ratings (total miss 0.75 on October 26), early margins too narrow (0.89 of EPM's spread). For the maintainer: the live minutes model also lists some players for their old team in the first days of a season. It was not changed.
 - [Report](../research/m15-epm-fidelity.md). Branch `claude/issue-1047-game-model`.
+
+## Later the same day: the summer
+
+- **Question from the maintainer:** are our October ratings narrow (0.89) because the RAPM's 300 days run through the summer?
+- **Answer: no.** 0.89 is the spread of the early game margins. With a summer that counts half or a quarter it is 0.896 and 0.890. Offense is as wide early as later. Ten pairs of memory and summer were tried; the best tie with the replica, which stays as it is.
+- **Where it is:** about 0.04 of the 0.11 in our early defensive ratings, 0.07 in minutes or the game model. EPM's defense alone takes the early miss from 1.65 to 1.35.
+- **Corrected:** the first test of memories was partly faulty (settings shared a process). `scripts/m15_replica_offseason.py` starts a new process for each and has a control.
+- **Next, if wanted:** early team defense.
