@@ -1,6 +1,6 @@
 """The replica's game forecasts of 2026-27 beside EPM's published ones (#1047).
 
-    python scripts/m15_replica_games27.py UPSTREAM FIDELITY TONIGHT FORECASTS OUT
+    python scripts/m15_replica_games27.py UPSTREAM TONIGHT FORECASTS OUT
 
 Ratings of the morning times expected minutes, home less away, with home court and rest. The minutes
 are half our T-30 model's and half EPM's kind, rebuilt from earlier games, which count fully at a team's
@@ -55,35 +55,6 @@ def facing(rate: dict[str, np.ndarray], terms: dict[str, np.ndarray]) -> dict[st
     return out
 
 
-def kept(tonight: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
-    """What the day's RAPM leaves of tonight's opponent, both sides together, in the order of the rows."""
-    r = np.load(fidelity / "rows.npz")
-    out = np.full(len(r["season"]), np.nan)
-    for s in seasons:
-        with np.load(tonight / f"through-{s}.npz") as z:
-            own = int(np.flatnonzero(z["pulls"] == 1)[0])  # the pull of the ratings themselves
-            out[z["row"]] = z["value"][:, own, 0].sum(1)  # the opponent comes first
-            daily = np.load(fidelity / f"daily-{s}.npy")[np.searchsorted(np.flatnonzero(r["season"] == s), z["row"])]  # fmt: skip
-            if not np.allclose(z["rating"][:, own], daily, atol=1e-6):
-                raise ValueError(f"the shifts of {s} belong to other ratings")
-    made: np.ndarray = out[np.isin(r["season"], seasons) & (r["base"] >= 0)]
-    if np.isnan(made).any():
-        raise ValueError("a game has no shift")
-    return made
-
-
-def beside_it(tonight: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
-    """What tonight's opponent does to the priors, both sides together, in the order of the rows."""
-    r = np.load(fidelity / "rows.npz")
-    out = np.full(len(r["season"]), np.nan)
-    with np.load(tonight / "shifts.npz") as z:
-        out[z["row"]] = z["value"][:, 0].sum(1)
-    made: np.ndarray = out[np.isin(r["season"], seasons) & (r["base"] >= 0)]
-    if np.isnan(made).any():
-        raise ValueError("a game has no shift")
-    return made
-
-
 def listed(upstream: Path, seasons: tuple[int, ...]) -> pd.DataFrame:
     """Who is expected in a game half an hour before it, for which team and how long."""
     of = ", ".join(map(str, seasons))
@@ -96,37 +67,17 @@ def listed(upstream: Path, seasons: tuple[int, ...]) -> pd.DataFrame:
             ON h.game_id = l.game_id AND h.team_id = l.team_id""").df()
 
 
-def dated(t: pd.DataFrame, r: dict[str, np.ndarray]) -> pd.DataFrame:
-    """The lists with the day of each game as the rows have it, and which one of his day is a player's own.
-
-    A row belongs to the team a player then played for. Nobody knows that before the game, so of two
-    lists on a day the one with more minutes is his, and nothing here looks at the game of his row.
-    """
-    games, first = np.unique(r["game"], return_index=True)
-    at = np.minimum(np.searchsorted(games, t.game), len(games) - 1)
-    if not np.array_equal(games[at], t.game):
-        raise ValueError("a listed game has no rows")
-    t = t.assign(day=r["day"][first[at]])
-    best = t.sort_values(["m", "team_id"], ascending=[False, True]).drop_duplicates(["player_id", "day"]).index  # fmt: skip
-    return t.assign(own=t.index.isin(best))
-
-
-def table(upstream: Path, fidelity: Path, shift: np.ndarray, chosen: tuple[int, ...]) -> pd.DataFrame:  # fmt: skip
-    """One row a player and game: side, minutes, ratings and tonight's shift, all as before the game."""
-    r = np.load(fidelity / "rows.npz")
-    whole = np.zeros(len(r["season"]))
-    before = r["base"] >= 0  # the other rows are mornings without a game
-    whole[np.isin(r["season"], chosen) & before] = shift
-    ahead = np.load(fidelity / "minutes.npy")
-    parts = []
-    for s in chosen:
-        at = r["season"] == s
-        v = np.load(fidelity / f"daily-{s}.npy")[before[at]]
-        at &= before
-        parts.append(pd.DataFrame({"day": r["day"][at], "player_id": r["player"][at], "o": v[:, 0], "d": v[:, 1], "tonight": whole[at], "ahead": ahead[at]}))  # fmt: skip
-    t = dated(listed(upstream, chosen), {k: r[k] for k in ("game", "day")})
-    t = t.merge(pd.concat(parts), on=["day", "player_id"], how="left", validate="many_to_one")
-    t["tonight"] = t.tonight.where(t.own, 0.0)
+def table(upstream: Path, tonight: Path, chosen: tuple[int, ...]) -> pd.DataFrame:
+    """One row a player and listed game: side, minutes, ratings and what the opponent's change leaves."""
+    made = pd.concat([pd.read_parquet(tonight / f"through-{s}.parquet") for s in chosen])
+    key = ["game", "player_id"]
+    made = made.rename(columns={"rating_o 1": "o", "rating_d 1": "d"}).assign(
+        tonight=made["left_o 1"] + made["left_d 1"], beside=SHARE * (made.plain_o + made.plain_d)
+    )
+    t = listed(upstream, chosen)
+    t = t.merge(made.drop(columns=[c for c in t if c not in key]), on=key, how="left", validate="one_to_one")  # fmt: skip
+    if t[["o", "d", "tonight"]].isna().any(axis=None):
+        raise ValueError("a listed player has no rating")
     # The logs of a few old games do not say which side was at home
     t = t[~t.game.isin(t.game[t.home.isna()].unique())]
     t = t.assign(before=opened(t))
@@ -301,16 +252,15 @@ def main() -> None:
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--exports", type=Path, help="EPM's files, for the diagnosis")
     parser.add_argument("--older", action="store_true", help="also compare forecasts of 2024-26")
-    for name in ("upstream", "fidelity", "tonight", "forecasts", "out"):
+    for name in ("upstream", "tonight", "forecasts", "out"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
     seasons = (*FITTED, *(SEALED if a.older else ()), NOW)
-    t = table(a.upstream, a.fidelity, kept(a.tonight, a.fidelity, seasons), seasons)
-    beside = table(a.upstream, a.fidelity, SHARE * beside_it(a.tonight, a.fidelity, seasons), seasons)  # fmt: skip
+    t = table(a.upstream, a.tonight, seasons)
     c = about(a.upstream, a.repo_root)
     g = games(t, c)
     as_projected = games(t.assign(m=t.m30), c)
-    half = games(beside, c)
+    half = games(t.assign(tonight=t.beside), c)
     if not np.array_equal(g.game, as_projected.game) or not np.array_equal(g.game, half.game):
         raise ValueError("all versions need the same games")
     old = g.season.isin(FITTED).to_numpy()
@@ -324,7 +274,7 @@ def main() -> None:
     known = g.merge(f, on="game").dropna(subset=["EPM", "APEX", "JALEN"])
     z = known[known.season == NOW]
     said: dict[str, Any] = {"weights: rating, home, rest, opponent if apart": {k: v.tolist() for k, v in weights.items()}, "fitted games": int(old.sum()), "games": len(z),
-                            "minutes without a rating": float(t.m[t.o.isna()].sum() / t.m.sum())}  # fmt: skip
+                            }  # fmt: skip
     for season in SEALED if a.older else ():
         q = known[known.season == season]
         said[f"forecasts of {season - 1}-{season % 100}"] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "half beside the RAPM", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip

@@ -2,8 +2,8 @@
 
     python scripts/m15_replica_gaps.py {layers,games} UPSTREAM FIDELITY TONIGHT FORECASTS EXPORTS
 
-``layers`` compares versions of the game layer: which of tonight's changes count, beside the RAPM or
-through it, with which pull, and whether the rating should weigh more in some games. ``games`` asks what
+``layers`` compares versions of the game layer: tonight's opponent beside the RAPM or through it, with
+which pull, and whether the rating should weigh more in some games. ``games`` asks what
 the games with the largest gaps have in common. Weights that make a forecast are fitted on our margins of
 2021-24; fits to EPM's forecasts are named as such and used nowhere. Margins of 2024-26 stay unread, no
 market column is read, and only aggregates are printed.
@@ -16,7 +16,6 @@ from pathlib import Path
 
 import duckdb
 import m15_replica_games27 as games
-import m15_replica_tonight as tonight
 import numpy as np
 import pandas as pd
 
@@ -60,40 +59,14 @@ def summed(t: pd.DataFrame, value: np.ndarray) -> pd.Series:
     return pd.Series(np.nan_to_num(value) * side, index=t.index).groupby(t.game).sum()
 
 
-def parts(t: pd.DataFrame, folder: Path, fidelity: Path) -> tuple[dict[tuple[str, float], pd.Series], pd.DataFrame]:  # fmt: skip
-    """Sums over players of each source's change, by (source and side, pull); pull 0 is beside the RAPM."""
-    r = np.load(fidelity / "rows.npz")
-    held = [dict(np.load(folder / f"through-{s}.npz")) for s in SEASONS]
-    row = np.concatenate([z["row"] for z in held])
-    value, rating = (np.concatenate([z[k] for z in held]) for k in ("value", "rating"))
-    with np.load(folder / "shifts.npz") as z:
-        plain = z["value"][np.searchsorted(z["row"], row)]
-        if not np.array_equal(z["row"][np.searchsorted(z["row"], row)], row):
-            raise ValueError("the two files hold other rows")
-    key = pd.DataFrame({"day": r["day"][row], "player_id": r["player"][row], "spot": np.arange(len(row))})  # fmt: skip
-    at = t.merge(key, on=["day", "player_id"], how="left", validate="many_to_one").spot.to_numpy()
-    there, spot = np.isfinite(at), np.nan_to_num(at).astype(int)
-    own = there & t.own.to_numpy()  # a change belongs to one game of a day
-    for k, side in enumerate(("offense", "defense")):
-        x, y, m = (v[own] for v in (plain[spot, 0, k], value[spot, list(held[0]["pulls"]).index(1), 0, k], t.m.to_numpy()))  # fmt: skip
-        print(f"what the RAPM keeps of the opponent's change, {side}: {(m * x * y).sum() / (m * x * x).sum():.2f} (slope, by minutes)")  # fmt: skip
-    out, rated = {}, {}
-    for j, pull in enumerate((0.0, *held[0]["pulls"])):
-        v = plain if j == 0 else value[:, j - 1]
-        for i, name in enumerate(tonight.SOURCES):
-            for k, side in enumerate("od"):
-                out[f"{name} {side}", float(pull)] = summed(t, np.where(own, v[spot, i, k], 0))
-        if j:
-            for k, side in enumerate("od"):
-                level = pd.Series(np.where(there, rating[spot, j - 1, k], np.nan), index=t.index)
-                level = level.fillna(level.groupby(t.game).transform("quantile", q=0.2))
-                rated[f"{side} {pull:g}"] = summed(t, level.to_numpy())
-    return out, pd.DataFrame(rated)
-
-
-def layers(t: pd.DataFrame, g: pd.DataFrame, upstream: Path, folder: Path, fidelity: Path) -> None:
-    made, rated = parts(t, folder, fidelity)
-    pulls = sorted({k[1] for k in made if k[1]})
+def layers(t: pd.DataFrame, g: pd.DataFrame, upstream: Path) -> None:
+    pulls = sorted(float(k.split()[1]) for k in t if k.startswith("left_o "))
+    t = t.rename(columns={"o": "rating_o 1", "d": "rating_d 1"})
+    for k, side in (("o", "offense"), ("d", "defense")):
+        x, m = t[f"plain_{k}"], t.m
+        print(
+            f"what the RAPM keeps of the opponent's change, {side}: {(m * x * t[f'left_{k} 1']).sum() / (m * x * x).sum():.2f} (slope, by minutes)"
+        )
     y, epm = g.y.to_numpy(float), g.EPM.to_numpy(float)
     old = np.asarray(g.season.isin(games.FITTED) & g.y.notna())
     said = {
@@ -103,23 +76,21 @@ def layers(t: pd.DataFrame, g: pd.DataFrame, upstream: Path, folder: Path, fidel
     }  # fmt: skip
     ground = g[["court", "rest"]].to_numpy(float)
 
-    def of(source: str, pull: float) -> np.ndarray:
-        return sum(made[f"{source} {s}", pull].reindex(g.index).to_numpy() for s in "od")  # type: ignore[return-value]
+    def sides(name: str) -> np.ndarray:
+        """Offense and defense of a column, summed over a game."""
+        return np.column_stack([summed(t, t[name.format(k)].to_numpy()).reindex(g.index) for k in "od"])  # fmt: skip
 
-    rating = {p: rated[[f"o {p:g}", f"d {p:g}"]].reindex(g.index).to_numpy() for p in pulls}
-    one = rating[1.0].sum(1)
-    first, *others = tonight.SOURCES
-    through = one + of(first, 1.0)
+    rating = {p: sides(f"rating_{{}} {p:g}") for p in pulls}
+    left = {p: sides(f"left_{{}} {p:g}") for p in pulls}
+    one, plain = rating[1.0].sum(1), sides("plain_{}").sum(1)
+    through = one + left[1.0].sum(1)
     versions = {
         "no layer": one[:, None],
-        "half the opponent beside the RAPM": (one + 0.5 * of(first, 0.0))[:, None],
-        "the whole opponent beside it": (one + of(first, 0.0))[:, None],
+        "half the opponent beside the RAPM": (one + games.SHARE * plain)[:, None],
+        "the whole opponent beside it": (one + plain)[:, None],
         "the opponent through the RAPM": through[:, None],
-        **{f"the same with {p:g} of the pull": (rating[p].sum(1) + of(first, p))[:, None] for p in pulls if p != 1},
-        "half the opponent and teammates beside it": (one + 0.5 * of(first, 0.0) + 0.5 * of("teammates", 0.0))[:, None],
-        "opponent and teammates through it": (through + of("teammates", 1.0))[:, None],
-        "all three through it": (through + sum(of(o, 1.0) for o in others))[:, None],
-        "the opponent through it, offense and defense apart": rating[1.0] + np.column_stack([made[f"{first} {s}", 1.0].reindex(g.index) for s in "od"]),
+        **{f"the same with {p:g} of the pull": (rating[p] + left[p]).sum(1)[:, None] for p in pulls if p != 1},
+        "the opponent through it, offense and defense apart": rating[1.0] + left[1.0],
     }  # fmt: skip
     counts = duckdb.sql(f"""SELECT game_id::BIGINT game, team_id, season_end season, game_date::TIMESTAMP gd, sum(coalesce(fga, 0) + 0.44 * coalesce(fta, 0) + coalesce(tov, 0)) pace
         FROM '{upstream}/logs_2027.parquet' WHERE season_end >= 2021 GROUP BY ALL ORDER BY gd, game""").df()  # fmt: skip
@@ -159,7 +130,7 @@ def layers(t: pd.DataFrame, g: pd.DataFrame, upstream: Path, folder: Path, fidel
     print(pd.DataFrame(rows).round(3).to_string(index=False))
     targets = {"our margins 2021-24": (y, old), "EPM 2024-25": (epm, said["24-25"]), "EPM 2025-26": (epm, said["25-26"]), "EPM 2026-27": (epm, said["26-27"])}  # fmt: skip
     free = {
-        "rating, opponent, teammates, venue and rest (all through)": (np.column_stack([one, *(of(s, 1.0) for s in tonight.SOURCES)]), 4),
+        "rating, opponent (through)": (np.column_stack([one, left[1.0].sum(1)]), 2),
         "offense, defense": (versions["the opponent through it, offense and defense apart"], 2),
         **{f"change of the weight: {k}": (np.column_stack([through * v.fillna(0), through]), 1) for k, v in values.items()},
     }  # fmt: skip
@@ -258,13 +229,13 @@ def main() -> None:
     for name in ("upstream", "fidelity", "tonight", "forecasts", "exports"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
-    t = games.table(a.upstream, a.fidelity, games.kept(a.tonight, a.fidelity, SEASONS), SEASONS)
+    t = games.table(a.upstream, a.tonight, SEASONS)
     c = games.about(a.upstream, a.repo_root)
     g = games.games(t, c).set_index("game")
     said = pd.read_csv(a.forecasts, usecols=["game_id", "epm_pred_home_margin_exact"]).set_index("game_id")  # fmt: skip
     g["EPM"] = said.epm_pred_home_margin_exact.reindex(g.index)
     if a.mode == "layers":
-        layers(t.reset_index(drop=True), g, a.upstream, a.tonight, a.fidelity)
+        layers(t, g, a.upstream)
     else:
         largest(t, c, g, a.exports, a.fidelity)
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -14,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 import m15_replica_games27 as games  # noqa: E402
 import m15_replica_gaps as gaps  # noqa: E402
 import m15_replica_tonight as tonight  # noqa: E402
-import m15_skills_context as context  # noqa: E402
 
 from bil.models import spm_1038 as sp  # noqa: E402
 
@@ -36,16 +34,18 @@ def possessions(players: int, seed: int) -> sp.Mixed:
 def test_a_change_goes_through_as_a_new_solution_would(pull: float, thin: float) -> None:
     r, n = possessions(9, 5), 9
     rng = np.random.default_rng(1)
-    mu, change = rng.normal(size=2 * n), rng.normal(size=(2 * n, 3))
+    mu, change = rng.normal(size=(2 * n, 2)), rng.normal(size=(2 * n, 3))
     mix = (-1.0, 1.0, 1.0)
 
     def solved(prior: np.ndarray) -> np.ndarray:
         return r.solve(prior, pull, pull, thin, [mix])[sp.CONTEXT :, 0]
 
     rating, got = tonight.settled(r, mu, change, pull, thin, mix)
-    np.testing.assert_allclose(rating, solved(mu), atol=1e-7)
+    for j in range(2):
+        np.testing.assert_allclose(rating[:, j], solved(mu[:, j]), atol=1e-7)
     for j in range(3):
-        np.testing.assert_allclose(got[:, j], solved(mu + change[:, j]) - solved(mu), atol=1e-7)
+        again = solved(mu[:, 0] + change[:, j]) - solved(mu[:, 0])
+        np.testing.assert_allclose(got[:, j], again, atol=1e-7)
     # Nobody has seen the last one, so he keeps all of it; the others keep a part
     np.testing.assert_allclose(got[[n - 1, 2 * n - 1]], change[[n - 1, 2 * n - 1]])
     seen = np.r_[: n - 1, n : 2 * n - 1]
@@ -57,56 +57,8 @@ def test_a_change_goes_through_as_a_new_solution_would(pull: float, thin: float)
 def test_one_players_change_moves_others() -> None:
     r, change = possessions(9, 5), np.zeros((18, 1))
     change[0] = 1.0
-    got = tonight.settled(r, np.zeros(18), change, 300.0, 0.0, (1.0, 0.0, 0.0))[1][:, 0]
+    got = tonight.settled(r, np.zeros((18, 1)), change, 300.0, 0.0, (1.0, 0.0, 0.0))[1][:, 0]
     assert 0 < got[0] < 1 and np.abs(got[1:8]).max() > 1e-3
-
-
-def test_surroundings_count_against_the_usual_ones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
-    first, second = tmp_path / "before", tmp_path / "now"
-    for folder, seasons in ((first, (2022, 2023, 2024)), (second, (2025, 2026, 2027))):
-        folder.mkdir()
-        for stat in ("two_pct", "turnovers"):
-            said = {str(s): {"full": {"context": {"home": 0.01 * (s - 2020), "second": 0.0, "teammates": 0.5}}} for s in seasons}  # fmt: skip
-            (folder / f"{stat}.json").write_text(json.dumps(said))
-    n = 60
-    r = {"player": np.repeat([1, 2], n), "day": np.tile(np.arange(n), 2), "m": np.full(2 * n, 30.0),
-         "season": np.full(2 * n, 2024)}  # fmt: skip
-    r["season"][n - 1] = 2027
-    level = np.zeros((2 * n, 3))
-    level[n - 1] = 0.5, 0, 0.2  # the last game of the first player is unlike all before
-    level[n:, 2] = 0.2  # the second player always has such teammates
-    monkeypatch.setattr(context, "against", lambda *_: np.zeros(2 * n))
-    monkeypatch.setattr(context, "surroundings", lambda *_: (level, []))
-    share = tonight.terms(tmp_path, (first, second), r, "two_pct")
-    assert share["venue and rest"][n - 1] == pytest.approx(0.07 * 0.5)  # the slope of his season
-    assert share["teammates"][n - 1] == pytest.approx(0.1)
-    assert abs(share["teammates"][-1]) < 0.03 < share["teammates"][n]  # by then it is usual
-    assert not share["teammates"][: n - 1].any()
-    count = tonight.terms(tmp_path, (first, second), r, "turnovers")
-    assert count["teammates"][n - 1] == pytest.approx(np.exp(0.1)) and count["teammates"][0] == 1
-
-
-def stored(folder: Path, off: float = 0.0) -> np.ndarray:
-    """A season of three games of two players and an empty morning among them."""
-    folder.mkdir(exist_ok=True)
-    base = np.array([0, 1, -1, 2, 3, 4, 5])
-    np.savez(folder / "rows.npz", season=np.full(7, 2027), base=base)
-    daily = np.arange(14.0).reshape(7, 2)
-    np.save(folder / "daily-2027.npy", daily)
-    row = np.flatnonzero(base >= 0)[::-1]  # the order of the file does not matter
-    value = np.zeros((6, 2, 3, 2))
-    value[:, 1, 0], value[:, 1, 1:] = np.column_stack([row, 10 * row]), 99.0
-    rating = np.stack([daily[row] + 5, daily[row] + off], axis=1)
-    np.savez(folder / "through-2027.npz", row=row, value=value, rating=rating, pulls=[0.5, 1.0])
-    return np.sort(row)
-
-
-def test_only_the_opponent_at_the_ratings_own_pull_is_kept(tmp_path: Path) -> None:
-    row = stored(tmp_path)
-    np.testing.assert_array_equal(games.kept(tmp_path, tmp_path, (2027,)), 11.0 * row)
-    stored(tmp_path, off=0.01)
-    with pytest.raises(ValueError, match="other ratings"):
-        games.kept(tmp_path, tmp_path, (2027,))
 
 
 def test_errors_are_compared_on_the_same_days() -> None:
@@ -141,35 +93,68 @@ def test_weights_use_only_the_chosen_games() -> None:
     np.testing.assert_allclose(se, 0.1 / np.sqrt(300), rtol=0.2)
 
 
-def two_lists() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
-    """Two games on day 5: teams 1-2 and 3-4. Player 50 is on the lists of teams 1 and 3."""
-    who = [(100, 1, 10, 30.0), (100, 1, 50, 6.0), (100, 2, 20, 30.0), (200, 3, 30, 30.0), (200, 3, 50, 9.0), (200, 4, 40, 30.0)]  # fmt: skip
-    t = pd.DataFrame(who, columns=["game", "team_id", "player_id", "m"])
-    # Player 60 appears without being on a list
-    r = {"player": np.array([10, 20, 30, 40, 50, 60]), "game": np.array([100, 100, 200, 200, 200, 100]),
-         "opponent": np.array([2, 1, 4, 3, 4, 2]), "day": np.full(6, 5)}  # fmt: skip
-    return t, r
+IDS = np.array([10, 20, 30, 40, 50, 60])
 
 
-def test_where_a_player_then_played_does_not_matter() -> None:
-    t, r = two_lists()
-    like, home = tonight.faced(t, r)
-    assert like[5] == -1 and not home[5]  # on no list
-    np.testing.assert_array_equal(r["opponent"][like[:5]], [2, 1, 4, 3, 4])
-    # He plays for his other team instead; its list has fewer minutes for him
-    r["game"][4], r["opponent"][4] = 100, 2
-    again, home = tonight.faced(t, r)
-    np.testing.assert_array_equal(r["opponent"][again[:5]], [2, 1, 4, 3, 4])
-    assert again[5] == -1 and not home[4]
+class Replayed:
+    """Stands for the replay on day 5, after possessions of earlier days."""
+
+    def __init__(self, r: dict[str, np.ndarray], x: np.ndarray) -> None:
+        self.r, self.x, self.ids, self.rapm = r, x, IDS, possessions(7, 2)
+        self.number = np.searchsorted(IDS, r["player"])
+
+    def days(self) -> list[tuple[int, int]]:
+        return [(2027, 5)]
 
 
-def test_the_lists_say_which_game_is_a_players_own() -> None:
-    t, r = two_lists()
-    made = games.dated(t, r)
-    assert made.day.eq(5).all()
-    assert made.own.tolist() == [True, False, True, True, True, True]
-    with pytest.raises(ValueError, match="no rows"):
-        games.dated(t.assign(game=t.game + 1), r)
+def night(folder: Path, patch: pytest.MonkeyPatch, plays_for: int = 3, late: float = 9.0) -> pd.DataFrame:  # fmt: skip
+    """Two games on day 5, teams 1-2 and 3-4, forecast from their lists.
+
+    Player 50 is on the lists of teams 1 and 3 and then ``plays_for`` one of them. Player 60 appears for
+    team 1 without being on a list. ``late`` is what the list of the second game says about player 50.
+    """
+    who = [(100, 1, 10, 30.0), (100, 1, 50, 6.0), (100, 2, 20, 30.0), (200, 3, 30, 30.0), (200, 3, 50, late), (200, 4, 40, 30.0)]  # fmt: skip
+    t = pd.DataFrame(who, columns=["game", "team_id", "player_id", "m"]).query("m > 0")
+    then = {1: (100, 2), 3: (200, 4)}[plays_for]
+    old = {"player": IDS, "game": np.full(6, 90), "opponent": np.full(6, 9), "day": np.full(6, 3)}
+    new = {"player": IDS, "game": np.array([100, 100, 200, 200, then[0], 100]),
+           "opponent": np.array([2, 1, 4, 3, then[1], 2]), "day": np.full(6, 5)}  # fmt: skip
+    r = {k: np.r_[old[k], new[k]] for k in old}
+    order = np.lexsort((r["day"], r["player"]))
+    r = {k: v[order] for k, v in r.items()}
+    # What a row holds of his past, by player and day, and what an opponent does, by team
+    x = np.column_stack([r["player"] / 10.0, r["day"] - 4.0])
+    e = tonight.entries(t, r)
+    worth = r["opponent"][e.like] / 10.0
+    e.assign(season=2027, plain_o=worth, plain_d=-worth).to_parquet(folder / "lists.parquet")
+    settings = {"offense": (300.0, 300.0, 0.0), "defense": (300.0, 900.0, 4.0)}
+    patch.setattr(tonight.fid, "chosen", lambda *_: (np.array([1.0, 0.5]), np.array([0.3, -1.0]), settings))  # fmt: skip
+    patch.setattr(tonight.fid.rp, "Replay", lambda *_: Replayed(r, x))
+    patch.setattr(tonight.sp, "targets", tonight.sp.targets, raising=False)
+    tonight.through((folder, folder, folder, folder, (1.0,), 2027))
+    made = pd.read_parquet(folder / "through-2027.parquet").set_index(["game", "player_id"])
+    return made[["rating_o 1", "rating_d 1", "left_o 1", "left_d 1"]]
+
+
+def test_where_a_player_then_played_does_not_matter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    one, other = night(tmp_path, monkeypatch, 3), night(tmp_path, monkeypatch, 1)
+    pd.testing.assert_frame_equal(one, other)
+    assert len(one) == 6 and one.loc[(100, 50), "left_o 1"] != one.loc[(200, 50), "left_o 1"]
+
+
+def test_the_list_of_another_game_does_not_matter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    one, other = night(tmp_path, monkeypatch), night(tmp_path, monkeypatch, late=0.0)
+    pd.testing.assert_frame_equal(one.loc[[100]], other.loc[[100]])
+    assert not np.allclose(one.loc[(200, 30)], other.loc[(200, 30)])  # his own game's list counts
+
+
+def test_only_the_games_own_list_makes_a_row_of_the_day_known() -> None:
+    player, day = np.repeat([10, 20, 30], 2), np.tile([3, 5], 3)
+    key = player * 100_000 + day
+    spot, known = tonight.standing(np.array([10, 20, 30, 40]), key, player, 5, np.array([0]), np.array([1]))  # fmt: skip
+    assert spot[:3].tolist() == [1, 2, 4] and known.tolist() == [True, True, True, False]
+    spot, known = tonight.standing(np.array([10, 20]), key, player, 3, np.array([1]), np.array([2]))  # fmt: skip
+    assert known.tolist() == [False, True] and spot[1] == 2
 
 
 def test_repeated_gaps_show_on_other_days() -> None:
