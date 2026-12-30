@@ -14,7 +14,9 @@ import json
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import duckdb
 import m15_skills_context as context
+import m15_skills_stage1 as stage1
 import m15_stage2 as first
 import m15_thin_slice as thin
 import numpy as np
@@ -24,6 +26,7 @@ from bil.models import skills_1031 as sk
 from bil.models import stage2_1038 as s2
 
 LATE = (2025, 2026, 2027)
+NEWCOMERS = Path("data/processed/m15-newcomers-2027-v1")
 
 
 def taken_over(new: Path, old: Path) -> tuple[np.ndarray, np.ndarray]:
@@ -34,6 +37,41 @@ def taken_over(new: Path, old: Path) -> tuple[np.ndarray, np.ndarray]:
             if not np.array_equal(a[k][at], b[k]):
                 raise ValueError(f"earlier seasons differ in {k}")
     return at, np.arange(len(at))
+
+
+def newcomers(r: dict[str, np.ndarray], root: Path) -> int:
+    """Size, position and draft pick of players newer than the player index, which gives them none.
+
+    Without this the whole 2026 class counts as undrafted and 6 feet 6. A weight nobody measured is the
+    usual one of the player's height and position. Heights and positions come from a roster of December
+    28, 2026 and are used for the whole season; picks and measurements are from before it.
+    """
+    c = duckdb.sql(f"""SELECT p.player_id, p.position, p.height_in, c.weight, coalesce(d.pick, 0) pick
+        FROM '{root / NEWCOMERS / "players.parquet"}' p
+        LEFT JOIN (SELECT player_id::BIGINT player_id, max(try_cast(weight AS DOUBLE)) weight
+            FROM '{root / NEWCOMERS / "combine.parquet"}' GROUP BY 1) c USING (player_id)
+        LEFT JOIN (SELECT player_id, min(overall_pick) pick FROM '{root / NEWCOMERS / "draft.parquet"}'
+            WHERE overall_pick > 0 GROUP BY 1) d USING (player_id)
+        ANTI JOIN '{root / stage1.ENRICH / "player_index.parquet"}' i ON i.player_id = p.player_id
+        WHERE p.height_in IS NOT NULL ORDER BY 1""").fetchnumpy()
+    who = np.asarray(c["player_id"])
+    spot = np.minimum(np.searchsorted(who, r["player"]), len(who) - 1)
+    mine = who[spot] == r["player"]
+    if (r["season"][mine] != LATE[-1]).any():
+        raise ValueError("a newcomer has earlier seasons")
+    at = spot[mine]
+    made = stage1.traits({
+        "height": np.asarray(c["height_in"], dtype=float)[at],
+        "weight": np.ma.filled(np.ma.asarray(c["weight"], dtype=float), np.nan)[at],
+        "position": np.ma.filled(c["position"], "").astype(str)[at],
+        "pick": np.asarray(c["pick"], dtype=float)[at], "exp": np.zeros(len(at)),
+    })  # fmt: skip
+    old = r["traits"][r["season"] < LATE[-1]]
+    for row in np.flatnonzero(np.isnan(made[:, 2])):
+        same = (old[:, 3:5] == made[row, 3:5]).all(1) & (old[:, 7] == 1)
+        made[row, 2] = old[same, 2].mean()
+    r["traits"][mine] = made
+    return len(np.unique(at))
 
 
 def present(job: tuple[str, Path, Path]) -> str:
@@ -146,6 +184,7 @@ def main() -> None:
                 raise ValueError("a player-game changed")
             for k in ("game", "team", "opponent", "home"):
                 r[k][at] = z[k]
+        print("newcomers given their size and pick:", newcomers(r, a.repo_root))
         np.savez(a.skills / "rows.npz", **r)
         print(len(taken_over(a.skills, a.stage2)[0]), "earlier rows are the same")
     elif a.mode == "present":
