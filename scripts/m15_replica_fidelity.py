@@ -36,6 +36,7 @@ from bil.models import spm_1038 as sp
 from bil.models import stage2_1038 as s2
 
 SPM_SEASONS, TRACK_SEASONS = range(2004, 2024), range(2018, 2024)  # as EPM documents them
+CUT = SPM_SEASONS[-1] + 1  # every weight is fitted on seasons before this one
 FT_LIFE, FT_PULL = 24_000.0, 200.0  # possessions and attempts behind three-point %
 NAMES = ("two-point points", "three-point points", "free-throw points", *sl.COUNTS, "minutes",
          *(k if isinstance(k, str) else k[1] for k in (*s2.OFFENSE, *s2.DEFENSE)),
@@ -81,7 +82,7 @@ EPOCH = pd.Timestamp("1990-01-01")
 # --- Skills ------------------------------------------------------------------------------------------
 
 
-def three_pct(skills: Path, near: dict[str, dict[str, np.ndarray]]) -> np.ndarray:
+def three_pct(skills: Path, near: dict[str, dict[str, np.ndarray]], cut: int = CUT) -> np.ndarray:
     """Three-point % pulled to what his free-throw % and three-point volume suggest.
 
     The form, memory and pull were read off EPM's 2023-24 files; the weights are fitted on next games
@@ -101,7 +102,7 @@ def three_pct(skills: Path, near: dict[str, dict[str, np.ndarray]]) -> np.ndarra
     form = np.nan_to_num(np.column_stack([np.ones(len(lg)), first_against(z["ft_pct"], True), volume]))  # fmt: skip
     pull = FT_PULL / (base + FT_PULL)
     own = top / (base + FT_PULL)
-    at = np.flatnonzero(s.held & ~np.isnan(lg) & (g.season >= SPM_SEASONS[0]) & (g.season < SPM_SEASONS[-1] + 1))  # fmt: skip
+    at = np.flatnonzero(s.held & ~np.isnan(lg) & (g.season >= SPM_SEASONS[0]) & (g.season < cut))  # fmt: skip
     weight = s.d[at] / (1 + base[at] / FT_PULL)
     x = pull[at, None] * form[at]
     heavy = (x * weight[:, None]).T
@@ -116,13 +117,13 @@ def first_against(z: dict[str, np.ndarray], share: bool) -> np.ndarray:
     return np.asarray(np.nan_to_num(np.clip(np.log(np.maximum(a, 1e-6) / np.maximum(b, 1e-6)), -3, 3)))  # fmt: skip
 
 
-def clocked(job: tuple[str, Path]) -> tuple[np.ndarray, np.ndarray]:
+def clocked(job: tuple[str, Path, int]) -> tuple[np.ndarray, np.ndarray]:
     """A skill with EPM's memory and pull, before each game, and the league's level.
 
     Games are measured against the league of their day. The pull goes to a weakened version of what
     players of his size, position and experience did up to 2022-23. Only shares move with age.
     """
-    stat, skills = job
+    stat, skills, cut = job
     r = np.load(skills / "rows.npz")
     real = r["base"] >= 0 if "base" in r.files else np.ones(len(r["day"]), dtype=bool)
     every, g = mornings.games_of(r), mornings.games_of(r, real)
@@ -136,7 +137,7 @@ def clocked(job: tuple[str, Path]) -> tuple[np.ndarray, np.ndarray]:
     lg = sk.league(g, s)
     usual = np.zeros(len(lg)) if share else np.ones(len(lg))
     days, played, pull, level, slope = CLOCKS[stat]
-    p = sk.prepare(g, s, lg, usual, SPM_SEASONS[-1] + 1)
+    p = sk.prepare(g, s, lg, usual, cut)
     if not share:  # counts do not move with age
         n, e = sk.expected(s, lg, usual)
         p = replace(p, n=n, e=e, curve=np.zeros(2), now=np.nan_to_num(lg))
@@ -150,7 +151,7 @@ def clocked(job: tuple[str, Path]) -> tuple[np.ndarray, np.ndarray]:
     return sk.forecast(top, base, pull, mean, p.now, share), league
 
 
-def minutes_ahead(skills: Path) -> np.ndarray:
+def minutes_ahead(skills: Path, cut: int = CUT) -> np.ndarray:
     """Minutes a game when he plays, as EPM lists them, from his earlier games.
 
     A short memory over a long one over what players of his size, pick and experience usually get. The
@@ -166,9 +167,7 @@ def minutes_ahead(skills: Path) -> np.ndarray:
     s = sk.Stat((m * played)[real], played[real], False)
     lg, usual = np.full(real.sum(), REGULAR), np.ones(real.sum())
     n, e = sk.expected(s, lg, usual)
-    p = replace(
-        sk.prepare(g, s, lg, usual, SPM_SEASONS[-1] + 1), n=n, e=e, curve=np.zeros(2), now=lg
-    )
+    p = replace(sk.prepare(g, s, lg, usual, cut), n=n, e=e, curve=np.zeros(2), now=lg)
     p = mornings.widened(p, False, real, every, np.full(len(real), REGULAR))
     matrix, sums = sk.Matrix(every, np.ones(len(real), dtype=bool)), (np.nan_to_num(p.n), np.nan_to_num(p.e))  # fmt: skip
     short, long, level, slope = AHEAD
@@ -209,7 +208,7 @@ def exposure(player: np.ndarray, possessions: np.ndarray) -> np.ndarray:
     return np.column_stack([np.exp(-career / 1000), np.exp(-career / 5000), np.log(career + 500) - 9])  # fmt: skip
 
 
-def skilled(skills: Path) -> tuple[Table, Table]:
+def skilled(skills: Path, cut: int = CUT) -> tuple[Table, Table]:
     """Every skill in the replica's form and the league's level."""
     rate, league = {}, {}
     for s in (*first.ALL, *SHOT_SKILLS, "guarded_three_pct", "guarded_points"):
@@ -217,18 +216,20 @@ def skilled(skills: Path) -> tuple[Table, Table]:
             rate[s], league[s] = z["rate"], z["league"]
     none = np.isnan(rate["two_rate"])
     with ProcessPoolExecutor(6) as pool:
-        for s, made in zip(CLOCKS, pool.map(clocked, [(s, skills) for s in CLOCKS]), strict=True):
+        for s, made in zip(
+            CLOCKS, pool.map(clocked, [(s, skills, cut) for s in CLOCKS]), strict=True
+        ):
             if np.isnan(made[0][~none]).any():
                 raise ValueError(f"{s} is empty where a player has a history")
             rate[s], league[s] = made
-    rate["three_pct"] = three_pct(skills, {"rate": rate, "league": league})
+    rate["three_pct"] = three_pct(skills, {"rate": rate, "league": league}, cut)
     for s in rate:
         rate[s] = np.where(none, np.nan, rate[s])
     return rate, league
 
 
-def features(skills: Path, out: Path) -> None:
-    rate, league = skilled(skills)
+def features(skills: Path, out: Path, cut: int = CUT) -> None:
+    rate, league = skilled(skills, cut)
     none = np.isnan(rate["two_rate"])
     r = np.load(skills / "rows.npz")
     age = (r["age"] - 27) / 5
@@ -245,17 +246,17 @@ def features(skills: Path, out: Path) -> None:
         raise ValueError("a feature is empty")
     out.mkdir(parents=True, exist_ok=True)
     np.save(out / "x.npy", np.column_stack([x, more(x)[:, None] * x]).astype(np.float32))
-    np.save(out / "minutes.npy", minutes_ahead(skills))
+    np.save(out / "minutes.npy", minutes_ahead(skills, cut))
     np.savez(out / "skills.npz", **{f"rate {k}": v for k, v in rate.items()}, **{f"league {k}": v for k, v in league.items()})  # fmt: skip
     (out / "rows.npz").unlink(missing_ok=True)
     (out / "rows.npz").symlink_to(skills / "rows.npz")
 
 
-def sums(out: Path) -> None:
+def sums(out: Path, cut: int = CUT) -> None:
     """Each player's features of a season, weighted by possessions."""
     r, x = np.load(out / "rows.npz"), np.load(out / "x.npy", mmap_mode="r")
     save = {}
-    for season in SPM_SEASONS:
+    for season in range(SPM_SEASONS[0], cut):
         at = np.flatnonzero((r["season"] == season) & (r["m"] > 0))
         ids, who = np.unique(r["player"][at], return_inverse=True)
         poss = r["poss"][at]
@@ -336,9 +337,10 @@ WATCH = {"read": READ, "read and boards won": READ + some("dreb_won"), "read and
 
 
 class Bench:
-    def __init__(self, labels: Path, out: Path) -> None:
+    def __init__(self, labels: Path, out: Path, cut: int = CUT) -> None:
         self.whole = {}
-        for s in SPM_SEASONS:
+        self.box, self.track = (range(v[0], cut) for v in (SPM_SEASONS, TRACK_SEASONS))
+        for s in self.box:
             with np.load(labels / f"season-{s}.npz") as z:
                 self.whole[s] = sp.Season(z["players"], z["gram"], z["right"])
         self.z = dict(np.load(out / "seasons.npz"))
@@ -379,12 +381,10 @@ class Bench:
             out[NAMES.index("new")] -= c.first * sign
             return out
 
-        box = part(
-            SPM_SEASONS, USES[c.use] + KNOWN[c.known], c.box, None, c.window, c.pull, c.lucky
-        )
+        box = part(self.box, USES[c.use] + KNOWN[c.known], c.box, None, c.window, c.pull, c.lucky)
         if side == 0 or c.blend == 0:
             return tilted(c.size * box)
-        late = part(TRACK_SEASONS, USES[c.use] + KNOWN[c.known] + WATCH[c.guards], c.track, None if c.fresh else box,
+        late = part(self.track, USES[c.use] + KNOWN[c.known] + WATCH[c.guards], c.track, None if c.fresh else box,
                     c.late_window, c.late_pull, c.late_lucky)  # fmt: skip
         return tilted(c.size * ((1 - c.blend) * box + c.blend * late))
 
@@ -596,9 +596,9 @@ def newcomers(labels: Path, out: Path) -> dict[str, Any]:
     return dict(said["newcomers"])
 
 
-def chosen(labels: Path, out: Path, when: str = ERAS[1]) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[float, float, float]]]:  # fmt: skip
+def chosen(labels: Path, out: Path, when: str = ERAS[1], cut: int = CUT) -> tuple[np.ndarray, np.ndarray, dict[str, tuple[float, float, float]]]:  # fmt: skip
     """Both sides' weights and RAPM settings, with newcomers as in the season of ``when``."""
-    said, bench = json.loads((out / "search.json").read_text()), Bench(labels, out)
+    said, bench = json.loads((out / "search.json").read_text()), Bench(labels, out, cut)
     new = said["newcomers"][when]
     forms = {s: [Form(**f) for f in said[s]["near"]] for s in ("offense", "defense")}
     forms["offense"] = [replace(f, low=f.low + new["low"], first=new["first"]) for f in forms["offense"]]  # fmt: skip
