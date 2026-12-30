@@ -139,3 +139,43 @@ def test_weights_use_only_the_chosen_games() -> None:
     w, se = gaps.fitted(x, y, on)
     np.testing.assert_allclose(w, [2, -1], atol=5 * se.max())
     np.testing.assert_allclose(se, 0.1 / np.sqrt(300), rtol=0.2)
+
+
+def two_lists() -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
+    """Two games on day 5: teams 1-2 and 3-4. Player 50 is on the lists of teams 1 and 3."""
+    who = [(100, 1, 10, 30.0), (100, 1, 50, 6.0), (100, 2, 20, 30.0), (200, 3, 30, 30.0), (200, 3, 50, 9.0), (200, 4, 40, 30.0)]  # fmt: skip
+    t = pd.DataFrame(who, columns=["game", "team_id", "player_id", "m"])
+    # Player 60 appears without being on a list
+    r = {"player": np.array([10, 20, 30, 40, 50, 60]), "game": np.array([100, 100, 200, 200, 200, 100]),
+         "opponent": np.array([2, 1, 4, 3, 4, 2]), "day": np.full(6, 5)}  # fmt: skip
+    return t, r
+
+
+def test_where_a_player_then_played_does_not_matter() -> None:
+    t, r = two_lists()
+    like, home = tonight.faced(t, r)
+    assert like[5] == -1 and not home[5]  # on no list
+    np.testing.assert_array_equal(r["opponent"][like[:5]], [2, 1, 4, 3, 4])
+    # He plays for his other team instead; its list has fewer minutes for him
+    r["game"][4], r["opponent"][4] = 100, 2
+    again, home = tonight.faced(t, r)
+    np.testing.assert_array_equal(r["opponent"][again[:5]], [2, 1, 4, 3, 4])
+    assert again[5] == -1 and not home[4]
+
+
+def test_the_lists_say_which_game_is_a_players_own() -> None:
+    t, r = two_lists()
+    made = games.dated(t, r)
+    assert made.day.eq(5).all()
+    assert made.own.tolist() == [True, False, True, True, True, True]
+    with pytest.raises(ValueError, match="no rows"):
+        games.dated(t.assign(game=t.game + 1), r)
+
+
+def test_repeated_gaps_show_on_other_days() -> None:
+    rng = np.random.default_rng(6)
+    home = rng.integers(0, 30, 2000)
+    away = (home + rng.integers(1, 30, 2000)) % 30
+    day, own, noise = np.repeat(np.arange(200), 10), rng.normal(0, 1, 30), rng.normal(0, 1, 2000)
+    assert gaps.repeated(own[home] - own[away] + noise, home, away, day, 20) > 0.9
+    assert abs(gaps.repeated(noise, home, away, day, 100)) < 0.3

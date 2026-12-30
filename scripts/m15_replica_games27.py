@@ -1,6 +1,6 @@
 """The replica's game forecasts of 2026-27 beside EPM's published ones (#1047).
 
-    python scripts/m15_replica_games27.py UPSTREAM LABELS PACKAGE FIDELITY TONIGHT FORECASTS OUT
+    python scripts/m15_replica_games27.py UPSTREAM FIDELITY TONIGHT FORECASTS OUT
 
 Ratings of the morning times expected minutes, home less away, with home court and rest. The minutes
 are half our T-30 model's and half EPM's kind, rebuilt from earlier games, which count fully at a team's
@@ -21,8 +21,6 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import m15_replica_fidelity as fid
-import m15_stage2 as stage2
 import numpy as np
 import pandas as pd
 
@@ -57,27 +55,8 @@ def facing(rate: dict[str, np.ndarray], terms: dict[str, np.ndarray]) -> dict[st
     return out
 
 
-def shifts(labels: Path, package: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
-    """Points per 100 by which tonight's opponent moves each player's prior, both sides together."""
-    attack, defend, _ = fid.chosen(labels, fidelity)
-    r = np.load(fidelity / "rows.npz")
-    on = np.isin(r["season"], seasons) & (r["base"] >= 0)
-    with np.load(fidelity / "skills.npz") as z:
-        rate, league = ({k[len(n) :]: z[k][on] for k in z.files if k.startswith(n)} for n in ("rate ", "league "))  # fmt: skip
-    terms = {}
-    for s in stage2.ALL:
-        with np.load(package / f"all-{s}.npz") as z:
-            terms[s] = z["opponent"][r["base"][on]]
-    same = np.ones(on.sum()), np.zeros((on.sum(), 4))  # minutes and body cancel in the difference
-    change = np.nan_to_num(fid.described(facing(rate, terms), league, *same) - fid.described(rate, league, *same))  # fmt: skip
-    worth = attack + defend
-    plays = fid.more(np.asarray(np.load(fidelity / "x.npy", mmap_mode="r")[on]))
-    n = change.shape[1]  # what is known of a player's past does not change with the opponent
-    return np.asarray(change @ worth[:n] + plays * (change @ worth[fid.K : fid.K + n]))
-
-
 def kept(tonight: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
-    """What the day's RAPM leaves of tonight's opponent, both sides together, in the order of ``shifts``."""
+    """What the day's RAPM leaves of tonight's opponent, both sides together, in the order of the rows."""
     r = np.load(fidelity / "rows.npz")
     out = np.full(len(r["season"]), np.nan)
     for s in seasons:
@@ -93,8 +72,47 @@ def kept(tonight: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
     return made
 
 
+def beside_it(tonight: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
+    """What tonight's opponent does to the priors, both sides together, in the order of the rows."""
+    r = np.load(fidelity / "rows.npz")
+    out = np.full(len(r["season"]), np.nan)
+    with np.load(tonight / "shifts.npz") as z:
+        out[z["row"]] = z["value"][:, 0].sum(1)
+    made: np.ndarray = out[np.isin(r["season"], seasons) & (r["base"] >= 0)]
+    if np.isnan(made).any():
+        raise ValueError("a game has no shift")
+    return made
+
+
+def listed(upstream: Path, seasons: tuple[int, ...]) -> pd.DataFrame:
+    """Who is expected in a game half an hour before it, for which team and how long."""
+    of = ", ".join(map(str, seasons))
+    return duckdb.sql(f"""SELECT l.game_id::BIGINT game, l.player_id, l.team_id, l.min_t30 m, l.p_play, l.cond_min, h.home,
+            l.game_date::TIMESTAMP gd, l.season_end season
+        FROM (SELECT * FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end IN ({of}) AND min_t30 > 0
+            AND NOT is_playoffs
+            QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1) l
+        JOIN (SELECT DISTINCT game_id, team_id, home FROM '{upstream}/logs_2027.parquet') h
+            ON h.game_id = l.game_id AND h.team_id = l.team_id""").df()
+
+
+def dated(t: pd.DataFrame, r: dict[str, np.ndarray]) -> pd.DataFrame:
+    """The lists with the day of each game as the rows have it, and which one of his day is a player's own.
+
+    A row belongs to the team a player then played for. Nobody knows that before the game, so of two
+    lists on a day the one with more minutes is his, and nothing here looks at the game of his row.
+    """
+    games, first = np.unique(r["game"], return_index=True)
+    at = np.minimum(np.searchsorted(games, t.game), len(games) - 1)
+    if not np.array_equal(games[at], t.game):
+        raise ValueError("a listed game has no rows")
+    t = t.assign(day=r["day"][first[at]])
+    best = t.sort_values(["m", "team_id"], ascending=[False, True]).drop_duplicates(["player_id", "day"]).index  # fmt: skip
+    return t.assign(own=t.index.isin(best))
+
+
 def table(upstream: Path, fidelity: Path, shift: np.ndarray, chosen: tuple[int, ...]) -> pd.DataFrame:  # fmt: skip
-    """One row a player and game: side, minutes, ratings and tonight's shift."""
+    """One row a player and game: side, minutes, ratings and tonight's shift, all as before the game."""
     r = np.load(fidelity / "rows.npz")
     whole = np.zeros(len(r["season"]))
     before = r["base"] >= 0  # the other rows are mornings without a game
@@ -105,16 +123,10 @@ def table(upstream: Path, fidelity: Path, shift: np.ndarray, chosen: tuple[int, 
         at = r["season"] == s
         v = np.load(fidelity / f"daily-{s}.npy")[before[at]]
         at &= before
-        parts.append(pd.DataFrame({"game": r["game"][at], "player_id": r["player"][at], "season": s, "o": v[:, 0], "d": v[:, 1], "tonight": whole[at], "ahead": ahead[at]}))  # fmt: skip
-    seasons = ", ".join(map(str, chosen))
-    lists = duckdb.sql(f"""SELECT l.game_id::BIGINT game, l.player_id, l.team_id, l.min_t30 m, l.p_play, l.cond_min, h.home,
-            l.game_date::TIMESTAMP gd
-        FROM (SELECT * FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end IN ({seasons}) AND min_t30 > 0
-            AND NOT is_playoffs
-            QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1) l
-        JOIN (SELECT DISTINCT game_id, team_id, home FROM '{upstream}/logs_2027.parquet') h
-            ON h.game_id = l.game_id AND h.team_id = l.team_id""").df()
-    t = lists.merge(pd.concat(parts), on=["game", "player_id"], how="left")
+        parts.append(pd.DataFrame({"day": r["day"][at], "player_id": r["player"][at], "o": v[:, 0], "d": v[:, 1], "tonight": whole[at], "ahead": ahead[at]}))  # fmt: skip
+    t = dated(listed(upstream, chosen), {k: r[k] for k in ("game", "day")})
+    t = t.merge(pd.concat(parts), on=["day", "player_id"], how="left", validate="many_to_one")
+    t["tonight"] = t.tonight.where(t.own, 0.0)
     # The logs of a few old games do not say which side was at home
     t = t[~t.game.isin(t.game[t.home.isna()].unique())]
     t = t.assign(before=opened(t))
@@ -289,12 +301,12 @@ def main() -> None:
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--exports", type=Path, help="EPM's files, for the diagnosis")
     parser.add_argument("--older", action="store_true", help="also compare forecasts of 2024-26")
-    for name in ("upstream", "labels", "package", "fidelity", "tonight", "forecasts", "out"):
+    for name in ("upstream", "fidelity", "tonight", "forecasts", "out"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
     seasons = (*FITTED, *(SEALED if a.older else ()), NOW)
     t = table(a.upstream, a.fidelity, kept(a.tonight, a.fidelity, seasons), seasons)
-    beside = table(a.upstream, a.fidelity, SHARE * shifts(a.labels, a.package, a.fidelity, seasons), seasons)  # fmt: skip
+    beside = table(a.upstream, a.fidelity, SHARE * beside_it(a.tonight, a.fidelity, seasons), seasons)  # fmt: skip
     c = about(a.upstream, a.repo_root)
     g = games(t, c)
     as_projected = games(t.assign(m=t.m30), c)

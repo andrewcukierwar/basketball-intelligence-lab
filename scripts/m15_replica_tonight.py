@@ -6,7 +6,7 @@ The opponent, the expected teammates, the venue and a second game in two days ch
 skills, and with the SPM his prior. ``shifts`` values each change on both sides. ``through`` solves
 the day's RAPM around the changed priors: who has many possessions behind him keeps less of a change,
 and a change of one player moves the others. All effects are fitted on our own games. No EPM value is
-read here.
+read here. Who is changed, and by which opponent, follows from the lists half an hour before the game.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ import m15_replica_games27 as games
 import m15_skills_context as context
 import m15_stage2 as stage2
 import numpy as np
+import pandas as pd
 
 from bil.data.player_games import SHARES
 from bil.models import skills_1047 as sc
@@ -63,8 +64,33 @@ def terms(skills: Path, packages: tuple[Path, ...], r: dict[str, np.ndarray], st
     return out
 
 
-def shifts(labels: Path, skills: Path, packages: tuple[Path, ...], fidelity: Path, out: Path) -> None:  # fmt: skip
-    """Points per 100 by source and side, for the rows of ``FIDELITY`` in ``SEASONS``."""
+def faced(t: pd.DataFrame, r: dict[str, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """For each row, a row whose opponent that day is the one of the player's own list, and whether that
+    is the row's own game. -1 for who is on no list with minutes.
+
+    What an opponent does to a skill is the same for everyone who meets him on a day.
+    """
+    t = games.dated(t, r)
+    sides = t.drop_duplicates(["game", "team_id"])[["game", "team_id"]]
+    pairs = sides.merge(sides, on="game", suffixes=("", "_other")).query("team_id != team_id_other")
+    own = t[t.own].merge(pairs, on=["game", "team_id"], how="left", validate="many_to_one")
+    if own.team_id_other.isna().any():
+        raise ValueError("a listed game has one team")
+    met = pd.DataFrame({"day": r["day"], "team_id_other": r["opponent"], "like": np.arange(len(r["day"]))}).drop_duplicates(["day", "team_id_other"])  # fmt: skip
+    own = own.merge(met, on=["day", "team_id_other"], how="left", validate="many_to_one")
+    if own.like.isna().any():
+        raise ValueError("nobody's row has the opponent of a list")
+    rows = pd.DataFrame({"day": r["day"], "player_id": r["player"], "of": r["game"]})
+    made = rows.merge(own[["day", "player_id", "game", "like"]], on=["day", "player_id"], how="left", validate="one_to_one")  # fmt: skip
+    return made.like.fillna(-1).to_numpy(np.int64), (made.game == made["of"]).to_numpy()
+
+
+def shifts(upstream: Path, labels: Path, skills: Path, packages: tuple[Path, ...], fidelity: Path, out: Path) -> None:  # fmt: skip
+    """Points per 100 by source and side, for the rows of ``FIDELITY`` in ``SEASONS``.
+
+    Only who is on a T-30 list with minutes has any, whether he then played or not. Rows also exist for
+    players who appeared without being listed, which is known only afterwards.
+    """
     attack, defend, _ = fid.chosen(labels, fidelity)
     r = np.load(fidelity / "rows.npz")
     on = np.isin(r["season"], SEASONS) & (r["base"] >= 0)
@@ -72,10 +98,11 @@ def shifts(labels: Path, skills: Path, packages: tuple[Path, ...], fidelity: Pat
     with np.load(fidelity / "skills.npz") as z:
         rate, league = ({k[len(n) :]: z[k][on] for k in z.files if k.startswith(n)} for n in ("rate ", "league "))  # fmt: skip
     rows = dict(np.load(skills / "rows.npz"))
+    like, at_home = faced(games.listed(upstream, SEASONS), {k: r[k][on] for k in ("game", "day", "player", "opponent")})  # fmt: skip
     effect: dict[str, fid.Table] = {k: {} for k in SOURCES}
     for s in stage2.ALL:
         with np.load(packages[-1] / f"all-{s}.npz") as z:
-            effect["opponent"][s] = z["opponent"][base]
+            effect["opponent"][s] = z["opponent"][base][like]
         for k, v in terms(skills, packages, rows, s).items():
             effect[k][s] = v[base]
     same = np.ones(on.sum()), np.zeros((on.sum(), 4))  # minutes and body cancel in the difference
@@ -87,6 +114,8 @@ def shifts(labels: Path, skills: Path, packages: tuple[Path, ...], fidelity: Pat
         n = change.shape[1]
         for i, w in enumerate((attack, defend)):
             made[:, j, i] = change @ w[:n] + plays * (change @ w[fid.K : fid.K + n])
+    made[like < 0] = 0
+    made[~at_home, 1:] = 0  # surroundings are known for the game of his row only
     np.savez(out / "shifts.npz", row=np.flatnonzero(on), value=made)
 
 
@@ -166,7 +195,7 @@ def main() -> None:
     a = parser.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     if a.mode == "shifts":
-        shifts(a.labels, a.skills, (a.before, a.package), a.fidelity, a.out)
+        shifts(a.upstream, a.labels, a.skills, (a.before, a.package), a.fidelity, a.out)
         return
     jobs = [(a.upstream, a.labels, a.fidelity, a.out, tuple(a.pulls), (s,)) for s in a.seasons]
     with ProcessPoolExecutor(min(len(jobs), 5)) as pool:

@@ -1,6 +1,6 @@
 """Where the replica's game forecasts of 2026-27 part from EPM's (#1047). Diagnosis only (ADR-0148).
 
-    python scripts/m15_replica_gaps.py {layers,games} UPSTREAM LABELS PACKAGE FIDELITY TONIGHT FORECASTS EXPORTS
+    python scripts/m15_replica_gaps.py {layers,games} UPSTREAM FIDELITY TONIGHT FORECASTS EXPORTS
 
 ``layers`` compares versions of the game layer: which of tonight's changes count, beside the RAPM or
 through it, with which pull, and whether the rating should weigh more in some games. ``games`` asks what
@@ -40,6 +40,20 @@ def persistent(gap: np.ndarray, home: np.ndarray, away: np.ndarray) -> float:
     return float(np.sqrt(max(0.0, t["mean"].var() - (t["var"] / t["size"]).mean())))
 
 
+def repeated(gap: np.ndarray, home: np.ndarray, away: np.ndarray, day: np.ndarray, draws: int = 500) -> float:  # fmt: skip
+    """How the teams' mean gaps on half of the days, drawn at random, correlate with those on the others."""
+    rng, days = np.random.default_rng(1047), np.unique(day)
+    said = []
+    for _ in range(draws):
+        on = np.isin(day, rng.permutation(days)[: len(days) // 2])
+        a, b = (
+            pd.Series(np.r_[gap[q], -gap[q]]).groupby(np.r_[home[q], away[q]]).mean()
+            for q in (on, ~on)
+        )
+        said.append(a.corr(b))
+    return float(np.mean(said))
+
+
 def summed(t: pd.DataFrame, value: np.ndarray) -> pd.Series:
     """A value of every player by his minutes, home less away."""
     side = np.where(t.home.astype(bool), 1, -1) * t.m / 48
@@ -56,20 +70,24 @@ def parts(t: pd.DataFrame, folder: Path, fidelity: Path) -> tuple[dict[tuple[str
         plain = z["value"][np.searchsorted(z["row"], row)]
         if not np.array_equal(z["row"][np.searchsorted(z["row"], row)], row):
             raise ValueError("the two files hold other rows")
-    key = pd.DataFrame({"game": r["game"][row], "player_id": r["player"][row], "spot": np.arange(len(row))}).drop_duplicates(["game", "player_id"])  # fmt: skip
-    at = t.merge(key, on=["game", "player_id"], how="left").spot.to_numpy()
+    key = pd.DataFrame({"day": r["day"][row], "player_id": r["player"][row], "spot": np.arange(len(row))})  # fmt: skip
+    at = t.merge(key, on=["day", "player_id"], how="left", validate="many_to_one").spot.to_numpy()
     there, spot = np.isfinite(at), np.nan_to_num(at).astype(int)
+    own = there & t.own.to_numpy()  # a change belongs to one game of a day
+    for k, side in enumerate(("offense", "defense")):
+        x, y, m = (v[own] for v in (plain[spot, 0, k], value[spot, list(held[0]["pulls"]).index(1), 0, k], t.m.to_numpy()))  # fmt: skip
+        print(f"what the RAPM keeps of the opponent's change, {side}: {(m * x * y).sum() / (m * x * x).sum():.2f} (slope, by minutes)")  # fmt: skip
     out, rated = {}, {}
     for j, pull in enumerate((0.0, *held[0]["pulls"])):
         v = plain if j == 0 else value[:, j - 1]
         for i, name in enumerate(tonight.SOURCES):
             for k, side in enumerate("od"):
-                out[f"{name} {side}", float(pull)] = summed(t, np.where(there, v[spot, i, k], 0))
+                out[f"{name} {side}", float(pull)] = summed(t, np.where(own, v[spot, i, k], 0))
         if j:
             for k, side in enumerate("od"):
-                own = pd.Series(np.where(there, rating[spot, j - 1, k], np.nan), index=t.index)
-                own = own.fillna(own.groupby(t.game).transform("quantile", q=0.2))
-                rated[f"{side} {pull:g}"] = summed(t, own.to_numpy())
+                level = pd.Series(np.where(there, rating[spot, j - 1, k], np.nan), index=t.index)
+                level = level.fillna(level.groupby(t.game).transform("quantile", q=0.2))
+                rated[f"{side} {pull:g}"] = summed(t, level.to_numpy())
     return out, pd.DataFrame(rated)
 
 
@@ -106,7 +124,8 @@ def layers(t: pd.DataFrame, g: pd.DataFrame, upstream: Path, folder: Path, fidel
     counts = duckdb.sql(f"""SELECT game_id::BIGINT game, team_id, season_end season, game_date::TIMESTAMP gd, sum(coalesce(fga, 0) + 0.44 * coalesce(fta, 0) + coalesce(tov, 0)) pace
         FROM '{upstream}/logs_2027.parquet' WHERE season_end >= 2021 GROUP BY ALL ORDER BY gd, game""").df()  # fmt: skip
     counts["usual"] = counts.groupby("team_id").pace.transform(lambda v: v.shift().ewm(halflife=20).mean())  # fmt: skip
-    counts["level"] = counts.groupby("season").usual.transform("mean")
+    # The league's pace on the days before
+    counts["level"] = counts.gd.map(counts.groupby("gd").pace.mean().shift().ewm(halflife=20).mean())  # fmt: skip
     counts["played"] = counts.groupby(["season", "team_id"]).cumcount()
     by = counts.groupby("game").agg(usual=("usual", "sum"), level=("level", "sum"), played=("played", "min")).reindex(g.index)  # fmt: skip
     unsure = (t.cond_min * t.p_play * (1 - t.p_play)).groupby(t.game).sum().reindex(g.index)
@@ -204,6 +223,8 @@ def largest(t: pd.DataFrame, c: pd.DataFrame, g: pd.DataFrame, exports: Path, fi
     side = t.groupby(["game", "home"]).team_id.first().unstack().reindex(ours.index)
     home, away = side[True].to_numpy(), side[False].to_numpy()
     rated = z.EPM.reindex(ours.index) - forecast(swaps["EPM's ratings"])
+    day = z.gd.reindex(ours.index).to_numpy()
+    print("teams' mean gaps on half of the days against the other half, r:", {k: round(repeated(v.to_numpy(), home, away, day), 2) for k, v in {"replica": gap, "with EPM's ratings": rated}.items()})  # fmt: skip
     print(f"spread of the teams' own mean gaps beyond chance: {persistent(gap.to_numpy(), home, away):.2f}; with EPM's ratings {persistent(rated.to_numpy(), home, away):.2f}")  # fmt: skip
     # What one player's place in the game is worth, against a weak player of the same game
     value = t.o + t.d
@@ -234,7 +255,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=games.ROOT)
     parser.add_argument("mode", choices=("layers", "games"))
-    for name in ("upstream", "labels", "package", "fidelity", "tonight", "forecasts", "exports"):
+    for name in ("upstream", "fidelity", "tonight", "forecasts", "exports"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
     t = games.table(a.upstream, a.fidelity, games.kept(a.tonight, a.fidelity, SEASONS), SEASONS)
