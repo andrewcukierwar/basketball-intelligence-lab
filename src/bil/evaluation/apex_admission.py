@@ -14,8 +14,8 @@ tip is the pinned schedule's, and a pinned authority signed those exact bytes be
 request (``.tsq``) must be there, but it is no evidence and is not read.
 
 ``RULE`` picks one receipt when a game has several. The registered protocol does not say which one
-counts, so the rule is a **proposal**. It uses clocks only, never a forecast's value, and must be
-adopted in writing before the first enrolled tip:
+counts. The maintainer adopted this rule on December 29, 2026 (ADR-0147). It uses clocks only, never
+a forecast's value:
 
 - T−30: the last receipt signed 25 to 60 minutes before tip. The slate can hold games with different
   tips, so the window is checked for each game.
@@ -28,7 +28,8 @@ adopted in writing before the first enrolled tip:
 The pinned writers publish three files with three renames, so an interruption can leave a partial
 set and a repeated run can replace a finished one (#1013). ``keep`` leaves them as they are. Point a
 writer at a staging folder, then ``keep`` links each verified set into a store that never replaces a
-file. Only a set that is verified there, before the tips it covers, is kept. Nothing schedules it.
+file. Only a set that is verified there, before the tips it covers, is kept. The sealing
+job ``bil.models.apex_upstream.live`` does this.
 """
 
 from __future__ import annotations
