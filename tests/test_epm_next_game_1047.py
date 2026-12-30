@@ -81,8 +81,10 @@ def test_only_those_who_sat_out_count(tmp_path: Path) -> None:
     e = pd.concat(parts, ignore_index=True)
     t = pd.DataFrame([{"team": k, "gd": d} for d in days for k in range(10)])  # two teams are idle
     played = pd.DataFrame([{"nba_id": i, "gd": d} for d in days for i in range(n // 2)])
+    # One who sat out for a team that counts is missing from a file; the others keep their team
+    e.loc[(e.file == days[0]) & (e.nba_id == n // 2 + 3), "y"] = np.nan
     e.loc[e.nba_id < n // 2, "y"] += rng.normal(0, 50, (e.nba_id < n // 2).sum())
     e.loc[e.team >= 10, "y"] += rng.normal(0, 50, (e.team >= 10).sum())
     got = ng.sitting(e, played, t, "y")
-    assert got["players"] == 2 * 100 and got["team days"] == 20
+    assert got["players"] == 2 * 100 - 1 and got["team days"] == 20 and got["pairs of files"] == 2
     assert got["explained"] > 0.99 and got["mates"] > 0.99 and abs(got["mates, without it"]) < 0.3

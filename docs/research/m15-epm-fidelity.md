@@ -47,7 +47,7 @@ An outside review noticed that players who sit out still get new skills when the
 
 3P%, free-throw %, usage, turnovers and steals show nothing of the kind (0.5% or less). Of the ratings only offense in 2026–27 shows a trace (1%).
 
-**Players who sat out.** On the six pairs of files a day apart, the change of the next game explains 52% of how their 2P% moved overnight (589 changes, 98 teams' days). Teammates' moves correlate at 0.74, and at 0.34 once the next game is taken out. So it is a large part of what they share, not all of it.
+**Players who sat out.** On the seven pairs of files a day apart, the change of the next game explains 52% of how their 2P% moved overnight (589 changes, 98 teams' days). Teammates' moves correlate at 0.74, and at 0.34 once the next game is taken out. So it is a large part of what they share, not all of it.
 
 This is strong evidence that the exported 2P% and TS% contain the opponent and venue of the next game, which agrees with what D&T writes about projections for a game. It does not rule out something else that a team shares. **Inferred.** In October and after breaks a player's team was taken from his next game, which is only known later. Adding our own opponent shift to our ratings moves them away from EPM's published ones, so it stays in the game layer.
 

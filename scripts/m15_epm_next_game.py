@@ -92,7 +92,7 @@ def sitting(e: pd.DataFrame, played: pd.DataFrame, t: pd.DataFrame, y: str) -> d
         out = ~one.index.isin(played.nba_id[played.gd == a]) & one.team.isin(t.team[t.gd == a])
         d = (two[[y, *x]] - one[[y, *x]]).assign(team=one.team, day=a)
         parts.append(d[out & (one.team == two.team)])
-    d = pd.concat(parts, ignore_index=True).dropna()
+    d = pd.concat(parts).dropna().reset_index(drop=True)
     d[[y, *x]] -= d.groupby("day")[[y, *x]].transform("mean")
     v = d[[y, *x]].to_numpy(float)
     left = v[:, 0] - v[:, 1:] @ np.linalg.lstsq(v[:, 1:], v[:, 0], rcond=None)[0]
@@ -104,7 +104,7 @@ def sitting(e: pd.DataFrame, played: pd.DataFrame, t: pd.DataFrame, y: str) -> d
         return float(np.corrcoef(z[n > 1], others[n > 1])[0, 1])
 
     return {"explained": 1 - float((left**2).sum() / (v[:, 0] ** 2).sum()), "mates": mates(v[:, 0]), "mates, without it": mates(left),
-            "players": len(d), "team days": int(d.groupby(["day", "team"]).ngroups)}  # fmt: skip
+            "players": len(d), "team days": int(d.groupby(["day", "team"]).ngroups), "pairs of files": int(d.day.nunique())}  # fmt: skip
 
 
 def main() -> None:
