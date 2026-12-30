@@ -24,6 +24,7 @@ def season(monkeypatch: pytest.MonkeyPatch, skill: float) -> pd.DataFrame:
             "APEX": known + 2, "JALEN": known + 2 + rng.normal(0, 0.5, n), "y": known + missed + 2 + rng.normal(0, 12, n)}))  # fmt: skip
     g = pd.concat(parts, ignore_index=True)
     g["week"] = (g.gd - pd.Timestamp("1990-01-01")).dt.days // 7
+    g["game"] = np.arange(len(g))
     monkeypatch.setattr(blend, "GAMES", {"2021-24": 1200, "2026-27": 465})
     return g
 

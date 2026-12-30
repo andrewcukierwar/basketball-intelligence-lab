@@ -111,6 +111,26 @@ def test_a_cut_keeps_later_seasons_out_of_every_weight(tmp_path: Path) -> None:
         assert not np.allclose(a, b, equal_nan=True)
 
 
+def test_three_pct_of_a_cut_reads_no_later_shot(tmp_path: Path) -> None:
+    rows(tmp_path)
+    r = dict(np.load(tmp_path / "rows.npz"))
+    rng, n = np.random.default_rng(5), len(r["day"])
+    r["d_three_pct"] = rng.integers(1, 9, n).astype(float)
+    r["n_three_pct"] = rng.binomial(r["d_three_pct"].astype(int), 0.36).astype(float)
+    near = {"rate": {"three_rate": rng.uniform(0.02, 0.1, n), "ft_pct": rng.uniform(0.6, 0.9, n)},
+            "league": {"three_rate": np.full(n, 0.05), "ft_pct": np.full(n, 0.77), "three_pct": np.full(n, 0.36)}}  # fmt: skip
+    old = r["season"] < 2022
+
+    def rated(cut: int) -> np.ndarray:
+        np.savez(tmp_path / "rows.npz", **r)
+        return fid.three_pct(tmp_path, near, cut)[old]
+
+    before, usual = rated(2022), rated(fid.CUT)
+    r["n_three_pct"][~old] = r["d_three_pct"][~old]  # every later three goes in
+    np.testing.assert_array_equal(rated(2022), before)
+    assert not np.allclose(rated(fid.CUT), usual)
+
+
 @pytest.mark.parametrize("side", [0, 1])
 def test_the_spm_of_a_cut_reads_no_later_label(side: int) -> None:
     asked: list[int] = []

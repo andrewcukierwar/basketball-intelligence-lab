@@ -15,6 +15,7 @@ and nothing of 2024-26.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,7 @@ def seen(g: pd.DataFrame, f: pd.DataFrame) -> dict[str, Any]:
         z = f[on]
         gap = {k: float(np.sqrt(((z[k] - z[HALF]) ** 2).mean())) for k in z if k != HALF}
         out[name] = {k: {"distance": v, "half of the 95% interval": 1.96 * v / np.sqrt(on.sum())} for k, v in gap.items()}  # fmt: skip
+        out[name]["paired games"] = hashlib.sha256(np.sort(g.game.to_numpy()[on]).astype("<i8").tobytes()).hexdigest()[:16]  # fmt: skip
     return out
 
 
