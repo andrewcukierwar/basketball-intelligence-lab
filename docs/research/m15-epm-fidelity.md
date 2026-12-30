@@ -27,12 +27,27 @@ The forecasts of 2024–26 were not used to choose any of this, and they get clo
 
 **Our ratings contribute materially to what is left early.** An earlier version of this report said that most of the early gap stays even with EPM's own ratings. That test understated their part: EPM's file of October 20 covers only 103 players, so most games of the first week silently kept our ratings. Now those 43 games take the file of October 26, which is from after them, so this is a diagnosis and not a forecast. With weights fitted to EPM's margins of all other weeks:
 
-| Miss | First four weeks | Later |
-|---|---|---|
-| Our ratings | 1.65 | 1.29 |
-| EPM's ratings | **1.39** | **1.06** |
+| | Miss, first four weeks | Miss, later | Spread, first four weeks | Spread, later |
+|---|---|---|---|---|
+| Our ratings | 1.65 | 1.29 | 0.89 | 0.97 |
+| EPM's offense, our defense | 1.57 | 1.19 | 0.89 | 0.95 |
+| Our offense, EPM's defense | **1.35** | 1.16 | 0.93 | 1.00 |
+| EPM's ratings | 1.39 | **1.06** | 0.93 | 0.97 |
 
-That is about 30% of the squared gap in both parts of the season. The test does not say how the rest divides between ratings a few days old, minutes and the game model. Our margins are also too narrow early: 0.89 of EPM's spread, 0.97 from November 20 on.
+"Spread" is that of the margins over EPM's, with the replica's own game weights. EPM's ratings close about 30% of the squared gap in both parts of the season. **Early, most of that comes from the defense.** The test does not say how the rest divides between ratings a few days old, minutes and the game model.
+
+**Our early margins are too narrow (0.89), and a gentler summer does not mend that.** The RAPM's memory of 300 days runs through the summer, and a break of about 130 days takes a quarter of last season's weight. If EPM forgot less in summer, our October ratings would be too narrow. We gave the RAPM one memory in season and let the summer count only a share of its days:
+
+| Memory in season, share of the summer | Early spread | Early miss | Miss, all games |
+|---|---|---|---|
+| 300 days, all of it (the replica) | 0.889 | 1.73 | 1.47 |
+| 300 days, half | 0.896 | 1.71 | 1.47 |
+| 200 days, a quarter (nearest to EPM's offense) | 0.890 | 1.70 | 1.46 |
+
+- The spread hardly moves. Our offense is not narrower early than later either: 0.96 of EPM's in both parts of 2026–27. Defense is 0.92 early and 0.93 later.
+- Of ten pairs, the replica's own, 200 days with a quarter of the summer and 250 days with half fit EPM's ratings equally well (offense miss 0.484 for the choosers, defense 0.391 to 0.393). A longer memory of 400 or 500 days is worse on both sides. So EPM may forget less in summer, but its files cannot tell a slow steady memory from a faster one that pauses. We kept the replica as it is.
+- Putting in EPM's defense restores about 0.04 of the missing 0.11 in early spread. About 0.07 remains with both of EPM's ratings. We cannot separate the age and coverage of its files, minutes and differences in the game model.
+- This was a test of sensitivity, not of refitted models. Only the ratings of 2026–27 were made anew for the games; the game weights and the RAPM's pulls stayed those of the replica. Only the second row changes the summer alone.
 
 ## EPM's exported 2P% contains the next game
 
@@ -161,7 +176,7 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 **For the first weeks and the game model:**
 
 - **A whole structure for each season.** On other players of 2026–27, offense got closer (0.486 to 0.469) but defense further away (0.441 to 0.463), so only the start of newcomers differs. That decision was made on these other players, so they are a check of transfer and not independent of the design.
-- **A longer memory of the RAPM, or a summer that counts less.** Our plus-minus part counts a little too little in October and too much by winter. But memories of 400 to 600 days, and of 300 days with half a summer or none, were all worse in both seasons.
+- **Another memory of the RAPM, or a summer that counts less.** See the first section. An earlier version of this report said that all of these were worse. Some of those runs were faulty (a second setting in the same process inherited the clock of the first), and defense was compared without the replica's own pull. They were redone, with the replica's setting as a control.
 - **What the team is like.** Teammates' usage, opponents' steals, their product, turnovers, midrange volume, rebounds and matchup products, with weights from our own margins, brought us no closer to EPM beyond 0.02 and mostly further away (usage times steals: 1.53 to 1.57). They did not fit our margins better either. D&T names usage and steals as inputs; our opponent layer may already hold part of it.
 - **Earlier injury reports.** Our T−30 lists fit EPM's forecasts best; every earlier cutoff was worse.
 - **Players listed by two teams.** In the first week some players who changed teams are also on their old team's list, for about 2 minutes a team and game. Removing them changed nothing here.
@@ -207,5 +222,6 @@ python scripts/m15_epm_implied.py UPSTREAM PRIOR EXPORTS OUT        # which form
 python scripts/m15_replica_fidelity.py {skills,sums,carry,search,newcomers,agree,everywhere,daily} UPSTREAM MORNINGS LABELS EXPORTS OUT
 python scripts/m15_replica_fidelity.py daily UPSTREAM MORNINGS LABELS EXPORTS OUT --seasons 2025 2026   # for --older
 python scripts/m15_replica_games27.py UPSTREAM LABELS NEW OUT FORECASTS RESULT --exports EXPORTS --older
+python scripts/m15_replica_offseason.py {ratings,daily} UPSTREAM LABELS EXPORTS OUT RESULT   # memory in season and over the summer
 python scripts/m15_epm_next_game.py TABLE EXPORTS RESULT            # which game the exports belong to
 ```

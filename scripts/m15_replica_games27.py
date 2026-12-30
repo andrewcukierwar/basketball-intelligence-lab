@@ -212,8 +212,11 @@ def with_epm(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series) -
 FULL = 400  # players in a file that covers the league
 
 
-def first_weeks(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series) -> dict[str, Any]:
-    """The same games with our ratings and with EPM's, weights fitted to EPM's margins of all other weeks.
+def first_weeks(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series, weights: np.ndarray) -> dict[str, Any]:  # fmt: skip
+    """The same games with our ratings and with EPM's, on one side or both.
+
+    ``miss`` has weights fitted to EPM's margins of all other weeks, ``spread`` is that of the replica's
+    own ``weights`` over EPM's.
 
     Diagnosis only. The first file of a season lists few players, so games before the first full one
     take that one, which is from after them. A player missing from the file keeps our rating, moved by
@@ -229,7 +232,8 @@ def first_weeks(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series
     for ours, k in (("o", "oepm"), ("d", "depm")):
         theirs[ours] = theirs[k].fillna(theirs[ours] - (theirs[ours] - theirs[k]).mean())
     out: dict[str, Any] = {}
-    for name, v in {"our ratings": now, "EPM's ratings": theirs}.items():
+    mixed = {"EPM's offense": theirs.assign(d=now.d.to_numpy()), "EPM's defense": theirs.assign(o=now.o.to_numpy())}  # fmt: skip
+    for name, v in {"our ratings": now, **mixed, "EPM's ratings": theirs}.items():
         g = games(v, c).merge(said.rename("EPM"), left_on="game", right_index=True)
         x = np.column_stack([g.o + g.d, g.tonight, g.court, g.rest]).astype(float)
         week, y = ((g.gd - g.gd.min()).dt.days // 7).to_numpy(), g.EPM.to_numpy(float)
@@ -237,8 +241,12 @@ def first_weeks(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series
         for w in np.unique(week):
             on = week != w
             miss[~on] = y[~on] - x[~on] @ np.linalg.lstsq(x[on], y[on], rcond=None)[0]
+        made = np.column_stack([g.o + g.d + SHARE * g.tonight, g.court, g.rest]).astype(float) @ weights  # fmt: skip
         out[name] = {
-            k: float(np.sqrt((miss[q] ** 2).mean()))
+            k: {
+                "miss": float(np.sqrt((miss[q] ** 2).mean())),
+                "spread": float(made[q].std() / y[q].std()),
+            }  # fmt: skip
             for k, q in {"first four weeks": week < 4, "later": week >= 4}.items()
         }
     return out | {"games": len(g), "before the first full file": int((g.gd < full[0]).sum())}
@@ -280,7 +288,7 @@ def main() -> None:
         said[f"forecasts of {season - 1}-{season % 100}"] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
     if a.exports:
         said["EPM's ratings through our game model"] = with_epm(t, c, a.exports, z.set_index("game").EPM)  # fmt: skip
-        said["the first weeks with either rating"] = first_weeks(t, c, a.exports, z.set_index("game").EPM)  # fmt: skip
+        said["the first weeks with either rating"] = first_weeks(t, c, a.exports, z.set_index("game").EPM, weights["replica"])  # fmt: skip
     for name, on in {"all": z.gd == z.gd, "first four weeks": z.gd < pd.Timestamp("2026-11-17"), "before November 20": z.gd < LATER, "after": z.gd >= LATER}.items():  # fmt: skip
         q = z[on]
         said[name] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
