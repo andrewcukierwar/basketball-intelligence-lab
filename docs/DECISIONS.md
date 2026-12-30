@@ -2279,3 +2279,24 @@ V2 remains the event source of record.
   - **Shadow APEX v4,** after the enrollment. A separate version beside the trial, which it may not change: monthly refits, schedule, late-season incentives, referees, and the ratio for benched regulars at T−0. The maintainer reads the ratio's miss on log loss (+0.00106 against +0.001) as noise and wants it tracked live. Crews come from a polite morning fetch of the league's page, and a missing crew gets the crews' mean.
 - **Consequences.** v4 is a new, unregistered comparison. It says nothing about the registered arms, and its games of this season cannot serve as an untouched test later.
 - **Links:** ADR-0146, ADR-0145, #1004, #1005, #1006, #1008, #1013
+
+## ADR-0148 — Permit EPM-guided structural research and calibration diagnostics (amends ADR-0001 and ADR-0145)
+
+- **Date:** 2026-12-29
+- **Status:** Accepted (maintainer-authorized policy amendment). Amends `ADR-0001` and the `ADR-0145` invariant bullet regarding external EPM outputs. **Evidence class:** Original (policy).
+- **Context.** `ADR-0001` prohibited using Dunks & Threes EPM outputs for any feature selection, hyperparameter tuning, or calibration. While that rule prevented blind output distillation during M0, `docs/research/epm-uncertainties.md` documents 14 undocumented structural internals (per-stat decay clocks, age curves, SPM functional forms, defensive tracking weights, and RAPM regularization scales). Searching those unknowns blind against noisy single-game margins (`~13.2` pts RMSE) has proven slow and inconclusive across `#1029`, `#1037`, `#1043`, and `#1044`, even though the maintainer holds written non-commercial permission to privately store EPM exports (`docs/data-sources.md`).
+- **Decision.**
+  1. **Permitted research use of private EPM exports:** Within the maintainer's private, non-commercial Dunks & Threes permission, exported EPM dashboards (Expected Skills, `oepm`, `depm`, `epm`, Actual EPM) may be used **offline in research** to:
+     - Perform stage-by-stage gap diagnostics (Estimated Skills, O/D SPM priors, daily RAPM, and game-level spreads) against BIL models.
+     - Infer, narrow, and calibrate **undocumented structural design choices** (such as per-stat decay clocks, age-curve shapes, SPM feature sets/functional forms, defensive tracking vs. box weighting, and regularization scales) when building an independent EPM-methodology replication arm.
+  2. **Boundaries that remain unchanged (non-negotiable):**
+     - **No live runtime dependency or blind distillation:** External EPM values must **never** be used as a live runtime feature or direct regression label for any production, live-trial, or final game-prediction model. Final models and ensembles (e.g., EPM-replication + APEX + JALEN) must be fit and evaluated on **independent basketball outcomes** so they remain self-contained and capable of exceeding EPM rather than merely imitating it.
+     - **Strict temporal & holdout hygiene:** Any EPM snapshots used to inform structural choices must be disclosed as exposed seasons; genuine prospective validation still requires unseen future games.
+     - **Data rights & privacy:** Raw EPM files stay strictly under local private storage (never committed to git, never posted in issues/PRs, never redistributed, and no unauthorized automated scraping of `dunksandthrees.com`).
+     - **Other invariants intact:** Zero temporal leakage, `ADR-0084` (core models market-free), PBP accounting invariants, and isolation of the registered January 1 trial (`ADR-0146`).
+- **Alternatives.**
+  - *Keep ADR-0001 strictly unchanged:* preserves pure blind replication, but forces expensive trial-and-error over 14 undocumented internals on noisy game margins.
+  - *Train directly on EPM outputs as labels:* fast agreement, but caps accuracy at EPM's ceiling and violates the goal of building an independent, self-contained best-in-class model.
+- **Consequences.** Agents may use maintainer-provided private EPM exports to rapidly close structural replication gaps in the EPM-replication arm, while all final training, ensembling, and promotion gates remain anchored on independent basketball outcomes.
+- **Links:** `ADR-0001`, `ADR-0084`, `ADR-0145`, `ADR-0146`, [EPM uncertainties](research/epm-uncertainties.md), [data sources](data-sources.md), [#1035](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1035), [#1038](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1038)
+- **Number.** Drafted as ADR-0147; renumbered on 2026-12-30 because that number was adopted for the receipt rule first. The content is unchanged.

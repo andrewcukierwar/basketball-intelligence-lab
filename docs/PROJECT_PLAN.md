@@ -19,7 +19,7 @@ Longer term, replicate DARKO/DPM, LEBRON, and other important approaches; establ
 
 ## 2. Non-negotiable research rules
 
-1. **No EPM-label training.** Never train, fine-tune, calibrate, select features, or optimize hyperparameters to minimize errors against EPM outputs. Those outputs, when legitimately accessible for the intended use, can serve as *external diagnostics* only. Do not create a disguised EPM imitation model.
+1. **No EPM-label training.** Never fit a model to EPM outputs, use them live, or put them in an ensemble. Do not create a disguised EPM imitation model. Within [ADR-0148](DECISIONS.md), private EPM exports may serve offline as diagnostics and to narrow undocumented *structural* choices of the EPM-replication arm. All final fits, ensembles and gates rest on independent basketball outcomes.
 2. **Methodology provenance.** Label every decision **Documented**, **Inferred**, **Experimental**, or **Original**. Preserve exact sources, revision dates, and open questions.
 3. **Keep reference replications separate from innovations.** An experiment that changes the methodology for higher accuracy must not silently change the EPM-reference baseline.
 4. **Avoid temporal leakage.** Point-in-time forecasts use only information that would have been available at the timestamp, including model training state, features, availability information, and minutes projections.
