@@ -376,3 +376,38 @@ def test_newcomers_start_as_in_their_season(
         assert (attack[new], attack[newish]) == (-first, -low) and not defend.any()
     assert fid.era(pd.Timestamp("2026-06-13")) == "structure"
     assert fid.era(pd.Timestamp("2026-10-20")) == "live-version"
+
+
+def test_a_start_lowers_offense_and_raises_defense(tmp_path: Path) -> None:
+    bench = object.__new__(fid.Bench)
+    none = SimpleNamespace(weight=1.0, mean=np.zeros(fid.WIDE), gram=np.eye(fid.WIDE), right=np.zeros((fid.WIDE, 3)))  # fmt: skip
+    bench.rows = lambda *_: none  # type: ignore[method-assign,assignment]
+    new, newish = fid.NAMES.index("new"), fid.NAMES.index("newish")
+    for side, sign in ((0, -1), (1, 1)):
+        w = bench.fit(fid.Form(low=1.5, first=0.5), side)
+        assert w[new] == pytest.approx(0.5 * sign) and w[newish] == pytest.approx(1.5 * sign)
+        assert np.abs(np.delete(w, [new, newish])).max() < 1e-9
+    seen = fid.exposure(np.zeros(3), np.array([1000.0, 4000.0, 1.0]))
+    x = np.zeros((3, fid.K))
+    x[:, new : new + 3] = seen  # the marks sit where the names say
+    np.testing.assert_allclose(x[:, new], np.exp([0, -1, -5.0]))
+    np.testing.assert_allclose(x[:, newish], np.exp([0, -0.2, -1.0]))
+
+
+def test_either_rating_is_tried_on_the_same_games(tmp_path: Path) -> None:
+    rng, folder = np.random.default_rng(8), tmp_path / "live-version"
+    folder.mkdir()
+    n, days = 420, pd.date_range("2026-10-20", periods=60)
+    truth = pd.DataFrame({"nba_id": np.arange(n), "oepm": rng.normal(size=n), "depm": rng.normal(size=n)})  # fmt: skip
+    truth[:20].assign(oepm=99.0).to_csv(folder / "epm-2026-10-20.csv", index=False)  # a short file
+    truth.to_csv(folder / "epm-2026-10-26.csv", index=False)
+    rows = [{"game": i, "gd": days[i % 60], "player_id": p, "home": k < 8, "season": games.NOW, "m": 30.0, "tonight": rng.normal()}
+            for i in range(240) for k, p in enumerate(rng.choice(n, 16, replace=False))]  # fmt: skip
+    t = pd.DataFrame(rows).merge(truth, left_on="player_id", right_on="nba_id")
+    c = pd.DataFrame({"game": range(240), "court": 1, "rest": rng.integers(-1, 2, 240), "y": np.nan})  # fmt: skip
+    right = games.games(t.assign(o=t.oepm, d=t.depm), c).set_index("game")
+    said = right.o + right.d + 2 * right.court + 0.5 * right.tonight
+    t = t.assign(o=t.oepm + rng.normal(size=len(t)), d=t.depm).drop(columns=["oepm", "depm", "nba_id"])  # fmt: skip
+    got = games.first_weeks(t, c, tmp_path, said)
+    assert got["games"] == 240 and got["before the first full file"] == 24
+    assert got["EPM's ratings"]["first four weeks"] < 1e-6 < 0.5 < got["our ratings"]["later"]

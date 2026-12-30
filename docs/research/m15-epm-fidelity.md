@@ -12,7 +12,7 @@ Games before November 17 were the weakest part: 1.79 points from EPM, later ones
 
 | Miss against EPM's margin | First four weeks (205 games) | Later (260) | All 465 |
 |---|---|---|---|
-| Before | 1.79 | 1.29 | 1.54 |
+| Before | 1.79 | 1.29 | 1.53 |
 | Listed minutes count fully on opening day | 1.76 | 1.30 | 1.52 |
 | and the opponent's shift counts half a point of rating | 1.74 | 1.24 | 1.48 |
 | and newcomers start as this season's files suggest | **1.73** | **1.23** | **1.47** |
@@ -25,28 +25,39 @@ The forecasts of 2024–26 were not used to choose any of this, and they get clo
 
 **Accuracy did not improve.** The margin RMSE of 2026–27 is 14.08; it was 14.06 before these changes and 14.08 in the version before that. EPM has 13.86. Differences of 0.02 on 465 games mean nothing.
 
-**Most of what is left early comes from our October ratings.** An earlier version of this report said the opposite, that the gap stays even with EPM's own ratings. That test was wrong: EPM's file of October 20 covers only 103 players, so most games of the first week silently kept our ratings. With the file of October 26 for that week, EPM's ratings cut the first four weeks from 1.69 to 1.39 (weights refitted with whole weeks held out, on the version before this one). That file is from after some of those games, so this is a diagnosis and not a forecast. Our margins are also too narrow early: 0.89 of EPM's spread, 0.97 from November 20 on.
+**Our ratings contribute materially to what is left early.** An earlier version of this report said that most of the early gap stays even with EPM's own ratings. That test understated their part: EPM's file of October 20 covers only 103 players, so most games of the first week silently kept our ratings. Now those 43 games take the file of October 26, which is from after them, so this is a diagnosis and not a forecast. With weights fitted to EPM's margins of all other weeks:
 
-## EPM's exported 2P% is for the next game
+| Miss | First four weeks | Later |
+|---|---|---|
+| Our ratings | 1.65 | 1.29 |
+| EPM's ratings | **1.39** | **1.06** |
 
-An outside review noticed that players who sit out still get new skills when their team plays, all moving together. The shared part is not a team skill. It is **the next game**. We took out each player's own level and each file's, and asked how much of the rest the opponent and venue explain:
+That is about 30% of the squared gap in both parts of the season. The test does not say how the rest divides between ratings a few days old, minutes and the game model. Our margins are also too narrow early: 0.89 of EPM's spread, 0.97 from November 20 on.
 
-| Share explained by | Team's next game | The game after it | The last game |
-|---|---|---|---|
-| 2P%, 2026–27 | **19%** | 0.5% | 0.2% |
-| 2P%, earlier files | **11%** | 0.4% | 0.9% |
-| TS%, 2026–27 | **9%** | 0.3% | 0.1% |
-| TS%, earlier files | **5%** | 0.1% | 0.5% |
+## EPM's exported 2P% contains the next game
 
-3P%, free-throw %, usage, turnovers and steals show nothing of the kind (under 0.5%). Of the ratings only offense in 2026–27 shows a trace (1%). So the exports hold a player's 2P% against his next opponent, at home or away, which agrees with what D&T writes about projections for a game. Adding our own opponent shift to our ratings moves them away from EPM's published ones, so it stays in the game layer. **Inferred.**
+An outside review noticed that players who sit out still get new skills when their team plays, all moving together. Much of that is **the next game**. We took out each player's own level in a season and each file's, and asked how much of the rest goes with the opponent (what teams made and scored against it so far) and the venue:
+
+| Share explained by | Team's next game | of which opponent alone | venue alone | The game after it | The last game |
+|---|---|---|---|---|---|
+| 2P%, 2026–27 | **19%** | 15% | 4% | 0.5% | 0.2% |
+| 2P%, earlier files | **15%** | 13% | 2% | 0.3% | 0.4% |
+| TS%, 2026–27 | **10%** | 8% | 2% | 0.3% | 0.1% |
+| TS%, earlier files | **8%** | 7% | 1% | 0.1% | 0.3% |
+
+3P%, free-throw %, usage, turnovers and steals show nothing of the kind (0.5% or less). Of the ratings only offense in 2026–27 shows a trace (1%).
+
+**Players who sat out.** On the six pairs of files a day apart, the change of the next game explains 52% of how their 2P% moved overnight (589 changes, 98 teams' days). Teammates' moves correlate at 0.74, and at 0.34 once the next game is taken out. So it is a large part of what they share, not all of it.
+
+This is strong evidence that the exported 2P% and TS% contain the opponent and venue of the next game, which agrees with what D&T writes about projections for a game. It does not rule out something else that a team shares. **Inferred.** In October and after breaks a player's team was taken from his next game, which is only known later. Adding our own opponent shift to our ratings moves them away from EPM's published ones, so it stays in the game layer.
 
 ## What was wrong before
 
 An earlier version of this report said the replica was near the best agreement our inputs allow. That was wrong. Two notes from an outside review led to these changes:
 
-1. **This season's newcomers had no size, position or draft pick in the replica's inputs.** The player index ends with the 2025 class, so newer players counted as undrafted and average-sized. EPM's numbers for newcomers follow size and pick closely. We had the data in another file; the replica did not read it. We supplied it for 76 players in the 2026–27 rows, 66 of whom have played. Draft picks and combine measurements are from before the season. Height and position come from a roster of December 28 applied to the whole season, and we have not checked that every listing was the same in October. On December 15, 2026 the rookies with 12 or more minutes now agree at r 0.87 instead of 0.81.
+1. **This season's newcomers had no size, position or draft pick in the replica's inputs.** The player index ends with the 2025 class, so newer players counted as undrafted and average-sized. EPM's numbers for newcomers follow size and pick closely. We had the data in another file; the replica did not read it. We supplied it for 76 players in the 2026–27 rows, 66 of whom have played. Draft picks and combine measurements are from before the season. Height and position come from a roster of December 28 applied to the whole season, and we have not checked that every listing was the same in October. On December 15, 2026 the rookies with 12 or more minutes then agreed at r 0.87 instead of 0.81; it is 0.89 now.
 2. **The ratings now know how new a player is:** draft pick, seasons in the league and possessions so far. Players with little exposure had been rated about 0.35 too high on offense this season.
-3. **Games now use minutes closer to EPM's.** Our T−30 model lets many doubtful players cost the stars minutes, above all on opening night. In the game the review named, Oklahoma City at San Antonio, our distance from EPM shrank by about a third. Two things changed. The minutes if a player plays are now half our model's and half those EPM would list for him, rebuilt from our own data (r 0.98 with its listed minutes). And a team's excess over 240 comes from the end of the bench. We did not separate the two effects here.
+3. **Games now use minutes closer to EPM's.** Our T−30 model lets many doubtful players cost the stars minutes, above all on opening night. In the game the review named, Oklahoma City at San Antonio, our distance from EPM shrank by about a third. Two things changed. The minutes if a player plays became half our model's and half those EPM would list for him, rebuilt from our own data (r 0.98 with its listed minutes); the start of a season differs since, see above. And a team's excess over 240 comes from the end of the bench. We did not separate the two effects here.
 
 The structure is now also chosen on this season's files, by a fixed half of the players. The other half shows whether it transfers.
 
@@ -83,7 +94,7 @@ By group, December 15, 2026, players with 12 or more minutes, not weighted:
 | 33 and older | 36 | 0.980 |
 | Under 33, third season or later | 270 | 0.971 |
 | Second season | 42 | 0.968 |
-| Rookies | 31 | 0.873 |
+| Rookies | 31 | 0.887 |
 
 ## Games of 2026–27
 
@@ -96,11 +107,11 @@ Correlation with EPM's published margin, the standard deviation of the differenc
 | Replica, minutes as our T−30 model gives them, opponent weighted freely | 0.975 | 1.56 | |
 | Replica of the version before | 0.976 | 1.53 | 14.06 |
 | Replica two versions before | 0.972 | 1.61 | 14.08 |
-| Replica without the game layer | 0.969 | 1.74 | 14.06 |
+| Replica without the game layer | 0.969 | 1.74 | 14.05 |
 | JALEN | 0.956 | 2.02 | 14.21 |
 | APEX | 0.956 | 2.11 | 14.17 |
 
-- From November 20 onward (239 games) the replica is 1.23 points from EPM, before that 1.68.
+- From November 20 onward (239 games) the replica is 1.23 points from EPM, before that 1.69.
 - **EPM's own ratings, put through our minutes and our layer, narrow the gap to 1.17 points** (r 0.985) on 427 games. This implicates the ratings, but does not isolate their contribution from refitting, sample differences or minutes. The first week uses a file with 103 players, see above. Those four weights were fitted to EPM's forecasts as a diagnosis and are not kept.
 - The form of the layer and the mix of minutes were picked with these games in view. The weights were not.
 - 465 games say little about accuracy. The replica's lead over APEX and JALEN has not been tested, and EPM is still ahead.
@@ -137,11 +148,11 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 ## What does not match yet
 
 - **Defense.** Fits to EPM itself on all our features, with players held out, reach about 0.96 in 2023–24 and in 2026–27; the replica has 0.95. On offense they reach 0.98, and so does the replica. These fits are linear and use only our inputs, so they show what this kind of model can gain, not a limit in general.
-- **Rookies.** Their total agrees at 0.87, well below everyone else.
+- **Rookies.** Their total agrees at 0.89, well below everyone else.
 - **Spread.** Our total is 3% narrower than EPM's in 2023–24 and 6% in 2026–27. The next two points were measured two versions ago.
   - The narrowing is clearest in the offensive prior, whose own spread fell by about a tenth while EPM's offense kept roughly its spread. This does not isolate every part of the final rating.
   - Fitting the weights differently does not fully close the gap. Diagnostic fits to EPM's ratings of 2022–23 or 2023–24 on the replica's offensive inputs give 0.92 to 0.95 in 2026–27; all our features together reach 0.97. Our points skill also became narrower beside EPM's, from 0.85 to 0.82. The cause of the rest is not known.
-- **The first weeks of the season.** See above: mostly our October ratings, whose total misses EPM's by 0.75 on October 26 and 0.69 on December 28.
+- **The first weeks of the season.** See above. Our total rating misses EPM's by 0.75 on October 26 and 0.69 on December 28.
 - **3P% of players with 60 to 1,000 career threes** is about half a point too low beside EPM's, in both seasons. Too little to matter for the ratings; not changed.
 - EPM's game-specific projected minutes are unavailable. Its exported player-level `p_mpg` weights rating agreement and was tested in a separate diagnosis. It is never an input of the replica.
 
@@ -149,7 +160,7 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 
 **For the first weeks and the game model:**
 
-- **A whole structure for each season.** On other players of 2026–27, offense got closer (0.486 to 0.469) but defense further away (0.441 to 0.463), so only the start of newcomers differs.
+- **A whole structure for each season.** On other players of 2026–27, offense got closer (0.486 to 0.469) but defense further away (0.441 to 0.463), so only the start of newcomers differs. That decision was made on these other players, so they are a check of transfer and not independent of the design.
 - **A longer memory of the RAPM, or a summer that counts less.** Our plus-minus part counts a little too little in October and too much by winter. But memories of 400 to 600 days, and of 300 days with half a summer or none, were all worse in both seasons.
 - **What the team is like.** Teammates' usage, opponents' steals, their product, turnovers, midrange volume, rebounds and matchup products, with weights from our own margins, brought us no closer to EPM beyond 0.02 and mostly further away (usage times steals: 1.53 to 1.57). They did not fit our margins better either. D&T names usage and steals as inputs; our opponent layer may already hold part of it.
 - **Earlier injury reports.** Our T−30 lists fit EPM's forecasts best; every earlier cutoff was worse.
@@ -170,7 +181,7 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 - **Points from their parts** (shots, percentages and free throws, as EPM's own skills add up) kept a steadier spread, but the offense came out further from EPM on the choosing dates: 0.541 instead of 0.526.
 - **College and EuroLeague stats** as part of what a newcomer's skill is pulled to. On other players, newcomers got closer for free throws attempted and points by 0.002 to 0.003, but further for assists, turnovers, steals and shooting. A first comparison looked good only because size and pick were missing.
 - **Other minutes for the games.** Dropping the end of the bench, sharpening the stars and minutes really played all did worse. An earlier test of EPM's listed `p_mpg` scaled whole teams to 240 and ignored doubtful players, and so missed that it helps in October.
-- **Age of the ratings.** With EPM's own ratings the miss is 1.19 on 103 games played on the day of a file and 1.18 on 324 others. So we saw no better agreement with fresh files, but these are different games and this does not isolate the effect of age.
+- **Age of the ratings.** With EPM's own ratings the miss is 1.14 on 103 games played on the day of a file and 1.18 on 324 others. These are different games, so this does not isolate the effect of age.
 
 ## Corrected here
 

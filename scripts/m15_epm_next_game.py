@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import numpy as np
@@ -40,8 +41,9 @@ def current(table: Path) -> pd.DataFrame:
 def around(e: pd.DataFrame, day: pd.Timestamp, played: pd.DataFrame, t: pd.DataFrame) -> pd.DataFrame:  # fmt: skip
     """The players of one file with their team's next game, the one after and the last.
 
-    The opponent is described by games before the file. A player's team is that of his last game, on
-    a morning before anyone's third week that of his next one.
+    The opponent is described by games before the file, the last one included. A player's team is that
+    of his last game; in October and after a break it is that of his next game, which is only known
+    later.
     """
     season = t.gd[(t.gd >= day - NEAR) & (t.gd < day)]
     fresh = len(season) == 0 or day.month == 10
@@ -74,6 +76,37 @@ def explained(e: pd.DataFrame, y: str, x: list[str]) -> tuple[float, int]:
     return float(1 - (left**2).sum() / (v[:, 0] ** 2).sum()), len(e)
 
 
+def sitting(e: pd.DataFrame, played: pd.DataFrame, t: pd.DataFrame, y: str) -> dict[str, float]:
+    """Changes overnight for players who sat out while their team played, by its new next game.
+
+    Files a day apart only; each pair of days has its own level. ``mates`` is the correlation with the
+    mean change of the others of his team who sat out.
+    """
+    x, parts = ["next home", *(f"next {c}" for c in RATES)], []
+    days = sorted(e.file.unique())
+    for a, b in zip(days, days[1:], strict=False):
+        if b - a != pd.Timedelta(1, "D"):
+            continue
+        one, two = (e[e.file == k].set_index("nba_id") for k in (a, b))
+        one, two = one.align(two, join="inner", axis=0)
+        out = ~one.index.isin(played.nba_id[played.gd == a]) & one.team.isin(t.team[t.gd == a])
+        d = (two[[y, *x]] - one[[y, *x]]).assign(team=one.team, day=a)
+        parts.append(d[out & (one.team == two.team)])
+    d = pd.concat(parts, ignore_index=True).dropna()
+    d[[y, *x]] -= d.groupby("day")[[y, *x]].transform("mean")
+    v = d[[y, *x]].to_numpy(float)
+    left = v[:, 0] - v[:, 1:] @ np.linalg.lstsq(v[:, 1:], v[:, 0], rcond=None)[0]
+
+    def mates(z: np.ndarray) -> float:
+        g = pd.Series(z).groupby([d.day, d.team])
+        n = g.transform("size").to_numpy()
+        others = (g.transform("sum").to_numpy() - z) / np.maximum(n - 1, 1)
+        return float(np.corrcoef(z[n > 1], others[n > 1])[0, 1])
+
+    return {"explained": 1 - float((left**2).sum() / (v[:, 0] ** 2).sum()), "mates": mates(v[:, 0]), "mates, without it": mates(left),
+            "players": len(d), "team days": int(d.groupby(["day", "team"]).ngroups)}  # fmt: skip
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     for name in ("table", "exports", "out"):
@@ -84,17 +117,17 @@ def main() -> None:
     for f in sorted(a.exports.glob("*/*.csv")):
         day = pd.Timestamp(f.stem[-10:])
         e = pd.read_csv(f, usecols=["nba_id", "p_mpg", *SHOWN]).drop_duplicates("nba_id")
-        parts.append(around(e[e.p_mpg > 8], day, played, t).assign(season=day.year + (day.month > 8)))  # fmt: skip
-    e = pd.concat(parts, ignore_index=True)
-    said = {}
+        parts.append(around(e, day, played, t).assign(season=day.year + (day.month > 8)))
+    every = pd.concat(parts, ignore_index=True)
+    x = {g: [f"{g} home", *(f"{g} {c}" for c in RATES)] for g in ("next", "after", "last")}
+    # The same players for all three games
+    e = every[every.p_mpg > 8].dropna(subset=[k for v in x.values() for k in v])
+    x |= {"next, venue": x["next"][:1], "next, opponent": x["next"][1:]}
+    said: dict[str, Any] = {}
     for era, q in {"2026-27": e[e.season == 2027], "earlier files": e[e.season < 2027]}.items():
-        said[era] = {
-            y: {
-                g: round(explained(q, y, [f"{g} home", *(f"{g} {c}" for c in RATES)])[0], 4)
-                for g in ("next", "after", "last")
-            }  # fmt: skip
-            for y in SHOWN
-        } | {"files": int(q.file.nunique())}
+        said[era] = {y: {g: round(explained(q, y, v)[0], 4) for g, v in x.items()} for y in SHOWN}
+        said[era] |= {"files": int(q.file.nunique()), "players and files": len(q)}
+    said["sat out"] = {y: sitting(every, played, t, y) for y in ("p_fg2pct", "p_tspct", "oepm")}
     a.out.write_text(json.dumps(said, indent=1))
     for era, v in said.items():
         print(era)
