@@ -1,6 +1,6 @@
 """Tonight's opponent through the RAPM, not beside it (#1047).
 
-    python scripts/m15_replica_tonight.py UPSTREAM LABELS PACKAGE FIDELITY OUT [--pulls 1 0.7 0.5]
+    python scripts/m15_replica_tonight.py UPSTREAM LABELS PACKAGE FIDELITY OUT [--pulls 1 0.7 0.5] [--cut 2024]
 
 The opponent changes a player's skills, and with the SPM his prior. The day's RAPM is then solved around
 the changed priors, for every game by itself: who has many possessions behind him keeps less of a change,
@@ -52,7 +52,7 @@ def entries(t: pd.DataFrame, r: dict[str, np.ndarray]) -> pd.DataFrame:
     return t.astype({"row": np.int64, "like": np.int64})
 
 
-def shifts(labels: Path, package: Path, fidelity: Path, r: dict[str, np.ndarray], e: pd.DataFrame) -> np.ndarray:  # fmt: skip
+def shifts(labels: Path, package: Path, fidelity: Path, r: dict[str, np.ndarray], e: pd.DataFrame, cut: int = fid.CUT) -> np.ndarray:  # fmt: skip
     """Points per 100 by which the game's opponent moves each listed player's prior, by side."""
     row, like = e.row.to_numpy(), e.like.to_numpy()
     with np.load(fidelity / "skills.npz") as z:
@@ -65,7 +65,7 @@ def shifts(labels: Path, package: Path, fidelity: Path, r: dict[str, np.ndarray]
     change = np.nan_to_num(fid.described(games.facing(rate, effect), league, *same) - fid.described(rate, league, *same))  # fmt: skip
     plays = fid.more(np.asarray(np.load(fidelity / "x.npy", mmap_mode="r")[row]))
     n = change.shape[1]  # what is known of a player's past does not change with the opponent
-    attack, defend, _ = fid.chosen(labels, fidelity)
+    attack, defend, _ = fid.chosen(labels, fidelity, cut=cut)
     return np.column_stack([change @ w[:n] + plays * (change @ w[fid.K : fid.K + n]) for w in (attack, defend)])  # fmt: skip
 
 
@@ -109,11 +109,11 @@ def standing(ids: np.ndarray, key: np.ndarray, player: np.ndarray, day: int, who
     return spot, known
 
 
-def through(job: tuple[Path, Path, Path, Path, tuple[float, ...], int]) -> int:
+def through(job: tuple[Path, Path, Path, Path, tuple[float, ...], int, int]) -> int:
     """Ratings for a season's games and what is left of the opponent's change, for multiples of the pull."""
-    upstream, labels, fidelity, out, pulls, season = job
+    upstream, labels, fidelity, out, pulls, season, cut = job
     sp.targets = fid.implied.lucky
-    a, d, rapm = fid.chosen(labels, fidelity)
+    a, d, rapm = fid.chosen(labels, fidelity, cut=cut)
     play = fid.rp.Replay(upstream, fidelity, {}, rapm["offense"][0], season)
     e = pd.read_parquet(out / "lists.parquet").query("season == @season").reset_index(drop=True)
     key = play.r["player"] * 100_000 + play.r["day"]
@@ -155,6 +155,9 @@ def main() -> None:
         parser.add_argument(name, type=Path)
     parser.add_argument("--pulls", type=float, nargs="+", default=[1.0])
     parser.add_argument("--seasons", type=int, nargs="+", default=list(SEASONS))
+    parser.add_argument(
+        "--cut", type=int, default=fid.CUT, help="weights from seasons before this one"
+    )
     a = parser.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     with np.load(a.fidelity / "rows.npz") as z:
@@ -164,9 +167,9 @@ def main() -> None:
     e = entries(games.listed(a.upstream, tuple(a.seasons)), r)
     e = e.assign(row=real[e.row], like=real[e.like])
     e["ahead"] = np.load(a.fidelity / "minutes.npy")[e.row]
-    e[["plain_o", "plain_d"]] = shifts(a.labels, a.package, a.fidelity, whole, e)
+    e[["plain_o", "plain_d"]] = shifts(a.labels, a.package, a.fidelity, whole, e, a.cut)
     e.to_parquet(a.out / "lists.parquet")
-    jobs = [(a.upstream, a.labels, a.fidelity, a.out, tuple(a.pulls), s) for s in a.seasons]
+    jobs = [(a.upstream, a.labels, a.fidelity, a.out, tuple(a.pulls), s, a.cut) for s in a.seasons]
     with ProcessPoolExecutor(min(len(jobs), 6)) as pool:
         for s in pool.map(through, jobs):
             print(s, flush=True)

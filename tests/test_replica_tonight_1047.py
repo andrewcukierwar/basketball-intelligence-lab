@@ -128,10 +128,10 @@ def night(folder: Path, patch: pytest.MonkeyPatch, plays_for: int = 3, late: flo
     worth = r["opponent"][e.like] / 10.0
     e.assign(season=2027, plain_o=worth, plain_d=-worth).to_parquet(folder / "lists.parquet")
     settings = {"offense": (300.0, 300.0, 0.0), "defense": (300.0, 900.0, 4.0)}
-    patch.setattr(tonight.fid, "chosen", lambda *_: (np.array([1.0, 0.5]), np.array([0.3, -1.0]), settings))  # fmt: skip
+    patch.setattr(tonight.fid, "chosen", lambda *_, **__: (np.array([1.0, 0.5]), np.array([0.3, -1.0]), settings))  # fmt: skip
     patch.setattr(tonight.fid.rp, "Replay", lambda *_: Replayed(r, x))
     patch.setattr(tonight.sp, "targets", tonight.sp.targets, raising=False)
-    tonight.through((folder, folder, folder, folder, (1.0,), 2027))
+    tonight.through((folder, folder, folder, folder, (1.0,), 2027, 2024))
     made = pd.read_parquet(folder / "through-2027.parquet").set_index(["game", "player_id"])
     return made[["rating_o 1", "rating_d 1", "left_o 1", "left_d 1"]]
 

@@ -83,12 +83,64 @@ def test_a_skill_does_not_know_later_games(tmp_path: Path) -> None:
     for name, change in (("a", 0.0), ("b", 5.0)):
         (tmp_path / name).mkdir()
         rows(tmp_path / name, change)
-    a, b = (fid.clocked(("steals", tmp_path / k))[0] for k in "ab")
+    a, b = (fid.clocked(("steals", tmp_path / k, fid.CUT))[0] for k in "ab")
     with np.load(tmp_path / "a" / "rows.npz") as z:
         cut = z["day"][z["season"] == 2025].min() + 60
         before, after = z["day"] <= cut, z["day"] > cut + 10
     np.testing.assert_allclose(a[before], b[before])
     assert (a[after] < b[after]).all()
+
+
+def test_a_cut_keeps_later_seasons_out_of_every_weight(tmp_path: Path) -> None:
+    rows(tmp_path)
+    r = dict(np.load(tmp_path / "rows.npz"))
+    now = r["season"] == 2022
+    middle = r["day"][now].min() + 60
+    before = r["day"] <= middle
+
+    def rated(cut: int) -> tuple[np.ndarray, np.ndarray]:
+        return fid.clocked(("steals", tmp_path, cut))[0][before], fid.minutes_ahead(tmp_path, cut)[before]  # fmt: skip
+
+    old, usual = rated(2022), rated(fid.CUT)
+    r["n_steals"][~before] = np.where(r["player"][~before] < 4, 9.0, 0.0)
+    r["m"][~before] = np.where(r["player"][~before] < 4, 45.0, 4.0)
+    np.savez(tmp_path / "rows.npz", **r)
+    for a, b in zip(old, rated(2022), strict=True):
+        np.testing.assert_array_equal(a, b)
+    for a, b in zip(usual, rated(fid.CUT), strict=True):  # what players like him do up to 2022-23
+        assert not np.allclose(a, b, equal_nan=True)
+
+
+def test_three_pct_of_a_cut_reads_no_later_shot(tmp_path: Path) -> None:
+    rows(tmp_path)
+    r = dict(np.load(tmp_path / "rows.npz"))
+    rng, n = np.random.default_rng(5), len(r["day"])
+    r["d_three_pct"] = rng.integers(1, 9, n).astype(float)
+    r["n_three_pct"] = rng.binomial(r["d_three_pct"].astype(int), 0.36).astype(float)
+    near = {"rate": {"three_rate": rng.uniform(0.02, 0.1, n), "ft_pct": rng.uniform(0.6, 0.9, n)},
+            "league": {"three_rate": np.full(n, 0.05), "ft_pct": np.full(n, 0.77), "three_pct": np.full(n, 0.36)}}  # fmt: skip
+    old = r["season"] < 2022
+
+    def rated(cut: int) -> np.ndarray:
+        np.savez(tmp_path / "rows.npz", **r)
+        return fid.three_pct(tmp_path, near, cut)[old]
+
+    before, usual = rated(2022), rated(fid.CUT)
+    r["n_three_pct"][~old] = r["d_three_pct"][~old]  # every later three goes in
+    np.testing.assert_array_equal(rated(2022), before)
+    assert not np.allclose(rated(fid.CUT), usual)
+
+
+@pytest.mark.parametrize("side", [0, 1])
+def test_the_spm_of_a_cut_reads_no_later_label(side: int) -> None:
+    asked: list[int] = []
+    bench = object.__new__(fid.Bench)
+    bench.box, bench.track = range(2004, 2021), range(2018, 2021)
+    none = SimpleNamespace(weight=1.0, mean=np.zeros(fid.WIDE), gram=np.eye(fid.WIDE), right=np.zeros((fid.WIDE, 3)))  # fmt: skip
+    bench.rows = lambda a, b, *_: (asked.extend((a, b)), none)[1]  # type: ignore[method-assign,assignment]
+    for window in (0, 3):
+        bench.fit(fid.Form(window=window, late_window=window), side)
+    assert min(asked) == 2004 and max(asked) == 2020
 
 
 def test_expected_minutes_know_earlier_games_only(tmp_path: Path) -> None:
@@ -149,7 +201,7 @@ def test_a_morning_without_a_game_knows_the_last_game_and_not_todays(tmp_path: P
         n = out["n_steals"].copy()
         n[~empty & (out["day"] == end)] += change
         np.savez(tmp_path / "rows.npz", **out | {"n_steals": n})
-        return fid.clocked(("steals", tmp_path))
+        return fid.clocked(("steals", tmp_path, fid.CUT))
 
     (a, league), (b, _) = value(0), value(20)
     # A big last day shows the next morning, and changes nothing known before it
@@ -158,7 +210,7 @@ def test_a_morning_without_a_game_knows_the_last_game_and_not_todays(tmp_path: P
     assert (b[after & (out["player"] != 1)] > a[after & (out["player"] != 1)]).all()
     # Nor do empty rows change what stood before games
     np.savez(tmp_path / "rows.npz", **r)
-    plain, lg = fid.clocked(("steals", tmp_path))
+    plain, lg = fid.clocked(("steals", tmp_path, fid.CUT))
     np.testing.assert_allclose(a[~empty], plain, rtol=1e-9)
     np.testing.assert_allclose(league[~empty], lg, rtol=1e-12)
     assert np.isfinite(league[after]).all()
@@ -381,6 +433,7 @@ def test_newcomers_start_as_in_their_season(
 
 def test_a_start_lowers_offense_and_raises_defense(tmp_path: Path) -> None:
     bench = object.__new__(fid.Bench)
+    bench.box, bench.track = fid.SPM_SEASONS, fid.TRACK_SEASONS
     none = SimpleNamespace(weight=1.0, mean=np.zeros(fid.WIDE), gram=np.eye(fid.WIDE), right=np.zeros((fid.WIDE, 3)))  # fmt: skip
     bench.rows = lambda *_: none  # type: ignore[method-assign,assignment]
     new, newish = fid.NAMES.index("new"), fid.NAMES.index("newish")

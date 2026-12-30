@@ -1,6 +1,6 @@
 # The EPM replica: result (#1047)
 
-> A later version, [refitted for likeness](m15-epm-fidelity.md), agrees with EPM much better. The test below was not repeated with it.
+> A later version, [refitted for likeness](m15-epm-fidelity.md), agrees with EPM much better. The test below was repeated with it on December 30 and [failed again](m15-replica-blend.md).
 
 **The main test failed.** Adding the replica as an equal third to APEX and JALEN did not demonstrate an improvement over the 50/50 blend: +0.014 [−0.007, +0.035] on 3,690 regular-season games of 2021–24. The interval crosses zero, so harm is not shown either. Alone, the replica is 0.126 worse than the blend [+0.063, +0.188]. By the frozen rule 2024–26 stays closed. Nothing is adopted.
 
