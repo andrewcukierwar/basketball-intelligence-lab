@@ -22,7 +22,7 @@ Weights are from our margins of 2021–24 in every row. The last column is each 
 - **The gain is small and in the first four weeks** (1.74 to 1.68). The forecasts of 2024–26, probably from EPM's earlier model, get 0.02 to 0.04 further away. On our own margins the two forms cannot be told apart. We prefer the new one because it follows from the model and needs no number of its own. The old form stays in the script as a comparison.
 - **Every game is solved by itself, from its own list half an hour before it.** A first version solved all games of a day together. Players who appeared without being listed, and the lists of later games, then reached other forecasts through the RAPM. The review found both. Now the list of a game says who is changed and whose row of the day is known; everyone else counts as of his last game. Which team a player on two lists then played for plays no part, in the ratings either. These rules moved the old form from 1.47 to 1.49, so the table compares like with like.
 - **Teammates, venue and rest** brought us no closer when they changed the priors too (1.44 to 1.50 in that first version). They are no longer in the script.
-- **A separate RAPM for the games.** D&T may use one. With 0.7 or 0.5 of our pull towards the prior the miss is 1.44 or 1.45: better early (1.61, 1.57), worse later (1.29, 1.34) and on 2024–26. With more pull it only got worse in an exploratory run. We kept the pull of the ratings.
+- **A separate RAPM for the games.** D&T may use one. With 0.7 or 0.5 of our pull towards the prior the miss is 1.44: better early (1.61, 1.57), worse later (1.29, 1.34) and on 2024–26. With more pull it only got worse in an exploratory run. We kept the pull of the ratings.
 - **A rating that weighs more in some games.** We let its weight change with pace, the start of a season, uncertain minutes, the size of the mismatch and a stronger home side. With weights from our margins none helps (1.46 to 1.71). EPM does lean on ratings more in the first weeks of 2026–27 (+0.12 ± 0.03 on a weight of 0.72), which goes with our narrow early margins. Our margins of 2021–24 point the other way (−0.21 ± 0.12), so we have nothing of our own to learn it from.
 - **Defense may weigh more than offense in a game.** Our margins say so (0.64 ± 0.04 and 0.85 ± 0.08) and EPM's forecasts of 2024–26 too; in 2026–27 the difference is small (0.73 and 0.76). Two weights give a miss of 1.47 and fit held-out seasons slightly worse, so one weight stays.
 - **Whole rotations.** Instead of averaging each player's chance to play, we drew who plays, filled 240 minutes in every draw and averaged the minutes. That gave 0.02 less on this season, 0.01 more on 2024–26 and 0.006 less on held-out seasons of our margins: no clear gain, not kept. An exploratory run on the version before; its code is not in the repository.
@@ -49,7 +49,7 @@ Weights are from our margins of 2021–24 in every row. The last column is each 
 
 ## The first four weeks of 2026–27: the step before
 
-*This section describes the version with half the opponent beside the RAPM. Its figures are that version's.*
+*This section describes the version with half the opponent beside the RAPM. Its figures are that version's, the game results of the summer test too. They can be reproduced at commit 7e6266f7; the present game script solves every game anew with the usual calendar and does not read the daily ratings of `m15_replica_offseason.py`.*
 
 
 Games before November 17 were the weakest part: 1.79 points from EPM, later ones 1.29. Three changes bring them to **1.73**, and later ones to **1.23**.
@@ -163,7 +163,7 @@ Correlation with EPM's published margin, the standard deviation of the differenc
 |---|---|---|---|
 | EPM | | | 13.86 |
 | **Replica** | **0.978** | **1.46** | 14.06 |
-| Replica, minutes as our T−30 model gives them, opponent weighted freely | 0.974 | 1.59 | |
+| Replica, minutes as our T−30 model gives them, opponent weighted freely | 0.974 | 1.58 | |
 | Replica of the version before | 0.978 | 1.47 | 14.08 |
 | Replica two versions before | 0.976 | 1.53 | 14.06 |
 | Replica three versions before | 0.972 | 1.61 | 14.08 |
@@ -175,7 +175,7 @@ Correlation with EPM's published margin, the standard deviation of the differenc
 - **EPM's own ratings, put through our minutes and our layer, narrow the gap to 1.16 points** (r 0.985) on 427 games. This implicates the ratings, but does not isolate their contribution from refitting, sample differences or minutes. The first week uses a file with 103 players, see above. Those four weights were fitted to EPM's forecasts as a diagnosis and are not kept.
 - The form of the layer and the mix of minutes were picked with these games in view. The weights were not.
 - **EPM is still ahead on real margins.** The replica's RMSE is 0.20 higher, and when days of games are drawn again the 95% interval is 0.07 to 0.33, which excludes zero on these games. An earlier version of this report brushed the gap aside as too small for 465 games to judge. An outside review pointed out that the two forecasts share most of their error, so a paired comparison is much sharper. It looks back at games on which parts of the structure were picked, treats days as independent, and is no test of games to come.
-- Being close to EPM and forecasting well are two goals. The replica serves the first. Its new layer is 0.01 better in RMSE than the old one (−0.02 to 0.01), which may be chance. Its lead over APEX and JALEN has not been tested.
+- Being close to EPM and forecasting well are two goals. The replica serves the first. Its new layer is 0.01 better in RMSE than the old one (−0.03 to 0.01), which may be chance. Its lead over APEX and JALEN has not been tested.
 
 ## Games of 2024–26
 
@@ -185,7 +185,7 @@ EPM also published forecasts for 2,450 games of these seasons. The version befor
 |---|---|---|---|---|---|
 | 2024–25 (1,225 games) | **0.970**, 1.95 | 0.964, 2.08 | 0.951, 2.46 | 0.954, 2.56 | 1.08 |
 | 2025–26 (1,225) | **0.976**, 1.66 | 0.970, 1.84 | 0.943, 2.73 | 0.958, 2.41 | 1.02 |
-| 2026–27 (465) | **0.978**, 1.46 | 0.974, 1.59 | 0.956, 2.11 | 0.956, 2.02 | 0.94 |
+| 2026–27 (465) | **0.978**, 1.46 | 0.974, 1.58 | 0.956, 2.11 | 0.956, 2.02 | 0.94 |
 
 The replica is the same model throughout. D&T's documentation, as quoted to us by the outside review, says that player ratings were rebuilt for past seasons but game forecasts were kept, and that the game model was retrained for 2026–27. That fits the falling last column. We did not check it ourselves.
 
@@ -273,6 +273,6 @@ python scripts/m15_replica_fidelity.py daily UPSTREAM MORNINGS LABELS EXPORTS OU
 python scripts/m15_replica_tonight.py UPSTREAM LABELS NEW OUT TONIGHT [--pulls 1 0.7 0.5]   # tonight's changes through the RAPM
 python scripts/m15_replica_games27.py UPSTREAM TONIGHT FORECASTS RESULT --exports EXPORTS --older
 python scripts/m15_replica_gaps.py {layers,games} UPSTREAM OUT TONIGHT FORECASTS EXPORTS   # the first two sections
-python scripts/m15_replica_offseason.py {ratings,daily} UPSTREAM LABELS EXPORTS OUT RESULT   # memory in season and over the summer; forecasts from its folders need a TONIGHT of their own
+python scripts/m15_replica_offseason.py {ratings,daily} UPSTREAM LABELS EXPORTS OUT RESULT   # memory in season and over the summer
 python scripts/m15_epm_next_game.py TABLE EXPORTS RESULT            # which game the exports belong to
 ```

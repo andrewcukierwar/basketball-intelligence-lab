@@ -5,7 +5,8 @@
 Replays the replica's RAPM with a memory in days and a share of it for each break between seasons, the
 rest of the replica unchanged. ``ratings`` compares every pair with EPM's files, each with its best pull
 for the choosers. ``daily`` rates this season's games for two pairs and the present one, each into a
-folder that ``m15_replica_games27.py`` takes as FIDELITY. Diagnosis only (ADR-0148).
+folder that ``m15_replica_games27.py`` took as FIDELITY at commit 7e6266f7; it now solves every game
+anew and does not read these ratings. Diagnosis only (ADR-0148).
 """
 
 from __future__ import annotations
