@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -237,7 +238,7 @@ def test_exposure_counts_a_players_own_earlier_possessions() -> None:
 def test_too_many_minutes_are_taken_from_the_end_of_the_bench() -> None:
     minutes = [36.0, 34, 32, 30, 28, 25, 20, 18, 15, 12, 10, 10]  # 270 in all
     t = pd.DataFrame({"game": 1, "home": [True] * 12 + [False] * 8, "p_play": 1.0, "cond_min": minutes + [30.0] * 8})  # fmt: skip
-    t["ahead"] = t.cond_min
+    t["ahead"], t["before"] = t.cond_min, 40
     m = games.trimmed(t)
     np.testing.assert_allclose(m.groupby(t.home).sum(), 240)
     share = m[:12] / t.cond_min[:12]
@@ -269,7 +270,7 @@ def test_every_team_gets_240_minutes(minutes: list[float], top: float) -> None:
 def test_a_team_without_five_players_is_refused() -> None:
     with pytest.raises(ValueError, match="fewer than five"):
         games.filled(np.array([30.0, 30, 30, 30, 0]), np.zeros(5, dtype=int))
-    t = pd.DataFrame({"game": 1, "home": True, "p_play": 1.0, "cond_min": [30.0] * 6 + [np.nan], "ahead": np.nan})  # fmt: skip
+    t = pd.DataFrame({"game": 1, "home": True, "p_play": 1.0, "cond_min": [30.0] * 6 + [np.nan], "ahead": np.nan, "before": 0})  # fmt: skip
     m = games.trimmed(t)  # nobody knows the last one's minutes
     assert m[6] == 0 and m.sum() == pytest.approx(240)
 
@@ -323,3 +324,90 @@ def test_a_newcomer_gets_his_size_and_pick(tmp_path: Path) -> None:
     r["season"][3] = 2026
     with pytest.raises(ValueError, match="earlier seasons"):
         late.newcomers(r, tmp_path)
+
+
+def test_listed_minutes_count_most_on_opening_day() -> None:
+    # A team's first, second and fourth game, and an old game that the lists give two dates
+    t = pd.DataFrame({"season": 2027, "team_id": [1, 1, 1, 1, 1, 2], "game": [10, 10, 11, 12, 13, 11],
+                      "gd": pd.to_datetime(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-25", "2026-10-27", "2026-10-23"])})  # fmt: skip
+    assert games.opened(t).tolist() == [0, 0, 1, 2, 3, 0]
+    last = t.assign(season=2024, game=t.game - 9)
+    assert games.opened(pd.concat([last, t], ignore_index=True)).tolist() == [0, 0, 1, 2, 3, 0] * 2
+    team = pd.DataFrame({"game": 1, "home": True, "p_play": 1.0, "cond_min": 30.0, "ahead": [40.0] + [28.0] * 7})  # fmt: skip
+    share = [games.trimmed(team.assign(before=k))[0] for k in (0, 1, 3, 40)]
+    assert (np.diff(share) < 0).all()
+    np.testing.assert_allclose(games.trimmed(team.assign(before=0)), games.trimmed(team.assign(before=0, cond_min=1.0)))  # fmt: skip
+
+
+def test_newcomers_start_as_in_their_season(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new, newish = fid.NAMES.index("new"), fid.NAMES.index("newish")
+
+    def fit(form: fid.Form, side: int) -> np.ndarray:
+        w = np.zeros(fid.WIDE)
+        w[new], w[newish] = -form.first, -form.low
+        return w if side == 0 else np.zeros(fid.WIDE)
+
+    monkeypatch.setattr(fid, "Bench", lambda *_: SimpleNamespace(fit=fit))
+    form, rapm = fid.asdict(fid.Form(low=1.0)), fid.RAPMS[0]
+    said = {s: {"near": [form], "rapm": rapm} for s in ("offense", "defense")}
+    (tmp_path / "search.json").write_text(json.dumps(said))
+    rng, player = np.random.default_rng(3), np.arange(300)
+    marks = rng.uniform(size=(300, 2))
+    truth = {
+        "structure": (0.25, 0.5),
+        "live-version": (1.0, -0.5),
+    }  # what EPM takes off for each mark
+
+    def loaded(_: Path, folder: str) -> dict[tuple[float, float, float], np.ndarray]:
+        z = np.zeros((300, 5 + 2 * (3 + 2 * fid.WIDE)))
+        z[:, 1], z[:, 2] = player, 20.0
+        z[:, 5 + 3 + new], z[:, 5 + 3 + newish] = marks.T
+        z[:, 3] = 7 - marks @ np.array(truth[folder]) + rng.normal(0, 0.01, 300)
+        z[~fid.choosers(player), 3] = 99 * rng.normal(size=(~fid.choosers(player)).sum())
+        return {rapm: z}
+
+    monkeypatch.setattr(fid, "loaded", loaded)
+    found = fid.newcomers(tmp_path, tmp_path)
+    assert {k: (v["first"], v["low"] + 1.0) for k, v in found.items()} == truth
+    for folder, (first, low) in truth.items():
+        attack, defend, _ = fid.chosen(tmp_path, tmp_path, folder)
+        assert (attack[new], attack[newish]) == (-first, -low) and not defend.any()
+    assert fid.era(pd.Timestamp("2026-06-13")) == "structure"
+    assert fid.era(pd.Timestamp("2026-10-20")) == "live-version"
+
+
+def test_a_start_lowers_offense_and_raises_defense(tmp_path: Path) -> None:
+    bench = object.__new__(fid.Bench)
+    none = SimpleNamespace(weight=1.0, mean=np.zeros(fid.WIDE), gram=np.eye(fid.WIDE), right=np.zeros((fid.WIDE, 3)))  # fmt: skip
+    bench.rows = lambda *_: none  # type: ignore[method-assign,assignment]
+    new, newish = fid.NAMES.index("new"), fid.NAMES.index("newish")
+    for side, sign in ((0, -1), (1, 1)):
+        w = bench.fit(fid.Form(low=1.5, first=0.5), side)
+        assert w[new] == pytest.approx(0.5 * sign) and w[newish] == pytest.approx(1.5 * sign)
+        assert np.abs(np.delete(w, [new, newish])).max() < 1e-9
+    seen = fid.exposure(np.zeros(3), np.array([1000.0, 4000.0, 1.0]))
+    x = np.zeros((3, fid.K))
+    x[:, new : new + 3] = seen  # the marks sit where the names say
+    np.testing.assert_allclose(x[:, new], np.exp([0, -1, -5.0]))
+    np.testing.assert_allclose(x[:, newish], np.exp([0, -0.2, -1.0]))
+
+
+def test_either_rating_is_tried_on_the_same_games(tmp_path: Path) -> None:
+    rng, folder = np.random.default_rng(8), tmp_path / "live-version"
+    folder.mkdir()
+    n, days = 420, pd.date_range("2026-10-20", periods=60)
+    truth = pd.DataFrame({"nba_id": np.arange(n), "oepm": rng.normal(size=n), "depm": rng.normal(size=n)})  # fmt: skip
+    truth[:20].assign(oepm=99.0).to_csv(folder / "epm-2026-10-20.csv", index=False)  # a short file
+    truth.to_csv(folder / "epm-2026-10-26.csv", index=False)
+    rows = [{"game": i, "gd": days[i % 60], "player_id": p, "home": k < 8, "season": games.NOW, "m": 30.0, "tonight": rng.normal()}
+            for i in range(240) for k, p in enumerate(rng.choice(n, 16, replace=False))]  # fmt: skip
+    t = pd.DataFrame(rows).merge(truth, left_on="player_id", right_on="nba_id")
+    c = pd.DataFrame({"game": range(240), "court": 1, "rest": rng.integers(-1, 2, 240), "y": np.nan})  # fmt: skip
+    right = games.games(t.assign(o=t.oepm, d=t.depm), c).set_index("game")
+    said = right.o + right.d + 2 * right.court + 0.5 * right.tonight
+    t = t.assign(o=t.oepm + rng.normal(size=len(t)), d=t.depm).drop(columns=["oepm", "depm", "nba_id"])  # fmt: skip
+    got = games.first_weeks(t, c, tmp_path, said)
+    assert got["games"] == 240 and got["before the first full file"] == 24
+    assert got["EPM's ratings"]["first four weeks"] < 1e-6 < 0.5 < got["our ratings"]["later"]
