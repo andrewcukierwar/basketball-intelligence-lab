@@ -64,6 +64,6 @@ The rehearsal gives the same figures as the [historical report](m15-historical-m
 
 Scoring in April verifies the enrollment against the baseline and re-pin folders at the absolute paths saved in its manifest. Keep those folders where they are until then.
 
-1. **The receipt rule** for games with several receipts is not adopted in writing yet ([handoff](../agent-runs/2026-12-28-m15-receipt-admission.md)).
+1. **The receipt rule** is adopted ([ADR-0147](../DECISIONS.md)). The `--adoption` file must name the maintainer's comment on #1004 and its time.
 
 The two other gaps are closed. The [daily job](apex-upstream-daily.md#the-daily-job) seals both APEX arms, and each T−30 receipt also holds the live runner's own total as `m12_totals_full`.
