@@ -1,13 +1,13 @@
 """The replica's game forecasts of 2026-27 beside EPM's published ones (#1047).
 
-    python scripts/m15_replica_games27.py UPSTREAM LABELS PACKAGE FIDELITY FORECASTS OUT
+    python scripts/m15_replica_games27.py UPSTREAM TONIGHT FORECASTS OUT
 
 Ratings of the morning times expected minutes, home less away, with home court and rest. The minutes
 are half our T-30 model's and half EPM's kind, rebuilt from earlier games, which count fully at a team's
-first game (``trimmed``). The game layer moves every skill by what tonight's opponent allows and values
-the change with the same SPM weights; a point of it counts half a point of rating. The minutes' mix and
-that half were chosen on EPM's forecasts of this season. All weights are fitted on our margins of
-2021-22 to 2023-24 only.
+first game (``trimmed``). The game layer moves every skill by what tonight's opponent allows, values
+the change with the same SPM weights as a change of the prior, and solves the day's RAPM around it
+(TONIGHT, from ``m15_replica_tonight.py``). The minutes' mix was chosen on EPM's forecasts of this
+season. All weights are fitted on our margins of 2021-22 to 2023-24 only.
 EPM's forecasts serve as a yardstick (ADR-0148). Reads only EPM and own columns of FORECASTS, never a
 market column (ADR-0084). ``--older`` also compares the forecasts of 2024-26 with EPM's of the time,
 probably from an earlier version of its model; margins of 2024-26 are not read. Prints aggregates only.
@@ -21,8 +21,6 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import m15_replica_fidelity as fid
-import m15_stage2 as stage2
 import numpy as np
 import pandas as pd
 
@@ -34,9 +32,9 @@ CONTEXT = "data/processed/game-context-v4-coach-two-column-r3/game_context.parqu
 FITTED, NOW = (2022, 2023, 2024), 2027
 SEALED = (2025, 2026)  # their margins stay unread
 LATER = pd.Timestamp("2026-11-20")
-#: What a point of tonight's opponent counts against a point of rating. Its own weight is poorly known
-#: from our margins; half fits them as well and EPM's better (ADR-0148)
+#: The layer before: tonight's opponent beside the RAPM, a point of it worth half a point of rating
 SHARE = 0.5
+DRAWS = 10_000
 OPENING = 3.0  # games in which the extra weight of listed minutes falls to a third
 PUBLISHED = {"game_id": "game", "epm_pred_home_margin_exact": "EPM", "epm_pred_total": "EPM total",
              "apex_v3_pred_home_margin": "APEX", "jalen_v1_pred_home_margin": "JALEN"}  # fmt: skip
@@ -57,47 +55,29 @@ def facing(rate: dict[str, np.ndarray], terms: dict[str, np.ndarray]) -> dict[st
     return out
 
 
-def shifts(labels: Path, package: Path, fidelity: Path, seasons: tuple[int, ...]) -> np.ndarray:
-    """Points per 100 by which tonight's opponent moves each player's prior, both sides together."""
-    attack, defend, _ = fid.chosen(labels, fidelity)
-    r = np.load(fidelity / "rows.npz")
-    on = np.isin(r["season"], seasons) & (r["base"] >= 0)
-    with np.load(fidelity / "skills.npz") as z:
-        rate, league = ({k[len(n) :]: z[k][on] for k in z.files if k.startswith(n)} for n in ("rate ", "league "))  # fmt: skip
-    terms = {}
-    for s in stage2.ALL:
-        with np.load(package / f"all-{s}.npz") as z:
-            terms[s] = z["opponent"][r["base"][on]]
-    same = np.ones(on.sum()), np.zeros((on.sum(), 4))  # minutes and body cancel in the difference
-    change = np.nan_to_num(fid.described(facing(rate, terms), league, *same) - fid.described(rate, league, *same))  # fmt: skip
-    worth = attack + defend
-    plays = fid.more(np.asarray(np.load(fidelity / "x.npy", mmap_mode="r")[on]))
-    n = change.shape[1]  # what is known of a player's past does not change with the opponent
-    return np.asarray(change @ worth[:n] + plays * (change @ worth[fid.K : fid.K + n]))
-
-
-def table(upstream: Path, fidelity: Path, shift: np.ndarray, chosen: tuple[int, ...]) -> pd.DataFrame:  # fmt: skip
-    """One row a player and game: side, minutes, ratings and tonight's shift."""
-    r = np.load(fidelity / "rows.npz")
-    whole = np.zeros(len(r["season"]))
-    before = r["base"] >= 0  # the other rows are mornings without a game
-    whole[np.isin(r["season"], chosen) & before] = shift
-    ahead = np.load(fidelity / "minutes.npy")
-    parts = []
-    for s in chosen:
-        at = r["season"] == s
-        v = np.load(fidelity / f"daily-{s}.npy")[before[at]]
-        at &= before
-        parts.append(pd.DataFrame({"game": r["game"][at], "player_id": r["player"][at], "season": s, "o": v[:, 0], "d": v[:, 1], "tonight": whole[at], "ahead": ahead[at]}))  # fmt: skip
-    seasons = ", ".join(map(str, chosen))
-    lists = duckdb.sql(f"""SELECT l.game_id::BIGINT game, l.player_id, l.team_id, l.min_t30 m, l.p_play, l.cond_min, h.home,
-            l.game_date::TIMESTAMP gd
-        FROM (SELECT * FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end IN ({seasons}) AND min_t30 > 0
+def listed(upstream: Path, seasons: tuple[int, ...]) -> pd.DataFrame:
+    """Who is expected in a game half an hour before it, for which team and how long."""
+    of = ", ".join(map(str, seasons))
+    return duckdb.sql(f"""SELECT l.game_id::BIGINT game, l.player_id, l.team_id, l.min_t30 m, l.p_play, l.cond_min, h.home,
+            l.game_date::TIMESTAMP gd, l.season_end season
+        FROM (SELECT * FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end IN ({of}) AND min_t30 > 0
             AND NOT is_playoffs
             QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1) l
         JOIN (SELECT DISTINCT game_id, team_id, home FROM '{upstream}/logs_2027.parquet') h
             ON h.game_id = l.game_id AND h.team_id = l.team_id""").df()
-    t = lists.merge(pd.concat(parts), on=["game", "player_id"], how="left")
+
+
+def table(upstream: Path, tonight: Path, chosen: tuple[int, ...]) -> pd.DataFrame:
+    """One row a player and listed game: side, minutes, ratings and what the opponent's change leaves."""
+    made = pd.concat([pd.read_parquet(tonight / f"through-{s}.parquet") for s in chosen])
+    key = ["game", "player_id"]
+    made = made.rename(columns={"rating_o 1": "o", "rating_d 1": "d"}).assign(
+        tonight=made["left_o 1"] + made["left_d 1"], beside=SHARE * (made.plain_o + made.plain_d)
+    )
+    t = listed(upstream, chosen)
+    t = t.merge(made.drop(columns=[c for c in t if c not in key]), on=key, how="left", validate="one_to_one")  # fmt: skip
+    if t[["o", "d", "tonight"]].isna().any(axis=None):
+        raise ValueError("a listed player has no rating")
     # The logs of a few old games do not say which side was at home
     t = t[~t.game.isin(t.game[t.home.isna()].unique())]
     t = t.assign(before=opened(t))
@@ -241,7 +221,7 @@ def first_weeks(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series
         for w in np.unique(week):
             on = week != w
             miss[~on] = y[~on] - x[~on] @ np.linalg.lstsq(x[on], y[on], rcond=None)[0]
-        made = np.column_stack([g.o + g.d + SHARE * g.tonight, g.court, g.rest]).astype(float) @ weights  # fmt: skip
+        made = np.column_stack([g.o + g.d + g.tonight, g.court, g.rest]).astype(float) @ weights  # fmt: skip
         out[name] = {
             k: {
                 "miss": float(np.sqrt((miss[q] ** 2).mean())),
@@ -256,43 +236,57 @@ def alike(a: pd.Series, b: pd.Series) -> dict[str, float]:
     return {"r": float(np.corrcoef(a, b)[0, 1]), "spread": float(a.std() / b.std()), "mean": float((a - b).mean()), "miss": float((a - b).std())}  # fmt: skip
 
 
+def apart(a: pd.Series, b: pd.Series, day: pd.Series) -> dict[str, float]:
+    """How much larger the errors ``a`` are than ``b`` on the same games, with days drawn again."""
+    _, at = np.unique(day, return_inverse=True)
+    sums = np.column_stack([np.bincount(at, v) for v in (np.square(a), np.square(b), np.ones(len(at)))])  # fmt: skip
+    pick = np.random.default_rng(1047).multinomial(len(sums), np.full(len(sums), 1 / len(sums)), DRAWS)  # fmt: skip
+    x, y, n = (pick @ sums).T
+    low, high = np.quantile(np.sqrt(x / n) - np.sqrt(y / n), (0.025, 0.975))
+    x, y, n = sums.sum(0)
+    return {"difference": float(np.sqrt(x / n) - np.sqrt(y / n)), "low": float(low), "high": float(high)}  # fmt: skip
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--exports", type=Path, help="EPM's files, for the diagnosis")
     parser.add_argument("--older", action="store_true", help="also compare forecasts of 2024-26")
-    for name in ("upstream", "labels", "package", "fidelity", "forecasts", "out"):
+    for name in ("upstream", "tonight", "forecasts", "out"):
         parser.add_argument(name, type=Path)
     a = parser.parse_args()
     seasons = (*FITTED, *(SEALED if a.older else ()), NOW)
-    t = table(a.upstream, a.fidelity, shifts(a.labels, a.package, a.fidelity, seasons), seasons)
+    t = table(a.upstream, a.tonight, seasons)
     c = about(a.upstream, a.repo_root)
     g = games(t, c)
     as_projected = games(t.assign(m=t.m30), c)
-    if not np.array_equal(g.game, as_projected.game):
-        raise ValueError("both minutes need the same games")
+    half = games(t.assign(tonight=t.beside), c)
+    if not np.array_equal(g.game, as_projected.game) or not np.array_equal(g.game, half.game):
+        raise ValueError("all versions need the same games")
     old = g.season.isin(FITTED).to_numpy()
     plain = np.column_stack([g.o + g.d, g.court, g.rest]).astype(float)
     weights = {}
     before = np.column_stack([as_projected.o + as_projected.d, g.court, g.rest, as_projected.tonight]).astype(float)  # fmt: skip
-    for name, x in {"without the layer": plain, "minutes as projected": before, "replica": np.column_stack([g.o + g.d + SHARE * g.tonight, g.court, g.rest]).astype(float)}.items():  # fmt: skip
+    for name, x in {"without the layer": plain, "minutes as projected": before, "half beside the RAPM": np.column_stack([half.o + half.d + half.tonight, g.court, g.rest]).astype(float), "replica": np.column_stack([g.o + g.d + g.tonight, g.court, g.rest]).astype(float)}.items():  # fmt: skip
         weights[name] = np.linalg.lstsq(x[old], g.y[old].to_numpy(float), rcond=None)[0]
         g[name] = x @ weights[name]
     f = pd.read_csv(a.forecasts, usecols=list(PUBLISHED)).rename(columns=PUBLISHED)
     known = g.merge(f, on="game").dropna(subset=["EPM", "APEX", "JALEN"])
     z = known[known.season == NOW]
     said: dict[str, Any] = {"weights: rating, home, rest, opponent if apart": {k: v.tolist() for k, v in weights.items()}, "fitted games": int(old.sum()), "games": len(z),
-                            "minutes without a rating": float(t.m[t.o.isna()].sum() / t.m.sum())}  # fmt: skip
+                            }  # fmt: skip
     for season in SEALED if a.older else ():
         q = known[known.season == season]
-        said[f"forecasts of {season - 1}-{season % 100}"] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
+        said[f"forecasts of {season - 1}-{season % 100}"] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "half beside the RAPM", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
     if a.exports:
         said["EPM's ratings through our game model"] = with_epm(t, c, a.exports, z.set_index("game").EPM)  # fmt: skip
         said["the first weeks with either rating"] = first_weeks(t, c, a.exports, z.set_index("game").EPM, weights["replica"])  # fmt: skip
     for name, on in {"all": z.gd == z.gd, "first four weeks": z.gd < pd.Timestamp("2026-11-17"), "before November 20": z.gd < LATER, "after": z.gd >= LATER}.items():  # fmt: skip
         q = z[on]
-        said[name] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
-        said[name]["margin rmse"] = {k: float(np.sqrt(((q.y - q[k]) ** 2).mean())) for k in ("EPM", "replica", "without the layer", "APEX", "JALEN")}  # fmt: skip
+        said[name] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "half beside the RAPM", "minutes as projected", "without the layer", "APEX", "JALEN")}  # fmt: skip
+        said[name]["margin rmse"] = {k: float(np.sqrt(((q.y - q[k]) ** 2).mean())) for k in ("EPM", "replica", "half beside the RAPM", "without the layer", "APEX", "JALEN")}  # fmt: skip
+    said["replica's rmse less EPM's"] = apart(z.y - z.replica, z.y - z.EPM, z.gd)
+    said["replica's rmse less that of half beside"] = apart(z.y - z.replica, z.y - z["half beside the RAPM"], z.gd)  # fmt: skip
     z[["game", "gd", "replica"]].to_parquet(a.out.with_suffix(".parquet"))
     a.out.write_text(json.dumps(said, indent=1))
     for k, v in said.items():

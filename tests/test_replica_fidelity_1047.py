@@ -407,7 +407,7 @@ def test_either_rating_is_tried_on_the_same_games(tmp_path: Path) -> None:
     t = pd.DataFrame(rows).merge(truth, left_on="player_id", right_on="nba_id")
     c = pd.DataFrame({"game": range(240), "court": 1, "rest": rng.integers(-1, 2, 240), "y": np.nan})  # fmt: skip
     right = games.games(t.assign(o=t.oepm, d=t.depm), c).set_index("game")
-    said = right.o + right.d + 2 * right.court + 0.5 * right.tonight
+    said = right.o + right.d + 2 * right.court + right.tonight
     t = t.assign(o=t.oepm + rng.normal(size=len(t)), d=t.depm).drop(columns=["oepm", "depm", "nba_id"])  # fmt: skip
     got = games.first_weeks(t, c, tmp_path, said, np.array([1.0, 2, 0]))
     assert got["games"] == 240 and got["before the first full file"] == 24
