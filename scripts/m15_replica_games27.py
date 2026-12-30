@@ -1,0 +1,173 @@
+"""The replica's game forecasts of 2026-27 beside EPM's published ones (#1047).
+
+    python scripts/m15_replica_games27.py UPSTREAM LABELS PACKAGE FIDELITY FORECASTS OUT
+
+Ratings of the morning times T-30 minutes, home less away, with home court and rest. The game layer
+moves every skill by what tonight's opponent allows, values the change with the same SPM weights, and
+gives it one weight of its own. All weights are fitted on our margins of 2021-22 to 2023-24 only. EPM's forecasts serve as a yardstick (ADR-0148).
+Reads only EPM and own columns of FORECASTS, never a market column (ADR-0084). Margins of 2024-26 are
+not read. Prints aggregates only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import m15_replica_fidelity as fid
+import m15_stage2 as stage2
+import numpy as np
+import pandas as pd
+
+from bil.data.player_games import SHARES
+from bil.models import skills_1047 as sc
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTEXT = "data/processed/game-context-v4-coach-two-column-r3/game_context.parquet"
+FITTED, NOW = (2022, 2023, 2024), 2027
+LATER = pd.Timestamp("2026-11-20")
+PUBLISHED = {"game_id": "game", "epm_pred_home_margin_exact": "EPM", "epm_pred_total": "EPM total",
+             "apex_v3_pred_home_margin": "APEX", "jalen_v1_pred_home_margin": "JALEN"}  # fmt: skip
+
+
+def facing(rate: dict[str, np.ndarray], terms: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """The skills against tonight's opponent, who moves counts by a factor and shares by a sum."""
+    out = {k: sc.faced(v, terms[k], k in SHARES) if k in terms else v for k, v in rate.items()}
+    ratio = out["two_rate"] / rate["two_rate"]
+    more = out["two_pct"] - rate["two_pct"]
+    for k in ("rim", "mid"):  # as all twos
+        out[f"{k}_rate"], out[f"{k}_pct"] = rate[f"{k}_rate"] * ratio, rate[f"{k}_pct"] + more
+
+    def scored(v: dict[str, np.ndarray]) -> np.ndarray:
+        return np.asarray(2 * v["two_rate"] * v["two_pct"] + 3 * v["three_rate"] * v["three_pct"] + v["ft_rate"] * v["ft_pct"])  # fmt: skip
+
+    out["points"] = rate["points"] + scored(out) - scored(rate)
+    return out
+
+
+def shifts(labels: Path, package: Path, fidelity: Path) -> np.ndarray:
+    """Points per 100 by which tonight's opponent moves each player's prior, both sides together."""
+    attack, defend, _ = fid.chosen(labels, fidelity)
+    r = np.load(fidelity / "rows.npz")
+    on = np.isin(r["season"], (*FITTED, NOW)) & (r["base"] >= 0)
+    with np.load(fidelity / "skills.npz") as z:
+        rate, league = ({k[len(n) :]: z[k][on] for k in z.files if k.startswith(n)} for n in ("rate ", "league "))  # fmt: skip
+    terms = {}
+    for s in stage2.ALL:
+        with np.load(package / f"all-{s}.npz") as z:
+            terms[s] = z["opponent"][r["base"][on]]
+    same = np.ones(on.sum()), np.zeros((on.sum(), 4))  # minutes and body cancel in the difference
+    change = np.nan_to_num(fid.described(facing(rate, terms), league, *same) - fid.described(rate, league, *same))  # fmt: skip
+    worth = attack + defend
+    plays = fid.more(np.asarray(np.load(fidelity / "x.npy", mmap_mode="r")[on]))
+    return np.asarray(change @ worth[: fid.K] + plays * (change @ worth[fid.K :]))
+
+
+def table(upstream: Path, fidelity: Path, shift: np.ndarray) -> pd.DataFrame:
+    """One row a player and game: side, minutes, ratings and tonight's shift."""
+    r = np.load(fidelity / "rows.npz")
+    whole = np.zeros(len(r["season"]))
+    before = r["base"] >= 0  # the other rows are mornings without a game
+    whole[np.isin(r["season"], (*FITTED, NOW)) & before] = shift
+    parts = []
+    for s in (*FITTED, NOW):
+        at = r["season"] == s
+        v = np.load(fidelity / f"daily-{s}.npy")[before[at]]
+        at &= before
+        parts.append(pd.DataFrame({"game": r["game"][at], "player_id": r["player"][at], "season": s, "o": v[:, 0], "d": v[:, 1], "tonight": whole[at]}))  # fmt: skip
+    seasons = ", ".join(map(str, (*FITTED, NOW)))
+    lists = duckdb.sql(f"""SELECT l.game_id::BIGINT game, l.player_id, l.team_id, l.min_t30 m, h.home,
+            l.game_date::TIMESTAMP gd
+        FROM (SELECT * FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end IN ({seasons}) AND min_t30 > 0
+            AND NOT is_playoffs
+            QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1) l
+        JOIN (SELECT DISTINCT game_id, team_id, home FROM '{upstream}/logs_2027.parquet') h
+            ON h.game_id = l.game_id AND h.team_id = l.team_id""").df()
+    t = lists.merge(pd.concat(parts), on=["game", "player_id"], how="left")
+    return t
+
+
+def about(upstream: Path, root: Path) -> pd.DataFrame:
+    """Home court, rest and the margin; the latter never for 2024-26."""
+    return duckdb.sql(f"""WITH g AS (SELECT DISTINCT season_end, game_id::BIGINT game, team_id, home, game_date::DATE d
+            FROM '{upstream}/logs_2027.parquet'),
+        r AS (SELECT *, coalesce(d - lag(d) OVER (PARTITION BY team_id ORDER BY d) = 1, false)::INT b2b FROM g),
+        y AS (SELECT game_id::BIGINT game, sum(CASE WHEN home THEN pts ELSE -pts END) y FROM '{upstream}/logs_2027.parquet'
+            WHERE season_end NOT IN (2025, 2026) GROUP BY 1)
+        SELECT h.game, 1 - coalesce(n.neutral, 0) court, a.b2b - h.b2b rest, y.y
+        FROM r h JOIN r a ON a.game = h.game AND NOT a.home AND h.home JOIN y ON y.game = h.game
+        LEFT JOIN (SELECT game_id::BIGINT game, max(neutral_site::INT) neutral FROM '{root / CONTEXT}' GROUP BY 1) n
+            ON n.game = h.game""").df()  # fmt: skip
+
+
+def games(t: pd.DataFrame, c: pd.DataFrame) -> pd.DataFrame:
+    t = t.copy()
+    # A player without any rating counts as one of the worst fifth of his game's lists
+    for k in ("o", "d"):
+        t[k] = t[k].fillna(t.groupby("game")[k].transform("quantile", q=0.2))
+    if t[["o", "d"]].isna().any(axis=None):
+        raise ValueError("a game has no rated player")
+    t["tonight"] = t.tonight.fillna(0)
+    w = np.where(t.home, 1, -1) * t.m / 48
+    g = t.assign(o=t.o * w, d=t.d * w, tonight=t.tonight * w).groupby("game").agg(season=("season", "max"), gd=("gd", "first"), o=("o", "sum"), d=("d", "sum"), tonight=("tonight", "sum"))  # fmt: skip
+    return g.reset_index().merge(c, on="game").sort_values(["gd", "game"]).reset_index(drop=True)
+
+
+def with_epm(t: pd.DataFrame, c: pd.DataFrame, exports: Path, said: pd.Series) -> dict[str, Any]:
+    """How near EPM's own ratings come to its margins through our minutes and layer: a diagnosis only.
+
+    The four weights are fitted to EPM's margins. Games need 150 rated minutes of 240 on each side.
+    """
+    files = [pd.read_csv(f, usecols=["nba_id", "oepm", "depm"]).assign(gd=pd.Timestamp(f.stem[-10:])) for f in exports.glob("live-version/*.csv")]  # fmt: skip
+    e = pd.concat(files).rename(columns={"nba_id": "player_id"}).dropna().sort_values("gd")
+    now = t[t.season == NOW].drop(columns=["o", "d"]).sort_values("gd")
+    e["gd"] = e.gd.astype(now.gd.dtype)
+    now = pd.merge_asof(now, e.rename(columns={"oepm": "o", "depm": "d"}), on="gd", by="player_id")
+    rated = now[now.o.notna()].groupby(["game", "home"]).m.sum().unstack(fill_value=0).min(axis=1)
+    g = games(now[now.game.isin(rated.index[rated > 150])], c).merge(said.rename("EPM"), left_on="game", right_index=True)  # fmt: skip
+    x = np.column_stack([g.o + g.d, g.court, g.rest, g.tonight]).astype(float)
+    made = pd.Series(x @ np.linalg.lstsq(x, g.EPM.to_numpy(float), rcond=None)[0])
+    return {"games": len(g)} | alike(made, g.EPM)
+
+
+def alike(a: pd.Series, b: pd.Series) -> dict[str, float]:
+    return {"r": float(np.corrcoef(a, b)[0, 1]), "spread": float(a.std() / b.std()), "mean": float((a - b).mean()), "miss": float((a - b).std())}  # fmt: skip
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser.add_argument("--repo-root", type=Path, default=ROOT)
+    parser.add_argument("--exports", type=Path, help="EPM's files, for the diagnosis")
+    for name in ("upstream", "labels", "package", "fidelity", "forecasts", "out"):
+        parser.add_argument(name, type=Path)
+    a = parser.parse_args()
+    t = table(a.upstream, a.fidelity, shifts(a.labels, a.package, a.fidelity))
+    c = about(a.upstream, a.repo_root)
+    g = games(t, c)
+    old = g.season.isin(FITTED).to_numpy()
+    plain = np.column_stack([g.o + g.d, g.court, g.rest]).astype(float)
+    weights = {}
+    for name, x in {"without the layer": plain, "replica": np.column_stack([plain, g.tonight])}.items():  # fmt: skip
+        weights[name] = np.linalg.lstsq(x[old], g.y[old].to_numpy(float), rcond=None)[0]
+        g[name] = x @ weights[name]
+    f = pd.read_csv(a.forecasts, usecols=list(PUBLISHED)).rename(columns=PUBLISHED)
+    z = g[g.season == NOW].merge(f, on="game").dropna(subset=["EPM", "APEX", "JALEN"])
+    said: dict[str, Any] = {"weights: rating, home, rest, opponent": {k: v.tolist() for k, v in weights.items()}, "fitted games": int(old.sum()), "games": len(z),
+                            "minutes without a rating": float(t.m[t.o.isna()].sum() / t.m.sum())}  # fmt: skip
+    if a.exports:
+        said["EPM's ratings through our game model"] = with_epm(t, c, a.exports, z.set_index("game").EPM)  # fmt: skip
+    for name, on in {"all": z.gd == z.gd, "before November 20": z.gd < LATER, "after": z.gd >= LATER}.items():  # fmt: skip
+        q = z[on]
+        said[name] = {"games": len(q)} | {f"{k} against EPM": alike(q[k], q.EPM) for k in ("replica", "without the layer", "APEX", "JALEN")}  # fmt: skip
+        said[name]["margin rmse"] = {k: float(np.sqrt(((q.y - q[k]) ** 2).mean())) for k in ("EPM", "replica", "without the layer", "APEX", "JALEN")}  # fmt: skip
+    z[["game", "gd", "replica"]].to_parquet(a.out.with_suffix(".parquet"))
+    a.out.write_text(json.dumps(said, indent=1))
+    for k, v in said.items():
+        print(k, json.dumps(json.loads(json.dumps(v), parse_float=lambda s: round(float(s), 3))))
+
+
+if __name__ == "__main__":
+    main()
