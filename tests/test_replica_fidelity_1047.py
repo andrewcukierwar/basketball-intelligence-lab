@@ -194,3 +194,15 @@ def test_only_the_regular_season_of_2023_24_sets_the_structure(tmp_path: Path) -
             (tmp_path / folder / f"epm-{d}.csv").write_text("nba_id,p_mpg,oepm,depm\n1,30,1,1\n")
     made = {str((fid.EPOCH + pd.Timedelta(k, "D")).date()): v[0] for k, v in fid.boards(tmp_path).items()}  # fmt: skip
     assert made == {"2023-10-25": "structure", "2024-04-15": "structure", "2026-10-20": "live-version"}  # fmt: skip
+
+
+def test_margins_of_the_sealed_seasons_are_never_read(tmp_path: Path) -> None:
+    logs = pd.DataFrame({"season_end": [2024, 2024, 2025, 2025, 2026, 2026, 2027, 2027], "game_id": [1, 1, 2, 2, 3, 3, 4, 4],
+                         "team_id": [1, 2] * 4, "home": [True, False] * 4, "pts": [110, 100] * 4,
+                         "game_date": pd.to_datetime(["2024-01-01", "2025-01-01", "2026-01-01", "2026-12-01"]).repeat(2)})  # fmt: skip
+    logs.to_parquet(tmp_path / "logs_2027.parquet")
+    (tmp_path / games.CONTEXT).parent.mkdir(parents=True)
+    pd.DataFrame({"game_id": [1], "neutral_site": [False]}).to_parquet(tmp_path / games.CONTEXT)
+    c = games.about(tmp_path, tmp_path).set_index("game")
+    assert c.y[[1, 4]].tolist() == [10, 10]
+    assert c.y[[2, 3]].isna().all()
