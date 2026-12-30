@@ -1,6 +1,33 @@
-# The refitted replica beside APEX and JALEN: plan (#1047)
+# The refitted replica beside APEX and JALEN (#1047)
 
-Written before any game was scored with this version. **Experimental**, retrospective. The maintainer asked for this test on December 30, 2026. It does not touch the January 1 trial, the live jobs or any adopted model.
+**Experimental**, retrospective, December 30, 2026. The maintainer asked for this test. It does not touch the January 1 trial, the live jobs or any adopted model.
+
+**The main test failed.** With the refitted replica as an equal third, RMSE on 3,690 games of 2021–24 is 0.016 higher than with APEX and JALEN 50/50 (95% −0.004 to +0.036). Harm is not shown either, since the interval includes zero. By the rule set beforehand, blending of this version on these games ends here. Nothing is adopted and 2024–26 stays closed.
+
+## Result
+
+RMSE less that of APEX and JALEN 50/50; negative is better. 95% intervals from whole weeks.
+
+| | 2021–24, 3,690 games | 2026–27, 464 games (secondary) |
+|---|---|---|
+| APEX + JALEN 50/50, RMSE | 13.157 | 14.174 |
+| **Equal thirds** | **+0.016 [−0.004, +0.036]** | −0.052 [−0.092, −0.009] |
+| Learned weights | +0.013 [−0.002, +0.029] | −0.025 [−0.040, −0.010] |
+| Replica + APEX | +0.042 [+0.008, +0.076] | −0.080 [−0.131, −0.029] |
+| Replica + JALEN | +0.036 [+0.005, +0.068] | −0.051 [−0.132, +0.046] |
+| Replica alone | +0.126 [+0.067, +0.187] | −0.100 [−0.220, +0.031] |
+| APEX alone | +0.028 [−0.001, +0.054] | −0.001 [−0.083, +0.070] |
+| JALEN alone | +0.018 [−0.007, +0.046] | +0.048 [−0.023, +0.129] |
+
+Equal thirds by season: 2021–22 +0.017, 2022–23 +0.002, 2023–24 +0.027. In 2023–24, where EPM's ratings could have favored the replica, it does worst.
+
+- **Closer to EPM did not mean better on these games.** The first replica gave +0.014 as an equal third and +0.126 alone. The refitted one gives the same to within 0.002. The two tests differ in more than the ratings, so this is not a clean comparison of versions.
+- **It adds little that is new.** Its errors correlate 0.990 with APEX's and 0.989 with JALEN's (those two: 0.993), and alone it is clearly worse than their blend.
+- **This season points the other way, and that is not evidence for adoption.** The window was secondary, has 464 games, was used to shape the replica's opponent and minutes, and we knew before that the replica did well there. The intervals cover none of that. Games not yet played could tell whether it lasts.
+
+The rest of this page is the plan, frozen before scoring at `2cb15118`. The test was run once.
+
+## Plan
 
 **Question.** The first replica failed as a third member: +0.014 [−0.007, +0.035] on 2021–24. The [refitted one](m15-epm-fidelity.md) is much closer to EPM. Does it improve the 50/50 blend of APEX and JALEN on real margins?
 

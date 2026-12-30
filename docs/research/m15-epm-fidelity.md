@@ -258,7 +258,7 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 - Thousands of settings were compared on half of the players, over 25 dates. Agreement held for the other half, but both halves share teams, dates and league levels.
 - The mix of minutes, its start on opening day and the form of the opponent's layer were chosen on EPM's forecasts of this season's 465 games, so their agreement is no clean test. The games of 2024–26 were not used for it.
 - The SPM's label seasons include 2021–23, two of the three seasons that set the game weights, as in EPM's own documentation.
-- This says nothing about whether the replica improves our blend. That is a later question and needs games not used here.
+- Being closer to EPM does not make our blend better: as an equal third beside APEX and JALEN this version [failed its test](m15-replica-blend.md) on 2021–24.
 - The diagnosis of which target fits best used skills from before each player's last game, so a few players there are one game behind. The ratings above use skills as of each file's morning.
 
 ## Run it
