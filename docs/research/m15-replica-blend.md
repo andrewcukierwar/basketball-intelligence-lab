@@ -22,7 +22,7 @@ RMSE less that of APEX and JALEN 50/50; negative is better. 95% intervals from w
 Equal thirds by season: 2021–22 +0.017, 2022–23 +0.002, 2023–24 +0.027. In 2023–24, where EPM's ratings could have favored the replica, it does worst.
 
 - **Closer to EPM did not mean better on these games.** The first replica gave +0.014 as an equal third and +0.126 alone. The refitted one gives the same to within 0.002. The two tests differ in more than the ratings, so this is not a clean comparison of versions.
-- **It adds little that is new.** Its errors correlate 0.990 with APEX's and 0.989 with JALEN's (those two: 0.993), and alone it is clearly worse than their blend.
+- **It showed little that complements the other two on 2021–24.** Its errors correlate 0.990 with APEX's and 0.989 with JALEN's (those two: 0.993), and alone it is clearly worse than their blend.
 - **This season points the other way, and that is not evidence for adoption.** The window was secondary, has 464 games, was used to shape the replica's opponent and minutes, and we knew before that the replica did well there. The intervals cover none of that. Games not yet played could tell whether it lasts.
 
 The rest of this page is the plan, frozen before scoring at `2cb15118`. The test was run once.
