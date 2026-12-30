@@ -40,7 +40,7 @@ def shorter(move: Move, summer: float) -> Move:
         if last is not None and day - last > BREAK:
             cut += (1 - summer) * (day - last)
         last = day
-        move(self, round(day - cut))
+        move(self, day - round(cut))  # whole days in season
 
     return moved
 

@@ -435,6 +435,17 @@ def test_a_break_counts_for_its_share_of_days() -> None:
         np.testing.assert_allclose(r.right, 2 ** (-passed / 200))
 
 
+def test_days_in_season_stay_whole_days() -> None:
+    seen: list[int] = []
+    move = offseason.shorter(lambda _, day: seen.append(day), 0.5)
+    days = [0, 1, 132, 133, 134, 135, 270, 271, 272]  # breaks of 131 and 135 days
+    for day in days:
+        move(None, day)
+    gaps, was = np.diff(seen), np.diff(days)
+    np.testing.assert_array_equal(gaps[was == 1], 1)
+    assert np.abs(gaps[was > 1] - np.array([65.5, 67.5])).max() <= 1 and sum(gaps) == 139
+
+
 def test_a_process_with_another_clock_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fid.rp.sp.Mixed, "move", offseason.shorter(fid.rp.sp.Mixed.move, 0.5))
     with pytest.raises(RuntimeError, match="another pair"):
