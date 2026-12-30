@@ -5,7 +5,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
+import duckdb
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,6 +19,7 @@ import m15_replica_fidelity as fid  # noqa: E402
 import m15_replica_games27 as games  # noqa: E402
 import m15_replica_mornings as mornings  # noqa: E402
 import m15_replica_skills27 as late  # noqa: E402
+import m15_skills_stage1 as stage1  # noqa: E402
 
 
 def test_luck_is_split_into_free_throws_and_threes() -> None:
@@ -44,7 +47,7 @@ def skills(rng: np.random.Generator, n: int = 40) -> tuple[fid.Table, fid.Table]
 def test_features_have_a_name_each_and_are_zero_for_an_average_player() -> None:
     _, league = skills(np.random.default_rng(1))
     x = fid.described(league, league, np.full(40, 10.0), np.zeros((40, 4)))
-    assert x.shape == (40, len(fid.NAMES))
+    assert x.shape == (40, len(fid.NAMES) - len(fid.PAST) - len(fid.EXPOSED))
     np.testing.assert_allclose(x, 0, atol=1e-12)
 
 
@@ -84,6 +87,23 @@ def test_a_skill_does_not_know_later_games(tmp_path: Path) -> None:
         before, after = z["day"] <= cut, z["day"] > cut + 10
     np.testing.assert_allclose(a[before], b[before])
     assert (a[after] < b[after]).all()
+
+
+def test_expected_minutes_know_earlier_games_only(tmp_path: Path) -> None:
+    rows(tmp_path, 0.0)
+    r = dict(np.load(tmp_path / "rows.npz"))
+    old = fid.minutes_ahead(tmp_path)
+    at = np.flatnonzero(r["player"] == 3)[-40]
+    r["m"][at] = 44.0
+    np.savez(tmp_path / "rows.npz", **r)
+    new = fid.minutes_ahead(tmp_path)
+    moved = np.flatnonzero(np.abs(new - old) > 1e-9)
+    later = np.flatnonzero((r["player"] == 3) & (r["day"] > r["day"][at]))
+    assert set(moved) <= set(later)
+    assert new[at + 1] > old[at + 1] + 1 and new[at + 1] - old[at + 1] > new[at + 20] - old[at + 20]
+    r["m"][at] = 0.0  # did not play: what he does when he plays is unknown, not zero
+    np.savez(tmp_path / "rows.npz", **r)
+    assert abs(fid.minutes_ahead(tmp_path)[at + 1] - fid.minutes_ahead(tmp_path)[at]) < 1
 
 
 def test_ratings_put_both_sides_weights_on_the_carried_columns() -> None:
@@ -185,7 +205,7 @@ def test_a_prior_can_count_more_for_who_plays_more() -> None:
     np.testing.assert_allclose(wide @ w, [4 * 0.9, 4 * 1.1])
 
 
-def test_only_the_regular_season_of_2023_24_sets_the_structure(tmp_path: Path) -> None:
+def test_only_2023_24_and_this_season_set_the_structure(tmp_path: Path) -> None:
     files = {"structure": ["2023-06-13", "2023-10-24", "2023-10-25", "2024-04-15", "2024-06-18", "2024-10-22"],
              "live-version": ["2026-10-20"], "held-back": ["2023-01-17"], "provenance-only": ["2026-06-13"]}  # fmt: skip
     for folder, dates in files.items():
@@ -206,3 +226,100 @@ def test_margins_of_the_sealed_seasons_are_never_read(tmp_path: Path) -> None:
     c = games.about(tmp_path, tmp_path).set_index("game")
     assert c.y[[1, 4]].tolist() == [10, 10]
     assert c.y[[2, 3]].isna().all()
+
+
+def test_exposure_counts_a_players_own_earlier_possessions() -> None:
+    e = fid.exposure(np.array([1, 1, 1, 2, 2]), np.array([1000.0, 0, 500, 300, 100]))
+    np.testing.assert_allclose(e[:, 0], np.exp([0, -1, -1, 0, -0.3]))
+    np.testing.assert_allclose(e[:, 2], np.log([500, 1500, 1500, 500, 800]) - 9)
+
+
+def test_too_many_minutes_are_taken_from_the_end_of_the_bench() -> None:
+    minutes = [36.0, 34, 32, 30, 28, 25, 20, 18, 15, 12, 10, 10]  # 270 in all
+    t = pd.DataFrame({"game": 1, "home": [True] * 12 + [False] * 8, "p_play": 1.0, "cond_min": minutes + [30.0] * 8})  # fmt: skip
+    t["ahead"] = t.cond_min
+    m = games.trimmed(t)
+    np.testing.assert_allclose(m.groupby(t.home).sum(), 240)
+    share = m[:12] / t.cond_min[:12]
+    assert (np.diff(share) <= 1e-9).all()
+    assert share[0] > 0.97 > 240 / 270 > share[11]
+    # Someone whose own games say he plays more than the model thinks gets more; no history, no change
+    np.testing.assert_allclose(games.trimmed(t.assign(ahead=np.nan)), m)
+    assert games.trimmed(t.assign(ahead=t.ahead + 10.0 * (t.index == 6)))[6] > m[6]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "top"),
+    [
+        ([30.0, 20, 10, 5, 1], 48.0),  # five players share the game alike
+        ([48.0, 0.5, 0.4, 0.3, 0.2, 0.1], 42.0),  # needs far more than a few passes
+        ([48.0, 47, 46, 1e-6, 1e-7, 1e-8, 0], 42.0),
+    ],
+)
+def test_every_team_gets_240_minutes(minutes: list[float], top: float) -> None:
+    usual = [30.0] * 8
+    m = games.filled(np.array(minutes + usual), np.repeat([0, 1], [len(minutes), 8]))
+    n = len(minutes)
+    assert m[:n].sum() == pytest.approx(240) and m[n:].sum() == pytest.approx(240)
+    assert m[:n].max() <= top + 1e-9 and (np.diff(m[:n]) <= 1e-9).all()
+    np.testing.assert_allclose(m[n:], 30.0)
+    assert (m[:n][np.array(minutes) == 0] == 0).all()
+
+
+def test_a_team_without_five_players_is_refused() -> None:
+    with pytest.raises(ValueError, match="fewer than five"):
+        games.filled(np.array([30.0, 30, 30, 30, 0]), np.zeros(5, dtype=int))
+    t = pd.DataFrame({"game": 1, "home": True, "p_play": 1.0, "cond_min": [30.0] * 6 + [np.nan], "ahead": np.nan})  # fmt: skip
+    m = games.trimmed(t)  # nobody knows the last one's minutes
+    assert m[6] == 0 and m.sum() == pytest.approx(240)
+
+
+def test_the_other_players_cannot_move_what_is_chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    k = 5 + 2 * (3 + 2 * fid.WIDE)
+    rng = np.random.default_rng(6)
+    player = np.tile(np.arange(100, 160), 2)
+    z = np.column_stack([np.repeat([1.0, 400.0], 60), player, np.full(120, 20.0), rng.normal(size=(120, k - 3))])  # fmt: skip
+    half = fid.choosers(player)
+    np.testing.assert_array_equal(half[:60], half[60:])  # a player is on one side on every date
+    assert 15 < half[:60].sum() < 45
+    weights = rng.normal(size=fid.WIDE)
+    monkeypatch.setattr(fid, "Bench", lambda *_: SimpleNamespace(fit=lambda form, i: weights * form.size))  # fmt: skip
+    monkeypatch.setattr(fid, "GRIDS", {"size": (0.7, 1.0, 1.35), "tilt": (0.0,)})
+    monkeypatch.setattr(fid, "both", lambda _: {v: z for v in fid.RAPMS})
+    first = fid.descend((tmp_path, tmp_path, "offense", 0, (), None))
+    z[~half, 3:5] += rng.normal(size=((~half).sum(), 2)) * 50
+    assert fid.descend((tmp_path, tmp_path, "offense", 0, (), None)) == first
+    z[half, 3:5] += rng.normal(size=(half.sum(), 2)) * 50
+    assert fid.descend((tmp_path, tmp_path, "offense", 0, (), None))[0] != first[0]
+
+
+def test_a_newcomer_gets_his_size_and_pick(tmp_path: Path) -> None:
+    folder = tmp_path / late.NEWCOMERS
+    folder.mkdir(parents=True)
+    (tmp_path / stage1.ENRICH).mkdir(parents=True)
+
+    def write(rows: dict[str, list[Any]], to: Path) -> None:
+        frame = pd.DataFrame(rows)
+        duckdb.sql(f"COPY (SELECT * FROM frame) TO '{to}' (FORMAT parquet)")
+        assert len(frame)
+
+    write({"player_id": [1, 7, 8, 9], "position": ["C", "C", "G", "F"], "height_in": [70, 84, 75, None]}, folder / "players.parquet")  # fmt: skip
+    write({"player_id": [7], "weight": [250.0]}, folder / "combine.parquet")
+    write({"player_id": [7], "overall_pick": [2]}, folder / "draft.parquet")
+    write({"player_id": [1]}, tmp_path / stage1.ENRICH / "player_index.parquet")
+    old = stage1.traits({"height": np.full(2, 74.0), "weight": np.array([180.0, 190.0]), "position": np.array(["G", "G"]), "pick": np.zeros(2), "exp": np.zeros(2)})  # fmt: skip
+    r = {
+        "player": np.array([1, 2, 7, 8, 9]),
+        "season": np.array([2024, 2025, 2027, 2027, 2027]),
+        "traits": np.vstack([old, np.zeros((3, old.shape[1]))]),
+    }
+    assert late.newcomers(r, tmp_path) == 2
+    np.testing.assert_array_equal(r["traits"][:2], old)  # an indexed player keeps his own
+    np.testing.assert_allclose(r["traits"][2, :3], [2.0, 4.0, 35 / 25 - 2])
+    assert r["traits"][2, 3] == 1 and r["traits"][2, 6] == 0
+    assert r["traits"][2, 5] == pytest.approx(np.log(61 / 2) / 2)
+    assert r["traits"][3, 2] == pytest.approx(old[:, 2].mean())  # nobody weighed him
+    assert not r["traits"][4].any()  # no size known
+    r["season"][3] = 2026
+    with pytest.raises(ValueError, match="earlier seasons"):
+        late.newcomers(r, tmp_path)
