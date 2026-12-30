@@ -38,6 +38,18 @@ Correlation with EPM's published margin, the standard deviation of the differenc
 - The form of the layer was picked with these games in view. Its weight was not.
 - 465 games say little about accuracy. The replica's lead over APEX and JALEN has not been tested, and EPM is still ahead.
 
+## Games of 2024–26
+
+EPM published forecasts for 2,450 games of these seasons that the replica had never been compared with. Nothing was changed after seeing them. The real margins of these seasons were not read. EPM probably made these forecasts with an earlier version of its model, so this shows how alike the two are, not where the replica is wrong.
+
+| r with EPM, then miss | Replica | APEX | JALEN | Replica's spread over EPM's |
+|---|---|---|---|---|
+| 2024–25 (1,225 games) | **0.969**, 1.96 | 0.951, 2.46 | 0.954, 2.56 | 1.07 |
+| 2025–26 (1,225) | **0.974**, 1.71 | 0.943, 2.73 | 0.958, 2.41 | 1.02 |
+| 2026–27 (465) | **0.972**, 1.61 | 0.956, 2.11 | 0.956, 2.02 | 0.95 |
+
+The replica is the same model throughout, so a change of EPM's model could explain why the last column falls. We cannot show that it does.
+
 ## What EPM seems to do
 
 All **Inferred**, from how well each form reproduces its numbers.
@@ -56,9 +68,29 @@ The diagnostic weights appear similar in 2023–24 and 2026–27. We cannot esta
 ## What does not match yet
 
 - **Defense.** Even weights fitted to EPM itself, on all our features, reach only about 0.96 in 2023–24 and 0.95 in 2026–27 with players held out. On offense the best we saw is about 0.98. So the replica is near the best agreement observed with these inputs. EPM weighs forced turnovers and blocks more than our possessions do.
-- **Spread.** Our total is 3% narrower than EPM's in 2023–24 and 9% in 2026–27. The cause is not known.
+- **Spread.** Our total is 3% narrower than EPM's in 2023–24 and 9% in 2026–27. Between the two, the change is on offense: our spread over EPM's goes from 0.99 to 0.93 there, on defense only from 0.94 to 0.92.
+  - The narrowing is clearest in the offensive prior, whose own spread fell by about a tenth while EPM's offense kept roughly its spread. This does not isolate every part of the final rating.
+  - Fitting the weights differently does not fully close the gap. Diagnostic fits to EPM's ratings of 2022–23 or 2023–24 on the replica's offensive inputs give 0.92 to 0.95 in 2026–27; all our features together reach 0.97. Our points skill also became narrower beside EPM's, from 0.85 to 0.82. The cause of the rest is not known.
 - **June 2025 and June 2026** are the group that agrees least, 0.966 and 0.949.
-- EPM's game-specific projected minutes are unavailable. Its exported player-level `p_mpg` is used only to weight agreement.
+- EPM's game-specific projected minutes are unavailable. Its exported player-level `p_mpg` weights rating agreement and was tested in a separate diagnosis. It is never an input of the replica.
+
+## Tried and dropped
+
+Each was tested on what the replica misses on defense, with players held out and all present features in place. Fits to EPM here are diagnosis only.
+
+| Input, from earlier seasons | Defense r, 2023–24 | Defense r, 2026–27 |
+|---|---|---|
+| Present features alone | 0.9565 | 0.9486 |
+| Wingspan and standing reach | 0.9560 | 0.9487 |
+| Shots defended by distance, with % against expected | 0.9562 | 0.9492 |
+| Defensive play types | 0.9554 | 0.9487 |
+| Rim defense times height | 0.9565 | 0.9486 |
+| How good the men guarded are | 0.9570 | 0.9534 |
+
+- **How good the men guarded are** was then built as a daily skill. The search on the 11 choosing dates did not pick it, so it is not in the replica.
+- **Points from their parts** (shots, percentages and free throws, as EPM's own skills add up) kept a steadier spread, but the offense came out further from EPM on the choosing dates: 0.541 instead of 0.526.
+- **Other minutes for the games.** Of the variants we tested, our T−30 minutes agree best with EPM's margins, with EPM's ratings and with the replica's. EPM's listed `p_mpg`, half of each, and the minutes really played by those on our T−30 list, all scaled to a full game, did worse.
+- **Age of the ratings.** With EPM's own ratings the miss is 1.32 on 103 games played on the day of a file and 1.20 on 324 others. So we saw no better agreement with fresh files, but these are different games and this does not isolate the effect of age.
 
 ## Corrected here
 
@@ -81,5 +113,5 @@ python scripts/m15_replica_matchups.py TABLE SKILLS
 python scripts/m15_replica_mornings.py SKILLS EXPORTS MORNINGS --table TABLE --shots NEW   # skills on each file's morning
 python scripts/m15_epm_implied.py UPSTREAM PRIOR EXPORTS OUT        # which form fits EPM
 python scripts/m15_replica_fidelity.py {skills,sums,carry,search,agree,everywhere,daily} UPSTREAM MORNINGS LABELS EXPORTS OUT
-python scripts/m15_replica_games27.py UPSTREAM LABELS NEW OUT FORECASTS RESULT --exports EXPORTS
+python scripts/m15_replica_games27.py UPSTREAM LABELS NEW OUT FORECASTS RESULT --exports EXPORTS --older
 ```
