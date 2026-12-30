@@ -73,12 +73,12 @@ def loaded(skills: Path, out: Path) -> tuple[dict[str, np.ndarray], sk.Games]:
     return r, sk.Games(*(r[k] for k in ("player", "day", "season", "playoffs", "opponent", "poss", "age", "traits")))  # fmt: skip
 
 
-def lists(upstream: Path, skills: Path, out: Path) -> None:
+def lists(upstream: Path, skills: Path, out: Path, last: int = 2024) -> None:
     """Who was expected in every team's game: the T-30 table, before 2016-17 the last ten games."""
     r = np.load(skills / "rows.npz")
     c = duckdb.execute(f"""SELECT game_id::BIGINT game, team_id team, player_id player, min_t30 AS minutes,
             date_diff('day', DATE '1990-01-01', game_date::DATE) AS day
-        FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end <= 2024
+        FROM '{upstream}/minutes_v2_2027.parquet' WHERE season_end <= {last}
         QUALIFY row_number() OVER (PARTITION BY game_id, player_id ORDER BY min_t30 DESC, team_id) = 1""").fetchnumpy()
     late = {k: np.asarray(v) for k, v in c.items()}
     past = np.flatnonzero((r["season"] < thin.T30) & (r["m"] > 0))

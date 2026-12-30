@@ -67,7 +67,7 @@ def rows(table: Path, upstream: Path, root: Path, stats: tuple[str, ...] = sl.ST
         LEFT JOIN '{index / "player_index.parquet"}' i ON i.player_id = r.player
         LEFT JOIN (SELECT player_id, min(overall_pick) pick FROM '{index / "draft_history.parquet"}'
             WHERE overall_pick > 0 GROUP BY 1) d ON d.player_id = r.player
-        QUALIFY row_number() OVER (PARTITION BY r.player, r.day ORDER BY r.m DESC, r.min_t30 DESC) = 1
+        QUALIFY row_number() OVER (PARTITION BY r.player, r.day ORDER BY r.m DESC, r.min_t30 DESC, r.game) = 1
         ORDER BY r.player, r.day""").fetchnumpy()
     out = {k: np.ma.filled(v.astype(float), np.nan) for k, v in c.items()
            if k[:2] in ("n_", "d_") or k in ("m", "min_t30", "poss", "age")}  # fmt: skip
