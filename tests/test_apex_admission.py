@@ -328,7 +328,7 @@ def test_schedule_and_command(tmp_path, capsys):
     args = ["t0", str(tmp_path / "store"), "--schedule", str(folder), "--day", str(DAY), "--rows"]
     assert adm.main(args) == 1
     said = json.loads(capsys.readouterr().out)
-    assert said["rows"][0]["status"] == "no receipt" and said["rule_adopted"] is False
+    assert said["rows"][0]["status"] == "no receipt" and said["rule_adopted"] is True
     (folder / "schedule.parquet").write_bytes(b"changed")
     with pytest.raises(ValueError, match="differs from its pin"):
         adm.pinned_schedule(folder)

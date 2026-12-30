@@ -2268,7 +2268,19 @@ V2 remains the event source of record.
 - **Consequences.** A pass means that the arm did better in this trial and that a larger loss is unlikely. It does not prove that the arm is better: an equally good arm passes about one time in three. Promotion still needs the maintainer.
 - **Links:** [scorer and chances](research/m15-apex-scorer.md), [daily job](research/apex-upstream-daily.md), ADR-0145, ADR-0144, ADR-0084, #1001, #1004, #1008, #1020
 
-## ADR-0147 — Permit EPM-guided structural research and calibration diagnostics (amends ADR-0001 and ADR-0145)
+## ADR-0147 — Receipt rule adopted, enrollment of December 31, and a shadow APEX v4
+
+- **Date:** 2026-12-29
+- **Status:** Accepted. The maintainer approved the points below in session on December 29, 2026, with the conditions named. **Evidence class:** Original (policy).
+- **Context.** ADR-0146 left two steps open: the written adoption of the receipt rule and the enrollment. The Tier 1 studies of #1028 were ready to propose.
+- **Decision.**
+  - **Receipt rule.** `m15-proposed-v1` is adopted under that name. At T−30 the last receipt signed 25 to 60 minutes before the game's tip counts, at T−0 the last one before tip. At both clocks the forecast was made at most 60 minutes before tip. Equal clocks are ambiguous and count for nothing, and nothing kept is replaced. Condition: the check of the nine games of December 29 shows no unexpected rejection. **Met:** all nine games had an admitted receipt at both clocks, none was rejected.
+  - **Enrollment** on December 31: a new schedule pin, the freeze with the true date of the last game looked at, and the sealing job pointed at the new pin. Conditions: the same check, and lines for December 31 arriving in the line logger. A pass is supporting evidence, not proof.
+  - **Shadow APEX v4,** after the enrollment. A separate version beside the trial, which it may not change: monthly refits, schedule, late-season incentives, referees, and the ratio for benched regulars at T−0. The maintainer reads the ratio's miss on log loss (+0.00106 against +0.001) as noise and wants it tracked live. Crews come from a polite morning fetch of the league's page, and a missing crew gets the crews' mean.
+- **Consequences.** v4 is a new, unregistered comparison. It says nothing about the registered arms, and its games of this season cannot serve as an untouched test later.
+- **Links:** ADR-0146, ADR-0145, #1004, #1005, #1006, #1008, #1013
+
+## ADR-0148 — Permit EPM-guided structural research and calibration diagnostics (amends ADR-0001 and ADR-0145)
 
 - **Date:** 2026-12-29
 - **Status:** Accepted (maintainer-authorized policy amendment). Amends `ADR-0001` and the `ADR-0145` invariant bullet regarding external EPM outputs. **Evidence class:** Original (policy).
@@ -2287,3 +2299,4 @@ V2 remains the event source of record.
   - *Train directly on EPM outputs as labels:* fast agreement, but caps accuracy at EPM's ceiling and violates the goal of building an independent, self-contained best-in-class model.
 - **Consequences.** Agents may use maintainer-provided private EPM exports to rapidly close structural replication gaps in the EPM-replication arm, while all final training, ensembling, and promotion gates remain anchored on independent basketball outcomes.
 - **Links:** `ADR-0001`, `ADR-0084`, `ADR-0145`, `ADR-0146`, [EPM uncertainties](research/epm-uncertainties.md), [data sources](data-sources.md), [#1035](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1035), [#1038](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1038)
+- **Number.** Drafted as ADR-0147; renumbered on 2026-12-30 because that number was adopted for the receipt rule first. The content is unchanged.
