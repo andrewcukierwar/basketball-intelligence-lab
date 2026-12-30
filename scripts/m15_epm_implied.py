@@ -17,6 +17,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import m15_replica_mornings as mornings
 import m15_replica_prior as rp
 import m15_stage2_spm as second
 import numpy as np
@@ -60,7 +61,7 @@ def boards(exports: Path) -> dict[int, pd.DataFrame]:
     out = {}
     for f in sorted((exports / "structure").glob("*.csv")):
         d = pd.Timestamp(f.stem[-10:])
-        if pd.Timestamp("2023-10-25") <= d <= pd.Timestamp("2024-06-18"):
+        if pd.Timestamp("2023-10-25") <= d <= pd.Timestamp("2024-04-15"):
             e = pd.read_csv(f, usecols=["nba_id", "oepm", "depm", *SKILLS]).dropna(
                 subset=["oepm", "depm", "p_mpg"]
             )
@@ -85,10 +86,10 @@ def parts(job: tuple[Path, Path, Path, Path, float]) -> float:
             break
         if day < todo[0]:
             continue
-        e = epm[todo.pop(0)]
+        when = todo.pop(0)
+        e = epm[when]
         n, c = play.rapm.n, sp.CONTEXT
-        spot = np.searchsorted(play.key, play.ids * 100_000 + day, side="right") - 1
-        known = (spot >= 0) & (play.r["player"][spot] == play.ids)
+        spot, known, gram, held = mornings.standing(play, when, day)
         x = np.zeros((n, width + 4 + len(SKILLS)))
         x[:-1, :width] = np.asarray(play.x[spot]) * known[:, None]
         # Size and age, then EPM's own skills of the day: not for a replica, but to see whether
@@ -105,10 +106,9 @@ def parts(job: tuple[Path, Path, Path, Path, float]) -> float:
         at = np.searchsorted(play.ids, e.index.to_numpy())
         ok = play.ids[np.minimum(at, len(play.ids) - 1)] == e.index.to_numpy()
         at = at[ok]
-        gram = play.rapm.gram
         mass = np.diag(gram)
         seen = np.flatnonzero(mass > 1e-6)
-        right = np.column_stack([play.rapm.right, -gram[:, c:] @ mu])[seen]
+        right = np.column_stack([held, -gram[:, c:] @ mu])[seen]
         for one, two, thin in PULLS:
             soft = 1 / (1 + thin * sp.THIN / (mass[c:].reshape(2, n).mean(0) + sp.THIN))
             ridge = np.r_[np.full(c, 1e-6), one * soft, two * soft]
@@ -122,7 +122,7 @@ def parts(job: tuple[Path, Path, Path, Path, float]) -> float:
             beta[seen] = found
             beta = beta[c:]
             beta[:, 3:] += mu
-            z = np.column_stack([np.full(len(at), day), e.index.to_numpy()[ok], e.p_mpg.to_numpy()[ok],
+            z = np.column_stack([np.full(len(at), when), e.index.to_numpy()[ok], e.p_mpg.to_numpy()[ok],
                                  e.oepm.to_numpy()[ok], e.depm.to_numpy()[ok], beta[at], beta[n + at]])  # fmt: skip
             rows.setdefault((one, two, thin), []).append(z)
     np.savez(out / f"implied-{life:g}.npz", **{f"{p:g} {q:g} {t:g}": np.concatenate(v).astype(np.float32) for (p, q, t), v in rows.items()})  # fmt: skip
