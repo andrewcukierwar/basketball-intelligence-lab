@@ -21,14 +21,21 @@ from typing import Any
 
 import duckdb
 import m15_epm_daily_inputs as inputs
+import m15_epm_daily_wide as wide
 import numpy as np
 import pandas as pd
 
 from bil.models import epm_daily as ed
 
-HALF, SUMMER, PULL = 190.0, 66.5, (3900.0, 5000.0)
+HALF, SUMMER, PULL = 190.0, 66.5, (4700.0, 5000.0)
 TAUGHT = range(2020, 2027)  # seasons whose exports teach; 2026-27 is the test
 FOLDS = 5
+SKILL_PULL = 3e-6  # ridge of the skills, per row of standardized inputs
+STACK = ("p_pts_100", "p_tspct")  # skills read off the others in a second step
+LISTED_PULL = 1e-6  # the prior's listed inputs go nearly free
+# Ridges of its wide part: skills bent, their products, tonight, own counts, company
+WIDE_PULL = {"curves": 0.03, "products": 1.0, "tonight": 0.03, "own": 0.003, "company": 0.003}
+MEMORIES = {False: (150, 400, 1000, 2500, 6000, 20000), True: (25, 70, 180, 450, 1100, 3000)}
 STATS = {
     "p_ftpct": ("ft_pct",), "p_fg3pct": ("three_pct",), "p_fg2pct": ("two_pct",),
     "p_fg2a_100": ("two_rate",), "p_fg3a_100": ("three_rate",), "p_fta_100": ("ft_rate",),
@@ -108,13 +115,18 @@ class Data:
 
     def __init__(self, src: dict[str, Any], out: Path):
         self.src, self.out = src, out
+        self.pulls = np.empty(0)  # ridges of the wide inputs last made
         self.t = inputs.Table(src["rows"])
         self.g = self.t.games
         two, three, ft = (self.t.n(f"n_{k}_pct") for k in ("two", "three", "ft"))
         tries = self.t.n("n_two_rate") + self.t.n("n_three_rate") + 0.44 * self.t.n("n_ft_rate")
         points = 2 * two + 3 * three + ft
+        # Usage is a share of the team's plays, of which a possession can hold several
+        team = np.unique(self.t.r["game"].astype(np.int64) * 2 + (self.t.r["home"] > 0), return_inverse=True)[1]  # fmt: skip
+        own = tries + self.t.n("n_turnovers")
+        plays = np.bincount(team, own) / np.maximum(np.bincount(team, self.t.off) / 5, 1)
         made = {"p_pts_100": (points, self.t.off), "p_tspct": (points / 2, tries),
-                "p_usg": (tries + self.t.n("n_turnovers"), self.t.off)}  # fmt: skip
+                "p_usg": (own, self.t.off * plays[team])}  # fmt: skip
         self.stat = {}
         for s, name in STATS.items():
             n, d = made[s] if s in made else (self.t.n(f"n_{name[0]}"), self.t.n(f"d_{name[0]}"))
@@ -190,6 +202,14 @@ def build_sums(data: Data) -> None:
         for i, s in enumerate(STATS):
             if s in SHARES:
                 data.write(f"days{half}-{s}", pair[:, 2 * i : 2 * i + 2], half, True)
+    r = data.t.r
+    allowed = met(data, r["opponent"], r["day"])
+    usual = data.league_rates(pair, r["day"])
+    for i, (s, (n, of, unit)) in enumerate(data.stat.items()):
+        x = np.column_stack([n, of, of * allowed[:, i] / unit, of * (r["home"] - 0.5),
+                             of * usual[:, i], of * r["playoffs"]])  # fmt: skip
+        z = [data.g.running(x, h, d).astype(np.float32) for d, hs in MEMORIES.items() for h in hs]
+        np.save(data.out / f"sum-memory-{s}.npy", np.hstack(z))
     time = np.column_stack([data.t.r["m"], np.ones(len(data.g.key))])
     data.write("minutes-30", time, 30, True)
     data.write("minutes-400", time, 400, True)
@@ -198,6 +218,7 @@ def build_sums(data: Data) -> None:
     for half in (1000, 4000):
         data.write(f"hidden-{half}", x, half)
     np.save(data.out / "league-hidden.npy", hidden_league(data, x))
+    wide.save(data, "own", wide.own_counts(data))
 
 
 def hidden_league(data: Data, x: np.ndarray) -> np.ndarray:
@@ -299,6 +320,38 @@ def terms(data: Data, s: str, v: dict[str, np.ndarray]) -> np.ndarray:
         for h in (120, 1500):
             w = ed.taken(data.sums(f"days{h}-{s}"), v["at"]) * fade(h)
             c.append((w[:, 0] + 20 * data.league[s]) / (w[:, 1] + 20))
+    past = memories(data, s, v)
+    c += list(past.T)
+    c += [v[f"{o} 800"] for o in STATS if o != s]
+    c += [v[f"t{i}"] for i in range(10)]
+    c += [v["minutes 400"], np.log(mp + 1), v["age"] ** 3 / 1e3, v["home"] * past[:, 1],
+          v["number"], v["home"] * v["age"], k * v["home"] * v["t0"],
+          v[f"{s} allowed"] * past[:, 1], v[f"{s} allowed"] * mp]  # fmt: skip
+    for o in STATS:
+        if o != s:
+            c += [v[f"{o} allowed"], k * v[f"{o} allowed"]]
+    # How far back a skill looks depends on how much there is to see, on age and on time away
+    each = past.reshape(len(past), -1, 6)
+    rates, record = each[:, :, 0], each[:, :, :3].reshape(len(past), -1)
+    for by in ((seen - 8) / 2, age / 4, 500 / (v["seen"] + 500), np.minimum(v["gap"], 400) / 100):
+        c += list((record * by[:, None]).T)
+    c += [*(rates**2).T, *(rates * mp[:, None]).T]
+    return np.column_stack(c)
+
+
+def memories(data: Data, s: str, v: dict[str, np.ndarray]) -> np.ndarray:
+    """A skill's record at twelve memories, with the opponents, venues and playoffs it came from."""
+    n, of, unit = data.stat[s]
+    game = float(np.median(of[of > 0]))
+    kept = ed.taken(data.sums(f"memory-{s}"), v["at"])
+    c, i = [], 0
+    for days, halves in MEMORIES.items():
+        for h in halves:
+            z = kept[:, i : i + 6] * (2.0 ** (-v["gap"] / h)[:, None] if days else 1.0)
+            i += 6
+            c += [unit * (z[:, 0] - z[:, 4]) / (z[:, 1] + p * game) for p in (4, 20)]
+            d = z[:, 1] + 8 * game
+            c += [unit * z[:, 2] / d, z[:, 3] / d, z[:, 5] / d, 8 * game / d]
     return np.column_stack(c)
 
 
@@ -319,10 +372,45 @@ def season_terms(data: Data, s: str, day: np.ndarray) -> np.ndarray:
                             np.exp(-into / 10), np.exp(-into / 40), into / 100, (into / 100) ** 2])  # fmt: skip
 
 
-def ridge(x: np.ndarray, y: np.ndarray, small: float) -> np.ndarray:
+def ridge(x: np.ndarray, y: np.ndarray, small: float, w: np.ndarray) -> np.ndarray:
     scale = x.std(0) + 1e-9
     z = x / scale
-    out: np.ndarray = np.linalg.solve(z.T @ z + small * np.eye(z.shape[1]), z.T @ y) / scale
+    a = (z * w[:, None]).T @ z
+    a[np.diag_indices(len(a))] += small * w.sum()
+    out: np.ndarray = np.linalg.solve(a, (z * w[:, None]).T @ y) / scale
+    return out
+
+
+def within(x: np.ndarray, of: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """What is left of each column after its date's weighted mean."""
+    total = np.bincount(of, w)
+    mean = np.column_stack([np.bincount(of, c * w) for c in x.T]) / total[:, None]
+    out: np.ndarray = x - mean[of]
+    return out
+
+
+def robust(x: np.ndarray, y: np.ndarray, of: np.ndarray, w: np.ndarray, fold: np.ndarray) -> tuple[np.ndarray, np.ndarray]:  # fmt: skip
+    """Weights of a skill's inputs within dates, and what they say of players left out.
+
+    A few players back from years away are listed with wild rates. The second pass lets a miss count
+    only up to one and a half times the usual one."""
+    held, miss = w, np.zeros(len(y))
+    for _ in range(2):
+        zx, zy = within(x, of, held), within(y[:, None], of, held)[:, 0]
+        for f in range(FOLDS):
+            k = fold == f
+            miss[k] = zy[k] - zx[k] @ ridge(zx[~k], zy[~k], SKILL_PULL, held[~k])
+        b = ridge(zx, zy, SKILL_PULL, held)
+        usual = 1.5 * np.sqrt(np.average(miss**2, weights=w))
+        held = w * np.minimum(1, usual / np.maximum(np.abs(miss), 1e-9))
+    return b, y - miss
+
+
+def shooting(f: dict[str, np.ndarray]) -> np.ndarray:
+    """True shooting as the other skills have it."""
+    two, three, ft = f["p_fg2a_100"], f["p_fg3a_100"], f["p_fta_100"]
+    points = 2 * two * f["p_fg2pct"] + 3 * three * f["p_fg3pct"] + ft * f["p_ftpct"]
+    out: np.ndarray = points / 2 / np.maximum(two + three + 0.44 * ft, 3)
     return out
 
 
@@ -350,7 +438,7 @@ def read_exports(data: Data) -> None:
     print(len(d), "rows of", d.day.nunique(), "dates;", d.groupby("season").day.nunique().to_dict())
 
 
-def fit_skills(data: Data, every: int = 14) -> None:
+def fit_skills(data: Data, every: int = 11) -> None:
     e = load_exports(data)
     e = e[e.season.isin(TAUGHT)]
     ids, day = e.nba_id.to_numpy(), e.day.to_numpy()
@@ -364,24 +452,34 @@ def fit_skills(data: Data, every: int = 14) -> None:
         next_game(data, q.nba_id.to_numpy(), int(str(d))) for d, q in e.groupby("day", sort=True)
     ]
     v = person(data, e.nba_id.to_numpy(), e.day.to_numpy(), *(np.concatenate(p) for p in zip(*parts, strict=True)))  # fmt: skip
-    model = {}
     dates, of = np.unique(e.day.to_numpy(), return_inverse=True)
     n = np.bincount(of)
-    mean = lambda x: np.column_stack([np.bincount(of, c) / n for c in x.T])  # noqa: E731
-    fold = e.nba_id.to_numpy() % FOLDS
+    fold, w = e.nba_id.to_numpy() % FOLDS, np.sqrt(e.p_mpg.to_numpy())
+    model: dict[str, Any] = {}
+    first: dict[str, np.ndarray] = {}
+
+    def learn(s: str, x: np.ndarray) -> np.ndarray:
+        """Fits one skill; returns what it says of players left out."""
+        y = e[s].to_numpy()
+        b, left_out = robust(x, y, of, w, fold)
+        level = np.bincount(of, y - x @ b) / n
+        z = season_terms(data, s, dates)
+        a = ridge(z - z.mean(0), level - level.mean(), 0.002, np.ones(len(z)))
+        model[s] = {"b": b, "season": a, "center": z.mean(0), "level": level.mean()}
+        zy = within(y[:, None], of, w)[:, 0]
+        miss = within((y - left_out)[:, None], of, w)[:, 0]
+        print(f"{s:11s} spread {zy.std():.4f} miss, players held out {miss.std():.4f} r {np.corrcoef(zy, zy - miss)[0, 1]:.4f}", flush=True)  # fmt: skip
+        return left_out
+
     for s in STATS:
-        x, y = terms(data, s, v), e[s].to_numpy()
-        zx, zy = x - mean(x)[of], y - mean(y[:, None])[of, 0]
-        b = ridge(zx, zy, 3e-5 * len(y))
-        out = np.zeros(len(y))
-        for f in range(FOLDS):
-            k = fold == f
-            out[k] = zy[k] - zx[k] @ ridge(zx[~k], zy[~k], 3e-5 * len(y))
-        level = mean((y - x @ b)[:, None])[:, 0]
-        w = season_terms(data, s, dates)
-        a = ridge(w - w.mean(0), level - level.mean(), 3)
-        model[s] = {"b": b, "season": a, "center": w.mean(0), "level": level.mean()}
-        print(f"{s:11s} spread {zy.std():.4f} miss, players held out {out.std():.4f} r {np.corrcoef(zy, zy - out)[0, 1]:.4f}", flush=True)  # fmt: skip
+        first[s] = learn(s, terms(data, s, v))
+    x = np.column_stack([*first.values(), shooting(first)])
+    alone = {s: model[s] for s in STACK}
+    for s in STACK:
+        first[s] = learn(s, x)
+    model = {"first": model | alone, "second": {s: model[s] for s in STACK}}
+    z = np.column_stack([first[k] for k in STATS] + [v["age"], np.log(v["seen"] + 200), v["minutes 30"]])  # fmt: skip
+    np.savez(data.out / "bends.npz", mean=z.mean(0), std=z.std(0))
     (data.out / "skills.pkl").write_bytes(pickle.dumps(model))
 
 
@@ -394,9 +492,21 @@ def skills_at(
     f = {
         k: v[k] for k in ("age", "seen", "minutes 30", "minutes 400", *(f"t{i}" for i in range(12)))
     }
-    for s, m in model.items():
+
+    def say(s: str, m: dict[str, Any], x: np.ndarray) -> np.ndarray:
         level = m["level"] + (season_terms(data, s, np.array([day]))[0] - m["center"]) @ m["season"]
-        f[s] = np.maximum(terms(data, s, v) @ m["b"] + level, LOWEST.get(s, 0))
+        out: np.ndarray = np.maximum(x @ m["b"] + level, LOWEST.get(s, 0))
+        return out
+
+    for s, m in model["first"].items():
+        f[s] = say(s, m, terms(data, s, v))
+    x = np.column_stack([*(f[s] for s in STATS), shooting(f)])
+    for s, m in model["second"].items():
+        f[s] = say(s, m, x)
+    tonight = np.column_stack([v["home"], v["again"], v["number"], *(v[f"{s} allowed"] for s in STATS)])  # fmt: skip
+    away = np.column_stack([np.minimum(v["gap"], 200) / 50, np.log1p(v["gap"])])
+    fades = [k / (v["seen"] + k) for k in (500, 5000)]
+    f["tonight"] = np.hstack([tonight, *(tonight * q[:, None] for q in fades), away])
     f["at"] = v["at"]
     return f
 
@@ -435,6 +545,27 @@ def prior_inputs(data: Data, f: dict[str, np.ndarray], day: int, want: list[str]
     return np.column_stack(out)
 
 
+def wide_inputs(data: Data, f: dict[str, np.ndarray], day: int, number: int) -> np.ndarray:
+    """Bent skills and every count we hold; from the second round on, the company kept as well."""
+    with np.load(data.out / "bends.npz") as b:
+        z = np.column_stack([f[k] for k in STATS] + [f["age"], np.log(f["seen"] + 200), f["minutes 30"]])  # fmt: skip
+        z = (z - b["mean"]) / b["std"]
+    parts = wide.curves(z, f["seen"], [f[f"t{i}"] for i in range(10)]) | {"tonight": f["tonight"]}
+    parts |= {g: wide.read(data, g, f["at"], day) for g in (("own", "company") if number else ("own",))}  # fmt: skip
+    data.pulls = np.concatenate([np.full(x.shape[1], WIDE_PULL[k]) for k, x in parts.items()])
+    return np.hstack(list(parts.values()))
+
+
+def all_inputs(
+    data: Data, f: dict[str, np.ndarray], day: int, number: int
+) -> tuple[np.ndarray, ...]:
+    """What the offensive and the defensive prior read: the wide part first, then the listed one."""
+    both = wide_inputs(data, f, day, number)
+    x = prior_inputs(data, f, day, names(OFFENSE, number) + names(DEFENSE, number))
+    k = len(names(OFFENSE, number))
+    return np.hstack([both, x[:, :k]]), np.hstack([both, x[:, k:]])
+
+
 def window(data: Data, season: int, dates: list[int]) -> tuple[np.ndarray, Any]:
     ids = np.load(data.out / "ids.npy")
     past = range(max(inputs.FIRST, season - 8), season + 1)
@@ -449,18 +580,12 @@ def opening(data: Data, day: int) -> float:
     return float(2.0 ** (-(day - start[np.searchsorted(start, day, side="right") - 1]) / 25))
 
 
-def split(x: np.ndarray, number: int) -> tuple[np.ndarray, np.ndarray]:
-    k = len(names(OFFENSE, number))
-    return x[:, :k], x[:, k:]
-
-
-def design(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> dict[str, np.ndarray]:
+def design(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> None:
     """A season's part of the prior's fit: inputs as they arrive in the ratings of some dates."""
     src, out, number, season, dates = job
     data = Data(src, out)
     model = pickle.loads((out / "skills.pkl").read_bytes())
     e = load_exports(data)
-    want = names(OFFENSE, number) + names(DEFENSE, number)
     who, steps = window(data, season, dates)
     parts: dict[str, list[np.ndarray]] = {}
     level = np.zeros(len(TAUGHT) + 1)
@@ -470,23 +595,21 @@ def design(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> dict[str, n
         seen = np.flatnonzero(np.isin(who, q.index))
         q = q.loc[who[seen]]
         share, rest = ed.pulls(g, right, seen, PULL)
-        x = prior_inputs(data, skills_at(data, who, day, model), day, want)
         level[-1] = opening(data, day)
-        a, b = (np.column_stack([p, np.tile(level, (len(p), 1))]) for p in split(x, number))
+        f = skills_at(data, who, day, model)
+        a, b = (np.column_stack([p, np.tile(level, (len(p), 1))]) for p in all_inputs(data, f, day, number))  # fmt: skip
         n, k = len(who), len(seen)
         row = {"oo": share[:k, :n] @ a, "od": share[:k, n:] @ b, "dd": share[k:, n:] @ b,
                "do": share[k:, :n] @ a, "yo": q.oepm.to_numpy() - rest[:k],
-               "yd": q.depm.to_numpy() - rest[k:], "o": q.oepm.to_numpy(), "d": q.depm.to_numpy(),
+               "yd": q.depm.to_numpy() - rest[k:], "to": q.oepm.to_numpy(), "td": q.depm.to_numpy(),
                "minutes": q.p_mpg.to_numpy(), "player": who[seen]}  # fmt: skip
         for name, value in row.items():
-            parts.setdefault(name, []).append(value)
-    return {k: np.concatenate(v) for k, v in parts.items()}
-
-
-def fit(z: dict[str, np.ndarray], use: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    o = ed.Side(z["oo"][use], z["od"][use], z["yo"][use])
-    d = ed.Side(z["dd"][use], z["do"][use], z["yd"][use])
-    return ed.fit_prior(o, d, np.sqrt(z["minutes"][use]))
+            parts.setdefault(name, []).append(
+                value.astype(np.float32) if value.ndim == 2 else value
+            )
+    np.save(out / f"design-{season}-pulls.npy", data.pulls)
+    for name, value in parts.items():
+        np.save(out / f"design-{season}-{name}.npy", np.concatenate(value))
 
 
 def said(miss: np.ndarray, truth: np.ndarray, w: np.ndarray) -> str:
@@ -502,31 +625,53 @@ def fit_round(data: Data, number: int, workers: int) -> None:
         dates = np.unique(e.run[(e.season == y) & (e.run == e.day)])
         jobs.append((data.src, data.out, number, y, dates[10::16].tolist()))
     with ProcessPoolExecutor(workers) as pool:
-        parts = list(pool.map(design, jobs))
-    z = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
-    fold = (z["player"] * 7919) % FOLDS
-    all_ = np.ones(len(fold), bool)
-    weights = [fit(z, all_)] + [fit(z, fold != f) for f in range(FOLDS)]
-    o, d = z["yo"].copy(), z["yd"].copy()
-    for f, (a, b) in enumerate(weights[1:]):
-        k = fold == f
-        o[k] -= z["oo"][k] @ a + z["od"][k] @ b
-        d[k] -= z["dd"][k] @ b + z["do"][k] @ a
-    w = z["minutes"]
-    print(f"round {number}, players held out: O {said(o, z['o'], w)} | D {said(d, z['d'], w)} | total {said(o + d, z['o'] + z['d'], w)}", flush=True)  # fmt: skip
+        list(pool.map(design, jobs))
+
+    def part(y: int, name: str) -> np.ndarray:
+        x: np.ndarray = np.load(data.out / f"design-{y}-{name}.npy")
+        return x.astype(float)
+
+    folds = {y: (part(y, "player").astype(np.int64) * 7919) % FOLDS for y in TAUGHT}
+    sums: dict[tuple[str, int], ed.Equations] = {}
+    for y in TAUGHT:
+        w = np.sqrt(part(y, "minutes"))
+        for side, own, other in (("o", "oo", "od"), ("d", "dd", "do")):
+            x, z, left = part(y, own), part(y, other), part(y, f"y{side}")
+            for f in range(FOLDS):
+                k = folds[y] == f
+                q = ed.equations(ed.Side(x[k], z[k], left[k]), w[k])
+                sums[side, f] = sums[side, f] + q if (side, f) in sums else q
+    total = {side: sum((sums[side, f] for f in range(1, FOLDS)), sums[side, 0]) for side in "od"}
+    listed = [len(names(c, number)) + len(TAUGHT) + 1 for c in (OFFENSE, DEFENSE)]
+    held = [np.r_[part(TAUGHT[0], "pulls"), np.full(n, LISTED_PULL)] for n in listed]
+    pull = (held[0], held[1])
+    weights = [ed.fit_prior(total["o"], total["d"], pull)]
+    weights += [ed.fit_prior(total["o"] - sums["o", f], total["d"] - sums["d", f], pull) for f in range(FOLDS)]  # fmt: skip
+    miss: dict[str, list[np.ndarray]] = {"o": [], "d": []}
+    for y in TAUGHT:
+        for i, side, own, other in ((0, "o", "oo", "od"), (1, "d", "dd", "do")):
+            x, z, left = part(y, own), part(y, other), part(y, f"y{side}")
+            for f in range(FOLDS):
+                k = folds[y] == f
+                left[k] -= x[k] @ weights[1 + f][i] + z[k] @ weights[1 + f][1 - i]
+            miss[side].append(left)
+    o, d = np.concatenate(miss["o"]), np.concatenate(miss["d"])
+    to, td, w = (
+        np.concatenate([part(y, name) for y in TAUGHT]) for name in ("to", "td", "minutes")
+    )
+    print(f"round {number}, players held out: O {said(o, to, w)} | D {said(d, td, w)} | total {said(o + d, to + td, w)}", flush=True)  # fmt: skip
     k = len(TAUGHT) + 1
     for side, w in zip("OD", weights[0], strict=True):
         print("levels", side, w[-k:].round(2))
     (data.out / f"prior-{number}.pkl").write_bytes(pickle.dumps(weights))
 
 
-def prior(
-    data: Data, x: np.ndarray, day: int, season: int, number: int, weights: list[Any]
-) -> np.ndarray:
+def prior(data: Data, f: dict[str, np.ndarray], day: int, season: int, number: int,
+          weights: list[Any]) -> np.ndarray:  # fmt: skip
     """Priors of both sides under each fit. A season that taught nothing has the last one's level."""
-    level = np.clip(season - TAUGHT[0], 0, len(TAUGHT) - 1)
+    level = int(np.clip(season - TAUGHT[0], 0, len(TAUGHT) - 1))
     k, start = len(TAUGHT) + 1, opening(data, day)
-    parts = split(x, number)
+    parts = all_inputs(data, f, day, number)
     return np.stack([np.column_stack([p @ w[:-k] + w[-k:][level] + start * w[-1] for p, w in zip(parts, both, strict=True)]) for both in weights], 2)  # fmt: skip
 
 
@@ -535,14 +680,13 @@ def rate_weeks(job: tuple[dict[str, Any], Path, int, int]) -> pd.DataFrame:
     data = Data(src, out)
     model = pickle.loads((out / "skills.pkl").read_bytes())
     weights = pickle.loads((out / f"prior-{number}.pkl").read_bytes())[:1]
-    want = names(OFFENSE, number) + names(DEFENSE, number)
     r = data.t.r
     dates = np.unique(r["day"][r["season"] == season])[3::6].tolist()
     who, steps = window(data, season, dates)
     parts = []
     for day, g, right in steps:
         f = skills_at(data, who, day, model)
-        b = ed.ratings(g, right, prior(data, prior_inputs(data, f, day, want), day, season, number, weights), PULL)  # fmt: skip
+        b = ed.ratings(g, right, prior(data, f, day, season, number, weights), PULL)  # fmt: skip
         d = pd.DataFrame({"nba_id": who, "day": day, "oepm": b[:, 0, 0], "depm": b[:, 1, 0]})
         parts.append(d.assign(**{k: f[k] for k in list(UNKNOWN)[2:]}))
     return pd.concat(parts)
@@ -606,6 +750,20 @@ def company(data: Data, weeks: pd.DataFrame, workers: int) -> None:
     for half in (1000, 4000):
         data.write(f"rated-{half}", x, half)
     np.save(data.out / "league-rated.npy", hidden_league(data, x))
+    del x
+    at = data.g.last(data.t.r["player"], data.t.r["day"])
+    z = ed.taken(data.sums("skill-3000"), at)
+    profile = {}
+    for i, (s, (_, _, unit)) in enumerate(data.stat.items()):
+        pad = 30 if s in SHARES else 150
+        profile[s] = unit * (z[:, 2 * i] + pad * data.league[s]) / (z[:, 2 * i + 1] + pad)
+    i = np.searchsorted(keys, data.g.key, side="right") - 1
+    ok = (i >= 0) & (keys[np.maximum(i, 0)] // 100_000 == data.g.key // 100_000)
+    for j, s in enumerate(("oepm", "depm")):
+        profile[s] = np.where(ok, known[np.maximum(i, 0), j], UNKNOWN[s])
+    profile["height"] = np.nan_to_num(data.t.r["traits"][:, 0])
+    profile["age"] = np.nan_to_num(data.t.r["age"], nan=26)
+    wide.save(data, "company", wide.company_counts(data, np.column_stack(list(profile.values())), list(profile), workers))  # fmt: skip
 
 
 def rate_days(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> pd.DataFrame:
@@ -614,7 +772,6 @@ def rate_days(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> pd.DataF
     data = Data(src, out)
     model = pickle.loads((out / "skills.pkl").read_bytes())
     weights = pickle.loads((out / f"prior-{number}.pkl").read_bytes())
-    want = names(OFFENSE, number) + names(DEFENSE, number)
     e = load_exports(data)[["nba_id", "run"]].drop_duplicates()
     who, steps = window(data, season, dates)
     parts = []
@@ -623,7 +780,7 @@ def rate_days(job: tuple[dict[str, Any], Path, int, int, list[int]]) -> pd.DataF
         listed = e.nba_id[e.run == day].to_numpy()
         ids = np.r_[who, np.setdiff1d(listed, who)]
         f = skills_at(data, ids, day, model)
-        b = prior(data, prior_inputs(data, f, day, want), day, season, number, weights)
+        b = prior(data, f, day, season, number, weights)
         b[: len(who)] = ed.ratings(g, right, b[: len(who)], PULL)
         fold = 1 + (ids * 7919) % FOLDS
         i = np.arange(len(ids))

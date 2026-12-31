@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import m15_epm_daily as run
 import m15_epm_daily_inputs as inputs
+import m15_epm_daily_wide as wide
 
 
 def day(text: str) -> int:
@@ -47,3 +48,34 @@ def test_a_season_starts_on_opening_night() -> None:
     assert got.tolist() == [2026, 2026, 2027]
     assert run.opening(data, 400) == 1.0  # type: ignore[arg-type]
     assert run.opening(data, 425) == 0.5  # type: ignore[arg-type]
+
+
+def test_a_skill_ignores_wild_listings_and_holds_its_players_out() -> None:
+    rng = np.random.default_rng(0)
+    x, fold = rng.normal(size=(2000, 2)), np.arange(2000) % run.FOLDS
+    of = np.arange(2000) // 100
+    y = x @ [2.0, -1.0] + of
+    wild = np.arange(0, 2000, 97)
+    y[wild] += 40 * np.sign(x[wild, 0])
+    plain = run.ridge(run.within(x, of, np.ones(2000)), y - 0.0, run.SKILL_PULL, np.ones(2000))
+    b, left_out = run.robust(x, y, of, np.ones(2000), fold)
+    assert abs(b - [2, -1]).max() < abs(plain - [2, -1]).max() / 2
+    # A player's own listing does not move what is said of them
+    changed = y.copy()
+    changed[0] += 5
+    again = run.robust(x, changed, of, np.ones(2000), fold)[1]
+    assert abs(again[0] - left_out[0]) < 0.2
+
+
+def test_true_shooting_comes_from_its_pieces() -> None:
+    f = {"p_fg2a_100": 10.0, "p_fg3a_100": 5.0, "p_fta_100": 5.0, "p_fg2pct": 0.5,
+         "p_fg3pct": 0.4, "p_ftpct": 0.8}  # fmt: skip
+    got = run.shooting({k: np.array([v]) for k, v in f.items()})
+    np.testing.assert_allclose(got, 20 / (2 * (15 + 0.44 * 5)))
+
+
+def test_curves_bend_the_tails_and_multiply_each_pair_once() -> None:
+    z = np.array([[2.0, -3.0]])
+    got = wide.curves(z, np.array([0.0]), [])
+    np.testing.assert_allclose(got["products"], [[4, -6, 9, 8, -27]])
+    np.testing.assert_allclose(got["curves"], [[2, -3, 1, 0, 0, 2, 2, -3, 1, 1, 1]])
