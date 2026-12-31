@@ -230,10 +230,33 @@ class Equations:
         return Equations(self.own - other.own, self.cross - other.cross, self.left - other.left,
                          self.weight - other.weight)  # fmt: skip
 
+    def __mul__(self, by: float) -> Equations:
+        return Equations(self.own * by, self.cross * by, self.left * by, self.weight * by)
+
+    def after(self, own: Floats, other: Floats) -> Equations:
+        """What is left to explain once both sides have these weights."""
+        return Equations(self.own, self.cross, self.left - self.own @ own - self.cross @ other, self.weight)  # fmt: skip
+
 
 def equations(side: Side, w: Floats) -> Equations:
     x = side.own * w[:, None]
     return Equations(x.T @ side.own, x.T @ side.other, x.T @ side.left, float(w.sum()))
+
+
+def steps(player: Floats, day: Floats) -> tuple[Ints, Ints]:
+    """Rows of the later date of each pair of dates, and each player's row on the date before it.
+
+    ``day`` comes sorted in pairs: first, second, first, second. No row before is -1."""
+    days, at = np.unique(day, return_inverse=True)
+    if len(days) % 2:
+        raise ValueError("dates must come in pairs")
+    key = at * 10_000_000_000 + player.astype(np.int64)
+    order = np.argsort(key)
+    now = np.flatnonzero(at % 2 == 1)
+    want = key[now] - 10_000_000_000
+    i = np.minimum(np.searchsorted(key[order], want), len(key) - 1)
+    back = order[i]
+    return now, np.where(key[back] == want, back, -1)
 
 
 def fit_prior(

@@ -1,9 +1,11 @@
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -112,3 +114,127 @@ def test_company_leaves_the_player_out(tmp_path: Path) -> None:
     # Offense: opponents, teammates; defense: the same; results; possessions of each side
     np.testing.assert_allclose(x[0], [2 * 8, 2 * 14 / 4, 0, 0, 6, 0, 2, 0])
     np.testing.assert_allclose(x[9], [0, 0, 2 * 3, 2 * 30 / 4, 0, 6, 0, 2])
+
+
+def test_a_change_drops_what_a_player_always_misses_by() -> None:
+    rng = np.random.default_rng(1)
+    n, fold = 3000, np.arange(3000) % run.FOLDS
+    of = np.arange(n) // 100
+    x, before = rng.normal(size=(n, 1)), rng.normal(size=(n, 1))
+    own = 3 * x[:, 0] + rng.normal(size=n)  # lasting, and tied to today's input
+    y, y_before = 2 * x[:, 0] + own, 2 * before[:, 0] + own
+    w = np.ones(n)
+    apart = run.robust(x, y, of, w, fold)[0][0]
+    along = run.robust(x, y, of, w, fold, (before, y_before, np.ones(n, bool)))[0][0]
+    assert abs(along - 2) < abs(apart - 2) / 2
+
+
+def schedule() -> SimpleNamespace:
+    """Teams 1 and 2 meet on days 10 and 14; team 1 plays team 3 on day 15."""
+    s = pd.DataFrame({"team": [1, 1, 1], "day": [10, 14, 15], "opponent": [2, 2, 3],
+                      "home": [True, False, True], "number": [1, 2, 3], "again": [False, False, True]})  # fmt: skip
+    return SimpleNamespace(schedule={1: s}, again={100_015}, team_of=lambda ids, day: np.ones(len(ids), int))  # fmt: skip
+
+
+def test_skills_are_made_for_the_teams_next_game() -> None:
+    data, ids = schedule(), np.zeros(5, int)
+    day = np.array([10, 11, 15, 16, 200])
+    # After the last game they stay as they were the day after it, for as long as a season's break
+    assert run.meant_for(data, ids, day).tolist() == [10, 14, 15, 16, 200]  # type: ignore[arg-type]
+    home, opponent, number, again, theirs = run.next_game(data, ids, day)  # type: ignore[arg-type]
+    assert home.tolist() == [1, 0, 1, 0.5, 0.5]
+    assert opponent.tolist() == [2, 2, 3, -1, -1]
+    assert number.tolist() == [1, 2, 3, 41, 41]
+    assert again.tolist() == [0, 0, 1, 0, 0] and not theirs.any()
+
+
+def test_a_waived_player_stands_still_until_he_signs_again(tmp_path: Path) -> None:
+    start = pd.Timestamp("1990-01-01")
+    spells = pd.DataFrame(
+        [(1, 100, 150, "waived"), (1, 170, None, "open"), (2, 100, 150, "traded"),
+         (2, 150, None, "open"), (3, 100, 109, "ten days"), (4, 100, 150, "waived")],
+        columns=["player_id", "first", "last", "ended"],
+    )  # fmt: skip
+    for c in ("first", "last"):
+        spells[c] = [None if pd.isna(d) else (start + pd.Timedelta(days=d)).date() for d in spells[c]]  # fmt: skip
+    path = tmp_path / "spells.parquet"
+    spells.to_parquet(path)
+    data = run.Data.__new__(run.Data)
+    data.src = {"contracts": str(path)}
+    data.opening = pd.Series({2020: 90, 2021: 300})
+    ids = np.array([1, 1, 1, 1, 2, 3, 4, 5])
+    day = np.array([140, 160, 170, 171, 160, 120, 310, 160])
+    # 4 was waived in the season before; 5 is not in the ledger
+    assert data.still(ids, day).tolist() == [140, 150, 150, 171, 160, 109, 310, 160]
+    data = run.Data.__new__(run.Data)
+    data.src = {}
+    assert data.still(ids, day) is day
+
+
+def test_a_team_is_rated_for_whom_it_met() -> None:
+    # Team 3 only met the strong team 1, team 4 only team 2, which lost to it; both lost by as much
+    games = [(1, 2, 10), (1, 3, 8), (4, 2, -8)] * 8
+    rows = []
+    for i, (a, b, margin) in enumerate(games):
+        rows += [(a, b, i, 100 + margin), (b, a, i, 100 - margin)]
+    team, other, day, points = (np.array(c) for c in zip(*rows, strict=True))
+    n = len(team)
+    r = {"team": team, "day": day, "opponent": other, "season": np.full(n, 2020), "home": np.full(n, 0.5)}  # fmt: skip
+    zero = {"n_two_pct": points / 2, "n_three_pct": np.zeros(n), "n_ft_pct": np.zeros(n)}
+    data = SimpleNamespace(
+        t=SimpleNamespace(r=r, n=zero.get, off=np.full(n, 500.0)),
+        league_rates=lambda x, d: np.ones((len(d), 1)),
+    )
+    form = run.Data.__dict__["form"].func(data)
+    teams, last = np.array([1, 2, 3, 4, 9]), np.full(5, 99)
+    now = run.rating(form, teams, last, np.full(5, 2020))
+    net = now[:, 0] - now[:, 1]
+    assert net[0] > net[2] > net[3] + 4 and net[4] == 0
+    # Nothing is known before the first game, and a new season starts where the last one ended
+    assert not run.rating(form, teams, np.zeros(5, int), np.full(5, 2020)).any()
+    np.testing.assert_allclose(run.rating(form, teams, last, np.full(5, 2021)), now)
+
+
+def test_an_untaught_season_starts_at_the_usual_level_of_offense() -> None:
+    rows = [(i, 1000 * (y - 2024) + t, y, 10.0 * (1 + i), float(i))
+            for y in (2025, 2026, 2027) for t in (0, 10, 20) for i in range(3)]  # fmt: skip
+    d = pd.DataFrame(rows, columns=["nba_id", "day", "season", "mp", "o"]).assign(
+        run=lambda x: x.day
+    )
+    d.loc[d.season == 2027, "o"] += 0.4
+    exports = d.assign(oepm=d.o + (d.day % 1000) / 100)[["nba_id", "day", "oepm"]]
+    add = run.settled(d, exports[exports.day < 3000], 2027).reshape(3, 3)
+    # Ours is 0.4 above at first; the usual path then rises by 0.1 a date, and all dates so far count
+    np.testing.assert_allclose(
+        add, run.SETTLED * np.array([-0.4, -0.35, -0.3])[:, None] + np.zeros(3)
+    )
+
+
+def test_an_idle_players_skills_read_no_game_after_their_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[np.ndarray] = []
+
+    def look(width: int) -> Callable[..., np.ndarray]:
+        def seen(*a: object) -> np.ndarray:
+            asked.append(np.asarray(a[-2] if width == 3 else a[2]))
+            return np.zeros((2, len(run.STATS) if width == 1 else 2))
+
+        return seen
+
+    monkeypatch.setattr(run, "strength", look(2))
+    monkeypatch.setattr(run, "rating", look(3))
+    monkeypatch.setattr(run, "met", look(1))
+    traits = {f"t{i}": [0.0, 0.0] for i in range(12)}
+    data = SimpleNamespace(
+        g=SimpleNamespace(last=lambda ids, day: np.zeros(2, int), day=np.array([5])),
+        team_of=lambda ids, day: np.ones(2, int), form=None, before=slice(None),
+        people=pd.DataFrame(traits | {"first": 2020, "born": 0.0}, index=[0, 1]),
+        season_of=lambda day: np.full(2, 2020), sums=lambda k: np.ones((1, 60)),
+        stat={s: (None, None, 1.0) for s in run.STATS}, league={s: 1.0 for s in run.STATS},
+        shots=np.ones((1, 8)),
+    )  # fmt: skip
+    z = np.zeros(2)
+    v = run.person(data, np.array([0, 1]), np.array([10, 10]), z, z, z, z, z, np.array([14, 6]))  # type: ignore[arg-type]
+    assert [a.tolist() for a in asked] == [[10, 6]] * 4
+    assert v["day"].tolist() == [10, 6] and v["gap"].tolist() == [9.0, 1.0]

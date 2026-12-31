@@ -144,3 +144,23 @@ def test_padding_draws_to_the_league() -> None:
         np.array([[0.0], [50.0]]), np.array([[0.0], [100.0]]), np.array([0.3]), np.array([100.0])
     )
     np.testing.assert_allclose(got[:, 0], [0.0, 0.1])
+
+
+def test_steps_pair_each_player_with_the_date_before() -> None:
+    day = np.array([1.0, 1, 1, 2, 2, 8, 8, 9, 9])
+    player = np.array([7.0, 5, 6, 5, 9, 5, 7, 7, 5])
+    now, before = ed.steps(player, day)
+    assert now.tolist() == [3, 4, 7, 8]
+    assert before.tolist() == [1, -1, 6, 5]
+    with pytest.raises(ValueError, match="pairs"):
+        ed.steps(player[:3], day[:3])
+
+
+def test_what_the_common_weights_leave_can_be_fitted_after_them() -> None:
+    rng = np.random.default_rng(3)
+    own, other = rng.normal(size=(50, 2)), rng.normal(size=(50, 2))
+    a, b = np.array([1.0, 2.0]), np.array([0.5, 0.0])
+    e = ed.equations(ed.Side(own, other, own @ a + other @ b), np.ones(50))
+    np.testing.assert_allclose(e.after(a, b).left, 0, atol=1e-9)
+    np.testing.assert_allclose((e * 2.0).own, 2 * e.own)
+    assert (e * 2.0).weight == 100
