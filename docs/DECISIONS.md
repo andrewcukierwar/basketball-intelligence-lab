@@ -2312,3 +2312,9 @@ V2 remains the event source of record.
   3. Fitted weights, ratings and exports stay in private local storage. The repository holds code, input lists, settings and aggregates.
 - **Alternatives.** *Calibrate structure only* (#1056): total ratings stay about 0.67 per 100 from EPM's. *Copy the exports:* teaches nothing about the method and cannot rate a date we hold no export for.
 - **Links:** `ADR-0001`, `ADR-0148`, [report](research/m15-epm-daily-replica.md), [#1047](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1047)
+
+## ADR-0150 — VORP.app preseason agreement research (#1060)
+
+- **Date:** 2026-12-31. **Scope:** the maintainer's request to reproduce VORP.app xPM and tune to the public ratings, not the xpmhoops.com study (ADR-0056).
+- **Decision:** Isolate one research experiment in `scripts/vorp_*`. The author's explicitly released personal-use NBA v1.2 preview may inform structural choices and label a separate development calibration, analogous to ADR-0149. Compare both the possession-trained model and that calibration, requiring full-precision agreement on both, not a lookup, inversion of projected wins or a correlation threshold. The single release is now exposed. This does not authorize access to paid data.
+- **Boundary:** No use of these ratings or fitted parameters for trials, live inference, game models or ensembles. Keep raw data and fitted artifacts private. Prior freezes, market isolation and other studies are unchanged. [Evidence and limitations](research/vorp-xpm.md).
