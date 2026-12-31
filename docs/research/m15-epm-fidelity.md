@@ -1,5 +1,7 @@
 # The EPM replica, refitted for likeness (#1047)
 
+> A new replica, [fitted to the daily exports](m15-epm-daily-replica.md), agrees much better: r 0.991 instead of 0.972 on 2026–27. This page describes the previous one, which the game forecasts still use.
+
 **The replica follows EPM closely at every date we hold.** Over all 36 export files its total rating agrees with EPM's at r 0.974, typically 0.67 points per 100 apart. On five dates of 2022–23 outside the current search it is 0.978; the [frozen replica](m15-epm-replica.md) had 0.909 there. Its forecasts of 465 games of 2026–27 agree with EPM's published ones at r 0.978, typically 1.46 points apart. It is not an exact copy: defense and this season's spread are not fully matched, and EPM still forecasts real margins better.
 
 Evidence: **Experimental**, retrospective. Likeness was the goal here, not accuracy, and nothing is adopted. EPM values are from [Dunks & Threes](https://dunksandthrees.com), private exports, non-commercial, aggregates only.
