@@ -69,7 +69,7 @@ MINUTES_V3_FEATURES: tuple[str, ...] = (
 GAME_ENGINE_CORE_COLS: tuple[str, ...] = (
     "o_diff",
     "d_diff",
-    "court_clean",
+    "causal_hca",
     "court_covid",
     "hb2b",
     "ab2b",
@@ -200,6 +200,73 @@ def normalize_team_minutes_240(
         alloc = _waterfill_240(w_sub, cap_minutes)
         if alloc is None:
             alloc = _waterfill_240(fb_sub, cap_minutes)
+        if alloc is None:
+            alloc = np.where(e_sub, 240.0 / float(n_elig), 0.0)
+        out[idx] = alloc
+    return out
+
+
+def bench_trim_team_minutes_240(
+    df: pd.DataFrame,
+    raw_weights: FloatArray,
+    fallback_col: str = "min_t30",
+    *,
+    tau: float = 12.0,
+    cap_minutes: float = 42.0,
+    eligible_mask: NDArray[np.bool_] | None = None,
+) -> FloatArray:
+    """Allocate 240.0 team minutes per (game, team_id) by trimming overflow from the bench first.
+
+    When a team's eligible projected minutes sum above 240.0, subtracts ``cut * exp(-x / tau)``
+    via bisection so deep-bench depth does not proportionally cannibalize star/starter minutes.
+    When at or below 240.0, scales up via water-filling under ``cap_minutes`` (relaxing up to
+    48.0 only if exactly 5 eligible players remain). Preserves hard eligibility exclusions
+    throughout every primary and fallback path.
+    """
+    w = np.asarray(raw_weights, dtype=np.float64)
+    if len(w) != len(df):
+        raise ValueError("raw_weights length does not match df")
+    if not np.isfinite(w).all():
+        raise ValueError("Non-finite values in raw_weights")
+    fallback = np.asarray(df[fallback_col].to_numpy(dtype=np.float64), dtype=np.float64)
+    if not np.isfinite(fallback).all():
+        raise ValueError(f"Non-finite values in fallback column {fallback_col!r}")
+    if eligible_mask is None:
+        elig = np.ones(len(df), dtype=np.bool_)
+    else:
+        elig = np.asarray(eligible_mask, dtype=np.bool_)
+        if len(elig) != len(df):
+            raise ValueError("eligible_mask length does not match df")
+
+    out = np.zeros(len(df), dtype=np.float64)
+    for (gid, tid), idx in df.groupby(["game", "team_id"], sort=False).indices.items():
+        e_sub = elig[idx]
+        n_elig = int(e_sub.sum())
+        if n_elig * 48.0 < 240.0 - 1e-6:
+            raise ValueError(
+                f"Infeasible eligible roster for game={gid}, team={tid}: "
+                f"{n_elig} eligible players cannot reach 240.0 minutes under 48.0 cap"
+            )
+        eff_cap = max(cap_minutes, 240.0 / float(n_elig))
+        x = np.where(e_sub, np.maximum(w[idx], 0.0), 0.0)
+        if float(x.sum()) > 240.0:
+            bench = np.exp(-x / tau)
+            lo, hi = 0.0, 48.0
+            for _ in range(36):
+                mid = 0.5 * (lo + hi)
+                if float(np.maximum(x - mid * bench, 0.0).sum()) > 240.0:
+                    lo = mid
+                else:
+                    hi = mid
+            x = np.maximum(x - lo * bench, 0.0)
+        n_pos = int((x > 1e-9).sum())
+        cap_x = max(eff_cap, 240.0 / float(n_pos)) if n_pos >= 5 else eff_cap
+        fb_sub = np.where(e_sub, fallback[idx], 0.0)
+        alloc = _waterfill_240(x, min(cap_x, 48.0))
+        if alloc is None:
+            n_fb_pos = int((fb_sub > 1e-9).sum())
+            cap_fb = max(eff_cap, 240.0 / float(n_fb_pos)) if n_fb_pos >= 5 else eff_cap
+            alloc = _waterfill_240(fb_sub, min(cap_fb, 48.0))
         if alloc is None:
             alloc = np.where(e_sub, 240.0 / float(n_elig), 0.0)
         out[idx] = alloc
@@ -431,7 +498,7 @@ def fit_predict_minutes_v3(
 
         tr_pos = tr & (df["actual_played"] == 1)
         reg = lgb.LGBMRegressor(
-            objective="regression_l1",
+            objective="regression",
             n_estimators=300,
             learning_rate=0.04,
             num_leaves=31,
@@ -446,15 +513,25 @@ def fit_predict_minutes_v3(
         reg.fit(df.loc[tr_pos, feat_cols], df.loc[tr_pos, "actual_min"].to_numpy())
         cm = np.clip(np.asarray(reg.predict(x_te), dtype=np.float64), 0.0, 48.0)
 
+        # Blend cond_min toward causal clean_mpg on a team's opening games (exponential decay).
+        clean_raw = df.loc[te, "clean_mpg"].to_numpy(dtype=np.float64)
+        clean_fill = np.where(np.isfinite(clean_raw), clean_raw, cm)
+        before_g = np.maximum(df.loc[te, "team_gnum"].to_numpy(dtype=np.float64) - 1.0, 0.0)
+        w_early = 0.5 * np.exp(-before_g / 3.0)
+        cm = np.clip((1.0 - w_early) * cm + w_early * clean_fill, 0.0, 48.0)
+
         df.loc[te, "p_play_v3"] = pp
         df.loc[te, "cond_min_v3"] = cm
         w_prop = np.where(pp < 0.04, 0.0, pp * cm)
         elig_te = (df.loc[te, "st_out"].to_numpy() == 0).astype(np.bool_)
-        df.loc[te, "min_v3"] = normalize_team_minutes_240(df.loc[te], w_prop, eligible_mask=elig_te)
+        df.loc[te, "min_v3"] = bench_trim_team_minutes_240(
+            df.loc[te], w_prop, eligible_mask=elig_te
+        )
 
     df["p_play_v3_t0"] = df["p_play_v3"]
     df["min_v3_t0"] = df["min_v3"]
     df["t0_newly_downgraded"] = 0
+    df["t0_newly_upgraded"] = 0
     if t0_late_scratches is not None and not t0_late_scratches.empty:
         df = df.merge(
             t0_late_scratches[["game", "team_id", "player_id", "t0_status"]].drop_duplicates(
@@ -465,21 +542,32 @@ def fit_predict_minutes_v3(
         )
         pp_t0 = df["p_play_v3"].to_numpy(dtype=np.float64).copy()
         st = df["t0_status"].fillna("").to_numpy()
-        is_new_out = (st == "out") & (df["st_out"].to_numpy() == 0)
-        is_new_dbt = (
-            (st == "doubtful")
-            & (df["st_out"].to_numpy() == 0)
-            & (df["st_doubtful"].to_numpy() == 0)
+        st_out_arr = df["st_out"].to_numpy()
+        is_new_out = (st == "out") & (st_out_arr == 0)
+        is_new_dbt = (st == "doubtful") & (st_out_arr == 0) & (df["st_doubtful"].to_numpy() == 0)
+        is_new_up = (
+            (st == "available")
+            & (st_out_arr == 0)
+            & ((df["st_questionable"].to_numpy() == 1) | (df["st_doubtful"].to_numpy() == 1))
         )
         df["t0_newly_downgraded"] = (is_new_out | is_new_dbt).astype(np.int64)
-        pp_t0 = np.where(is_new_out, 0.0, np.where(is_new_dbt, np.minimum(pp_t0, 0.05), pp_t0))
+        df["t0_newly_upgraded"] = is_new_up.astype(np.int64)
+        pp_t0 = np.where(
+            is_new_out,
+            0.0,
+            np.where(
+                is_new_dbt,
+                np.minimum(pp_t0, 0.05),
+                np.where(is_new_up, np.maximum(pp_t0, 0.90), pp_t0),
+            ),
+        )
         df["p_play_v3_t0"] = pp_t0
         cm_v3 = df["cond_min_v3"].fillna(df["cond_min"]).to_numpy(dtype=np.float64)
         w_t0 = np.where(pp_t0 < 0.04, 0.0, pp_t0 * cm_v3)
-        elig_t0 = ((df["st_out"].to_numpy() == 0) & (~is_new_out)).astype(np.bool_)
+        elig_t0 = ((st_out_arr == 0) & (~is_new_out)).astype(np.bool_)
         eval_mask = df["season_end"].isin(eval_seasons)
         if eval_mask.any():
-            df.loc[eval_mask, "min_v3_t0"] = normalize_team_minutes_240(
+            df.loc[eval_mask, "min_v3_t0"] = bench_trim_team_minutes_240(
                 df.loc[eval_mask],
                 w_t0[eval_mask],
                 fallback_col="min_v3",
@@ -545,7 +633,44 @@ def apply_confirmed_starters_minutes(
     pp = np.where(active_starter, 1.0, np.where(elig, pp, 0.0))
     cm = np.where(active_starter & (ps < 0.5), np.maximum(cm, surprise_starter_floor), cm)
     w = np.where(pp < 0.04, 0.0, pp * cm)
-    return normalize_team_minutes_240(df, w, fallback_col=fallback_col, eligible_mask=elig)
+    return bench_trim_team_minutes_240(df, w, fallback_col=fallback_col, eligible_mask=elig)
+
+
+def compute_causal_hca(
+    g: pd.DataFrame,
+    *,
+    decay: float = 0.9992,
+    prior_k: float = 400.0,
+    prior_mean: float = 1.85,
+) -> FloatArray:
+    """Strictly causal day-by-day exponentially decayed league-wide Home Court Advantage.
+
+    Emits ``est * court_clean`` for all games on date ``d`` strictly BEFORE updating the running
+    mean with date ``d``'s non-neutral, non-COVID home margins.
+    """
+    dates = pd.to_datetime(g["gd"]).to_numpy()
+    court = g["court_clean"].to_numpy(dtype=np.float64)
+    y = g["y"].to_numpy(dtype=np.float64)
+    out = np.zeros(len(g), dtype=np.float64)
+
+    order = np.argsort(dates, kind="mergesort")
+    run_sum, run_n = 0.0, 0.0
+    i, n = 0, len(g)
+    while i < n:
+        d = dates[order[i]]
+        j = i
+        while j < n and dates[order[j]] == d:
+            j += 1
+        batch = order[i:j]
+        est = (run_sum + prior_k * prior_mean) / (run_n + prior_k)
+        for idx in batch:
+            out[idx] = est * court[idx]
+        for idx in batch:
+            if court[idx] > 0.0 and np.isfinite(y[idx]):
+                run_sum = run_sum * decay + float(y[idx])
+                run_n = run_n * decay + 1.0
+        i = j
+    return out
 
 
 def compute_causal_team_residual(

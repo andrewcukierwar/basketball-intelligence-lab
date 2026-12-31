@@ -167,6 +167,7 @@ def test_newcomers_players_without_draft_column_merges_draft_parquet(
     import duckdb
 
     from bil.models.apex_upstream.config import BuildConfig
+    from bil.models.apex_upstream.minutes import _load_players_with_draft
 
     root = Path(str(tmp_path))
     enrich_dir = root / "data/processed/nba-enrich-v2"
@@ -197,22 +198,6 @@ def test_newcomers_players_without_draft_column_merges_draft_parquet(
         newcomers=newcomers,
     )
     con = duckdb.connect()
-    pidx = con.execute(
-        f"SELECT player_id, position, height_in FROM {cfg.with_newcomers('player_index.parquet', 'players.parquet', 'player_id, position, height_in')}"
-    ).fetchdf()
-    draft_df = con.execute(
-        f"""
-        SELECT player_id, MIN(draft_number) AS draft_number FROM (
-            SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(draft_number AS DOUBLE) AS draft_number
-            FROM read_parquet('{cfg.root}/data/processed/nba-enrich-v2/player_index.parquet')
-            WHERE player_id IS NOT NULL AND TRY_CAST(draft_number AS DOUBLE) > 0
-            UNION ALL
-            SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(overall_pick AS DOUBLE) AS draft_number
-            FROM read_parquet('{newcomers / "draft.parquet"}')
-            WHERE player_id IS NOT NULL AND TRY_CAST(overall_pick AS DOUBLE) > 0
-        ) GROUP BY 1
-        """
-    ).fetchdf()
-    pidx = pidx.merge(draft_df, on="player_id", how="left").set_index("player_id")
+    pidx = _load_players_with_draft(con, cfg).set_index("player_id")
     assert pidx.loc[1, "draft_number"] == pytest.approx(5.0)
     assert pidx.loc[2, "draft_number"] == pytest.approx(1.0)

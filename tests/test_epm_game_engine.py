@@ -8,7 +8,9 @@ import pytest
 
 from bil.models.epm_game_engine import (
     apply_confirmed_starters_minutes,
+    bench_trim_team_minutes_240,
     build_causal_player_mpg_history,
+    compute_causal_hca,
     compute_causal_team_residual,
     fit_predict_game_margin,
     normalize_team_minutes_240,
@@ -214,3 +216,98 @@ def test_apply_confirmed_starters_minutes_boosts_surprise_starter_and_keeps_out_
     )
     assert out_strict[4] == 0.0
     assert np.isclose(out_strict.sum(), 240.0)
+
+
+def test_bench_trim_team_minutes_240_protects_stars_and_respects_eligibility() -> None:
+    # 12 active players whose raw projections sum to 276 (> 240):
+    # bench trimming should cut far more from deep-bench (10m) than stars (36m).
+    raw = np.array([36.0, 34.0, 32.0, 30.0, 28.0, 22.0, 20.0, 18.0, 16.0, 14.0, 14.0, 12.0])
+    df = pd.DataFrame({"game": [1] * 12, "team_id": [10] * 12, "min_t30": np.full(12, 20.0)})
+    trimmed = bench_trim_team_minutes_240(df, raw, tau=12.0, cap_minutes=42.0)
+    prop = normalize_team_minutes_240(df, raw, cap_minutes=42.0)
+    assert np.isclose(trimmed.sum(), 240.0)
+    assert trimmed.max() <= 42.0 + 1e-8
+    assert trimmed[0] > prop[0]  # Star keeps more minutes under bench-first trimming
+    assert trimmed[-1] < prop[-1]  # Deep bench absorbs more of the overflow
+
+    # Exactly 5 eligible players (1 OUT): cap relaxes cleanly to 48.0, OUT stays 0.0!
+    df5 = pd.DataFrame({"game": [1] * 6, "team_id": [10] * 6, "min_t30": [48.0] * 5 + [0.0]})
+    elig5 = np.array([False, True, True, True, True, True])
+    out5 = bench_trim_team_minutes_240(
+        df5, np.array([36.0, 35.0, 34.0, 33.0, 32.0, 30.0]), eligible_mask=elig5, cap_minutes=42.0
+    )
+    assert out5[0] == 0.0
+    assert np.isclose(out5.sum(), 240.0)
+    assert np.allclose(out5[1:], 48.0)
+
+    # 5 positive weights among 10 eligible players: cap relaxes cleanly to 48.0 instead of
+    # falling back to uniform 24.0 across all 10!
+    df10 = pd.DataFrame({"game": [1] * 10, "team_id": [10] * 10, "min_t30": np.full(10, 24.0)})
+    out10 = bench_trim_team_minutes_240(
+        df10, np.array([36.0, 34.0, 32.0, 30.0, 28.0, 0.0, 0.0, 0.0, 0.0, 0.0]), cap_minutes=42.0
+    )
+    assert np.isclose(out10.sum(), 240.0)
+    assert np.allclose(out10[:5], 48.0)
+    assert np.allclose(out10[5:], 0.0)
+
+
+def test_t0_incremental_upgrades_boost_questionable_and_never_override_out() -> None:
+    """Verify T-0 available upgrades boost T-30 questionable/doubtful without resurrecting OUT."""
+    from bil.models.epm_game_engine import MINUTES_V3_FEATURES, fit_predict_minutes_v3
+
+    rows = []
+    for s_end in (2017, 2020):
+        for g in range(1, 3):
+            for p in range(1, 9):
+                r = {c: 0.0 for c in MINUTES_V3_FEATURES}
+                r.update(
+                    {
+                        "season_end": s_end,
+                        "game": s_end * 10 + g,
+                        "team_id": 10,
+                        "player_id": p,
+                        "team_gnum": 5,
+                        "p_play": 0.0 if p == 8 else (0.5 if p == 7 else 0.95),
+                        "cond_min": 30.0,
+                        "min_t30": 0.0 if p == 8 else 34.0,
+                        "clean_mpg": 30.0,
+                        "st_out": 1 if p == 8 else 0,
+                        "st_questionable": 1 if p == 7 else 0,
+                        "st_doubtful": 0,
+                        "actual_played": 0 if p == 8 else 1,
+                        "actual_min": 0.0 if p == 8 else 34.0,
+                    }
+                )
+                rows.append(r)
+    panel = pd.DataFrame(rows)
+    # Player 7 (T-30 questionable) upgraded to available; player 8 (T-30 OUT) also listed available!
+    t0 = pd.DataFrame(
+        [
+            {"game": 20201, "team_id": 10, "player_id": 7, "t0_status": "available"},
+            {"game": 20201, "team_id": 10, "player_id": 8, "t0_status": "available"},
+        ]
+    )
+    scored = fit_predict_minutes_v3(panel, eval_seasons=(2020,), t0_late_scratches=t0)
+    g1 = scored[scored["game"] == 20201].set_index("player_id")
+    assert g1.loc[7, "t0_newly_upgraded"] == 1
+    assert g1.loc[7, "p_play_v3_t0"] >= 0.90
+    assert g1.loc[8, "t0_newly_upgraded"] == 0
+    assert g1.loc[8, "p_play_v3_t0"] == 0.0
+    assert g1.loc[8, "min_v3_t0"] == 0.0
+    assert np.isclose(g1["min_v3_t0"].sum(), 240.0)
+
+
+def test_compute_causal_hca_strictly_prior_days_and_neutral_zero() -> None:
+    g = pd.DataFrame(
+        {
+            "gd": pd.to_datetime(["2026-10-20", "2026-10-20", "2026-10-21", "2026-10-22"]),
+            "court_clean": [1.0, 1.0, 0.0, 1.0],
+            "y": [20.0, 20.0, 50.0, -10.0],
+        }
+    )
+    hca = compute_causal_hca(g, decay=1.0, prior_k=10.0, prior_mean=2.0)
+    assert np.isclose(hca[0], 2.0)
+    assert np.isclose(hca[1], 2.0)  # Same-day game must not see game 0's +20!
+    assert hca[2] == 0.0  # Neutral site gets 0
+    # Day 3 sees two +20 clean home games from Day 1, ignoring neutral +50 on Day 2
+    assert np.isclose(hca[3], (40.0 + 10.0 * 2.0) / 12.0)

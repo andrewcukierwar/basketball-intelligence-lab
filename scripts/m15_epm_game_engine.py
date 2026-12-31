@@ -38,6 +38,7 @@ from bil.models.epm_game_engine import (
     GAME_ENGINE_EXTRA_COLS,
     attach_minutes_v3_features,
     build_causal_player_mpg_history,
+    compute_causal_hca,
     compute_causal_team_residual,
     fit_predict_game_margin,
     fit_predict_minutes_v3,
@@ -94,6 +95,17 @@ def _load_snapshot_late_scratches_2027(
         if f_s and l_s:
             name_to_pids[_norm_key(f"{l_s}, {f_s}")].add(int(pid))
             name_to_pids[_norm_key(f"{f_s} {l_s}")].add(int(pid))
+    pre_box_27 = repo_root / "data/processed/preseason-nba-stats-938-v2/box.parquet"
+    if pre_box_27.exists():
+        for pl, pid in db.execute(
+            f"SELECT DISTINCT player, CAST(player_id AS BIGINT) FROM '{pre_box_27}' "
+            f"WHERE season_end = 2027 AND player_id IS NOT NULL AND player IS NOT NULL"
+        ).fetchall():
+            pl_s = str(pl).strip()
+            name_to_pids[_norm_key(pl_s)].add(int(pid))
+            parts = pl_s.split()
+            if len(parts) >= 2:
+                name_to_pids[_norm_key(f"{' '.join(parts[1:])}, {parts[0]}")].add(int(pid))
 
     def _resolve(printed: str) -> int | None:
         raw_k = _norm_key(printed)
@@ -145,7 +157,7 @@ def _load_snapshot_late_scratches_2027(
             plist: list[tuple[int, str]] = []
             for pl in sub.players:
                 st = str(pl.status or "").lower()
-                if st not in ("out", "doubtful"):
+                if st not in ("out", "doubtful", "available"):
                     continue
                 pid = _resolve(pl.name)
                 if pid is not None:
@@ -242,7 +254,7 @@ def load_incremental_t0_late_scratches(
           ON l.game_id = p.game_id AND l.team_id = CAST(p.team_id AS BIGINT)
          AND l.source = p.source AND l.published_at = p.published_at
         WHERE p.player_id IS NOT NULL
-          AND LOWER(COALESCE(p.status, '')) IN ('out', 'doubtful')
+          AND LOWER(COALESCE(p.status, '')) IN ('out', 'doubtful', 'available')
     """).df()
 
     t0_27 = db.execute(f"""
@@ -264,7 +276,7 @@ def load_incremental_t0_late_scratches(
           ON l.game_id = p.game_id AND CAST(p.team_id AS BIGINT) = l.team_id
          AND CAST(p.publication_utc AS TIMESTAMPTZ) = l.pub
         WHERE p.player_id IS NOT NULL
-          AND LOWER(COALESCE(p.status, '')) IN ('out', 'doubtful')
+          AND LOWER(COALESCE(p.status, '')) IN ('out', 'doubtful', 'available')
     """).df()
 
     parts = [t0_hist, t0_27]
@@ -326,6 +338,7 @@ def evaluate_rating_source(
             .reset_index(drop=True)
         )
         g["team_resid"] = compute_causal_team_residual(g, prior_k=22.0, decay=0.96)
+        g["causal_hca"] = compute_causal_hca(g)
         return g
 
     # Strict 2022-24 DEV selection for standardized ridge penalty (zero peeking at 2024-27!)
@@ -348,10 +361,26 @@ def evaluate_rating_source(
             best_dev_rmse = r_dev
             best_ridge = lam
 
+    g_dev_t0 = _agg_games("min_v3_t0")
+    p_dev_t0, _ = fit_predict_game_margin(
+        g_dev_t0,
+        eval_seasons=(2022, 2023, 2024),
+        core_cols=GAME_ENGINE_CORE_COLS,
+        extra_cols=GAME_ENGINE_EXTRA_COLS,
+        extra_ridge=best_ridge,
+    )
+    dev_t0_rmse = round(
+        rmse(g_dev_t0.loc[dev_mask, "y"].to_numpy(dtype=np.float64), p_dev_t0[dev_mask]), 4
+    )
+
     ev_base = pub.merge(gc[["game", "season_end", "gd"]], on="game", how="inner")
     results: dict[str, Any] = {
         "missing_o_rating_v2_min_share_panel": round(missing_min_share, 5),
-        "dev_2022_24_ridge_selection": {"grid": dev_scores, "selected_ridge": best_ridge},
+        "dev_2022_24_ridge_selection": {
+            "grid": dev_scores,
+            "selected_ridge": best_ridge,
+            "dev_t0_rmse": dev_t0_rmse,
+        },
     }
 
     arms = [
@@ -503,6 +532,7 @@ def main() -> None:
     min_metrics: dict[str, Any] = {
         "loaded_late_t0_status_rows": int(len(t0_late)),
         "newly_downgraded_t0_rows": int(scored_mins["t0_newly_downgraded"].sum()),
+        "newly_upgraded_t0_rows": int(scored_mins["t0_newly_upgraded"].sum()),
     }
     for s in (2025, 2026, 2027):
         z = scored_mins[(scored_mins["season_end"] == s) & scored_mins["actual_min"].notna()]
@@ -527,8 +557,12 @@ def main() -> None:
             FROM '{a.upstream}/game_context.parquet' WHERE season BETWEEN 2019 AND 2026
         ),
         y AS (
-            SELECT game_id::BIGINT AS game, sum(CASE WHEN home THEN pts ELSE -pts END)::DOUBLE AS y
-            FROM '{a.upstream}/logs_2027.parquet' WHERE season_end BETWEEN 2020 AND 2027 GROUP BY 1
+            SELECT l.game_id::BIGINT AS game,
+                   sum(CASE WHEN g.home THEN l.pts ELSE -l.pts END)::DOUBLE AS y
+            FROM '{a.upstream}/logs_2027.parquet' l
+            JOIN g ON g.game = l.game_id::BIGINT AND g.team_id = l.team_id::BIGINT
+            WHERE l.season_end BETWEEN 2020 AND 2027
+            GROUP BY 1
         )
         SELECT h.game, h.season_end, h.gd, h.team_id AS home_id, a.team_id AS away_id,
                1 - h.neutral AS court,

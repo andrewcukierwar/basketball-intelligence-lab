@@ -89,6 +89,16 @@ def load_2026_27_live_injuries(
         parts = pl_s.split()
         if len(parts) >= 2:
             name_to_pids[_norm_key(f"{' '.join(parts[1:])}, {parts[0]}")].add(int(pid))
+    pre_box_27 = cfg.root / "data/processed/preseason-nba-stats-938-v2/box.parquet"
+    if pre_box_27.exists():
+        for pl, pid in con.execute(
+            f"SELECT DISTINCT player, CAST(player_id AS BIGINT) FROM '{pre_box_27}' WHERE season_end = 2027 AND player_id IS NOT NULL AND player IS NOT NULL"
+        ).fetchall():
+            pl_s = str(pl).strip()
+            name_to_pids[_norm_key(pl_s)].add(int(pid))
+            parts = pl_s.split()
+            if len(parts) >= 2:
+                name_to_pids[_norm_key(f"{' '.join(parts[1:])}, {parts[0]}")].add(int(pid))
 
     # Disambiguate rare duplicate names using team roster from 2025-27 logs
     team_players: dict[tuple[int, int], str] = {}
@@ -305,6 +315,33 @@ def _regular_and_playoff_games(cfg: BuildConfig, con: duckdb.DuckDBPyConnection)
     ).fetchdf()
 
 
+def _load_players_with_draft(con: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> pd.DataFrame:
+    """Load player bio from nba-enrich-v2 (+ newcomers players.parquet), coalescing draft picks
+    from player_index.parquet and newcomers/draft.parquet (overall_pick) when configured.
+    """
+    pidx = con.execute(
+        f"""
+        SELECT player_id, position, height_in
+        FROM {cfg.with_newcomers("player_index.parquet", "players.parquet", "player_id, position, height_in")}
+        """
+    ).fetchdf()
+    draft_parts = [
+        f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(draft_number AS DOUBLE) AS draft_number "
+        f"FROM read_parquet('{cfg.root}/data/processed/nba-enrich-v2/player_index.parquet') "
+        f"WHERE player_id IS NOT NULL AND TRY_CAST(draft_number AS DOUBLE) > 0"
+    ]
+    if cfg.newcomers is not None and (cfg.newcomers / "draft.parquet").exists():
+        draft_parts.append(
+            f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(overall_pick AS DOUBLE) AS draft_number "
+            f"FROM read_parquet('{cfg.newcomers / 'draft.parquet'}') "
+            f"WHERE player_id IS NOT NULL AND TRY_CAST(overall_pick AS DOUBLE) > 0"
+        )
+    draft_df = con.execute(
+        f"SELECT player_id, MIN(draft_number) AS draft_number FROM ({' UNION ALL '.join(draft_parts)}) GROUP BY 1"
+    ).fetchdf()
+    return pidx.merge(draft_df, on="player_id", how="left")
+
+
 def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
     con = duckdb.connect()
     live_log = cfg.refresh / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet"
@@ -474,27 +511,7 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
 
     # 6. Player bio from nba-enrich-v2 (+ newcomers players.parquet), with draft picks from
     #    player_index.parquet coalesced with newcomers/draft.parquet (overall_pick) when set.
-    pidx = con.execute(
-        f"""
-        SELECT player_id, position, height_in
-        FROM {cfg.with_newcomers("player_index.parquet", "players.parquet", "player_id, position, height_in")}
-        """
-    ).fetchdf()
-    draft_parts = [
-        f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(draft_number AS DOUBLE) AS draft_number "
-        f"FROM read_parquet('{cfg.root}/data/processed/nba-enrich-v2/player_index.parquet') "
-        f"WHERE player_id IS NOT NULL AND TRY_CAST(draft_number AS DOUBLE) > 0"
-    ]
-    if cfg.newcomers is not None and (cfg.newcomers / "draft.parquet").exists():
-        draft_parts.append(
-            f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(overall_pick AS DOUBLE) AS draft_number "
-            f"FROM read_parquet('{cfg.newcomers / 'draft.parquet'}') "
-            f"WHERE player_id IS NOT NULL AND TRY_CAST(overall_pick AS DOUBLE) > 0"
-        )
-    draft_df = con.execute(
-        f"SELECT player_id, MIN(draft_number) AS draft_number FROM ({' UNION ALL '.join(draft_parts)}) GROUP BY 1"
-    ).fetchdf()
-    pidx = pidx.merge(draft_df, on="player_id", how="left")
+    pidx = _load_players_with_draft(con, cfg)
 
     # 7. Game context from v4 and live context with coach IDs
     ctx = con.execute(
