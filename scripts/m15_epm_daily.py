@@ -34,7 +34,7 @@ SKILL_PULL = 3e-6  # ridge of the skills, per row of standardized inputs
 STACK = ("p_pts_100", "p_tspct")  # skills read off the others in a second step
 LISTED_PULL = 1e-6  # the prior's listed inputs go nearly free
 # Ridges of its wide part: skills bent, their products, tonight, own counts, company
-WIDE_PULL = {"curves": 0.03, "products": 1.0, "tonight": 0.03, "own": 0.003, "company": 0.003}
+WIDE_PULL = {"curves": 0.001, "products": 2.0, "tonight": 0.001, "own": 0.1, "company": 0.2}
 MEMORIES = {False: (150, 400, 1000, 2500, 6000, 20000), True: (25, 70, 180, 450, 1100, 3000)}
 STATS = {
     "p_ftpct": ("ft_pct",), "p_fg3pct": ("three_pct",), "p_fg2pct": ("two_pct",),
