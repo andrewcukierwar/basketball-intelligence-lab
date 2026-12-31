@@ -186,6 +186,13 @@ def score(ref: pd.DataFrame, pred: pd.DataFrame) -> dict:
     return result
 
 
+def require_exact(report: dict, expected: int) -> None:
+    # Label-trained agreement alone cannot establish independent reproduction.
+    for key in ("joint", "preview"):
+        if not expected or report[key]["n"] != expected or report[key]["all_exact"] != expected:
+            raise SystemExit(f"NOT EXACT ({key}): see private audit.json")
+
+
 def main() -> None:
     import json
 
@@ -213,12 +220,13 @@ def main() -> None:
     for name, subset in [("all", ref), *ref.groupby("Rating source")]:
         hold = subset.index % 5 == 0
         for split, r in [("held", subset[hold]), ("development", subset[~hold])]:
-            report[f"{name}_{split}"] = score(r, pred.loc[r.index])
+            report[f"{name}_{split}"] = score(r, pred.loc[r.index]) if len(r) else {"n": 0}
+            if name == "all" and len(r):
+                report[f"joint_{split}"] = score(r, base.loc[r.index])
     report["routes"] = pd.crosstab(ref["Rating source"], pred.route).to_dict()
     (OUT / "audit.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     print(json.dumps(report["preview"], indent=2))
-    if report["preview"]["all_exact"] != len(ref):
-        raise SystemExit("NOT EXACT: see private audit.json")
+    require_exact(report, len(ref))
 
 
 if __name__ == "__main__":

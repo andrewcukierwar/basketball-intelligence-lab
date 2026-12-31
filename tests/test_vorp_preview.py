@@ -81,3 +81,46 @@ def test_exact_requires_both_sides_full_precision_and_all_players():
     for invalid in [pred.iloc[:1], pd.concat([pred, pred]), pred.assign(total=np.nan)]:
         with pytest.raises(ValueError):
             preview.score(ref, invalid)
+
+
+def test_calibration_cannot_mask_an_independent_failure():
+    exact = {"n": 3, "all_exact": 3}
+    miss = {"n": 3, "all_exact": 2}
+    for a, b in [(exact, miss), (miss, exact)]:
+        with pytest.raises(SystemExit, match="NOT EXACT"):
+            preview.require_exact({"preview": a, "joint": b}, 3)
+    preview.require_exact({"preview": exact, "joint": exact}, 3)
+
+
+def test_opt_in_export_only_uses_advertised_season_resources(tmp_path):
+    import json
+
+    import vorp_export
+
+    called = []
+
+    def fake(path):
+        called.append(path)
+        return json.dumps(
+            {
+                "seasons": [
+                    {"season": 2025, "players": True, "games": True},
+                    {"season": 2026, "players": True, "draft": True},
+                ]
+            }
+        ).encode()
+
+    out = tmp_path / "private"
+    vorp_export.export(out, 0, fetch=fake)
+    assert called == [
+        "seasons",
+        "quality",
+        "seasons/2025/players",
+        "seasons/2026/players",
+        "seasons/2026/draft",
+    ]
+    assert [
+        json.loads(row)["path"] for row in (out / "receipts.jsonl").read_text().splitlines()
+    ] == called
+    with pytest.raises(FileExistsError):
+        vorp_export.export(out, 0, fetch=fake)
