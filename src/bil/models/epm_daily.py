@@ -213,26 +213,47 @@ class Side:
     left: Floats  # the rating less the data's part
 
 
-def least_squares(x: Floats, y: Floats, w: Floats, small: float = 1e-6) -> Floats:
-    """Weighted least squares; ``small`` steadies columns that say nearly the same."""
-    scale = np.sqrt((x**2).mean(0))
-    use = scale > 1e-9
-    z = x[:, use] / scale[use]
-    a = (z * w[:, None]).T @ z
-    a[np.diag_indices(len(a))] += small * w.sum()
-    out = np.zeros(x.shape[1])
-    out[use] = np.linalg.solve(a, (z * w[:, None]).T @ y) / scale[use]
-    return out
+@dataclass(frozen=True)
+class Equations:
+    """Weighted normal equations of one side; equations of separate rows add up."""
+
+    own: Floats
+    cross: Floats
+    left: Floats
+    weight: float
+
+    def __add__(self, other: Equations) -> Equations:
+        return Equations(self.own + other.own, self.cross + other.cross, self.left + other.left,
+                         self.weight + other.weight)  # fmt: skip
+
+    def __sub__(self, other: Equations) -> Equations:
+        return Equations(self.own - other.own, self.cross - other.cross, self.left - other.left,
+                         self.weight - other.weight)  # fmt: skip
+
+
+def equations(side: Side, w: Floats) -> Equations:
+    x = side.own * w[:, None]
+    return Equations(x.T @ side.own, x.T @ side.other, x.T @ side.left, float(w.sum()))
 
 
 def fit_prior(
-    offense: Side, defense: Side, weight: Floats, rounds: int = 12
+    offense: Equations, defense: Equations, small: tuple[Floats, Floats], rounds: int = 12
 ) -> tuple[Floats, Floats]:
     """The weights of both priors. Each side's ratings lean a little on the other side's prior, so
-    the two are fitted in turn until they agree."""
-    a = np.zeros(offense.own.shape[1])
-    b = np.zeros(defense.own.shape[1])
+    the two are fitted in turn until they agree. ``small`` is each input's penalty in units of its
+    own mean square."""
+
+    def factor(e: Equations, held: Floats) -> tuple[Floats, Floats]:
+        scale = np.sqrt(np.maximum(np.diag(e.own), 0) / e.weight)
+        inverse = np.where(scale > 1e-9, 1 / np.maximum(scale, 1e-9), 0.0)
+        a = e.own * inverse[:, None] * inverse
+        a[np.diag_indices(len(a))] += np.where(inverse > 0, held * e.weight, 1.0)
+        return np.linalg.inv(a), inverse
+
+    (ao, so), (ad, sd) = factor(offense, small[0]), factor(defense, small[1])
+    a = np.zeros(len(offense.left))
+    b = np.zeros(len(defense.left))
     for _ in range(rounds):
-        a = least_squares(offense.own, offense.left - offense.other @ b, weight)
-        b = least_squares(defense.own, defense.left - defense.other @ a, weight)
+        a = so * (ao @ (so * (offense.left - offense.cross @ b)))
+        b = sd * (ad @ (sd * (defense.left - defense.cross @ a)))
     return a, b

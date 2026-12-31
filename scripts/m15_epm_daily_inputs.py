@@ -103,14 +103,15 @@ def plays(src: dict[str, Any], out: Path, workers: int) -> None:
     np.save(out / "plays.npy", np.vstack([*parts, count(late.to_dict("records"))]))
 
 
-def tracking(folder: Path) -> tuple[np.ndarray, np.ndarray]:
+def tracking(folder: Path, fields: Iterable[str] = TRACKED) -> tuple[np.ndarray, np.ndarray]:
+    fields = list(fields)
     keys, values = [], []
     for f in sorted(folder.glob("*.json")):
         box = json.loads(f.read_text())["boxScorePlayerTrack"]
         for side in ("homeTeam", "awayTeam"):
             for p in (box.get(side) or {}).get("players", []):
                 keys.append(int(box["gameId"]) * GAME + p["personId"])
-                values.append([p["statistics"][k] or 0 for k in TRACKED])
+                values.append([p["statistics"][k] or 0 for k in fields])
     return np.array(keys), np.array(values, float)
 
 

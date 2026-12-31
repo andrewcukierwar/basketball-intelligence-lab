@@ -121,11 +121,22 @@ def test_the_priors_weights_are_recovered_from_ratings() -> None:
              share[d, d] @ x, share[d, o] @ x, rated[:, 1] - data[d])
         )  # fmt: skip
     c = [np.concatenate([p[i] for p in parts]) for i in range(6)]
-    got = ed.fit_prior(
-        ed.Side(c[0], c[1], c[2]), ed.Side(c[3], c[4], c[5]), np.ones(len(c[2])), rounds=60
-    )
+    sides, one = (ed.Side(c[0], c[1], c[2]), ed.Side(c[3], c[4], c[5])), np.ones(len(c[2]))
+    offense, defense = (ed.equations(s, one) for s in sides)
+    small = (np.full(3, 1e-9), np.full(3, 1e-9))
+    got = ed.fit_prior(offense, defense, small, rounds=60)
     np.testing.assert_allclose(got[0], a, atol=1e-3)
     np.testing.assert_allclose(got[1], b, atol=1e-3)
+
+
+def test_equations_of_separate_rows_add_up() -> None:
+    rng = np.random.default_rng(5)
+    x, z, y, w = rng.normal(size=(9, 3)), rng.normal(size=(9, 2)), rng.normal(size=9), np.arange(9.0)  # fmt: skip
+    first, rest, every = (ed.equations(ed.Side(x[k], z[k], y[k]), w[k])
+                          for k in (slice(0, 4), slice(4, 9), slice(0, 9)))  # fmt: skip
+    np.testing.assert_allclose((first + rest).own, every.own)
+    np.testing.assert_allclose((every - rest).cross, first.cross)
+    assert (first + rest).weight == w.sum()
 
 
 def test_padding_draws_to_the_league() -> None:
