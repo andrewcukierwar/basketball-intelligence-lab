@@ -342,7 +342,7 @@ def terms(data: Data, s: str, v: dict[str, np.ndarray]) -> np.ndarray:
 def memories(data: Data, s: str, v: dict[str, np.ndarray]) -> np.ndarray:
     """A skill's record at twelve memories, with the opponents, venues and playoffs it came from."""
     n, of, unit = data.stat[s]
-    game = float(np.median(of[of > 0]))
+    game = float(np.median(of[data.before & (of > 0)]))
     kept = ed.taken(data.sums(f"memory-{s}"), v["at"])
     c, i = [], 0
     for days, halves in MEMORIES.items():

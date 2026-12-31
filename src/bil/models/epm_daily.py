@@ -244,7 +244,7 @@ def fit_prior(
     own mean square."""
 
     def factor(e: Equations, held: Floats) -> tuple[Floats, Floats]:
-        scale = np.sqrt(np.diag(e.own) / e.weight)
+        scale = np.sqrt(np.maximum(np.diag(e.own), 0) / e.weight)
         inverse = np.where(scale > 1e-9, 1 / np.maximum(scale, 1e-9), 0.0)
         a = e.own * inverse[:, None] * inverse
         a[np.diag_indices(len(a))] += np.where(inverse > 0, held * e.weight, 1.0)

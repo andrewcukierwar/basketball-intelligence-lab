@@ -21,8 +21,37 @@ from bil.models import epm_daily as ed
 # Half-life in possessions and padding in possessions
 MEMORIES = ((800, 500), (4000, 1000), (20000, 2000))
 CHUNK = 15
+SIGN = {"trk": "trk_touches", "hus": "hus_contested_shots"}
+FEEDS = {
+    "box rim_defended",
+    "box second_assists",
+    "box touches",
+}  # box rows that come from tracking
 
 Counts = dict[str, tuple[np.ndarray, np.ndarray]]
+
+
+def camel(name: str) -> str:
+    """A tracking column's name in the league's files."""
+    first, *rest = name.removeprefix("trk_").split("_")
+    return first + "".join(w.capitalize() for w in rest)
+
+
+def recorded(v: np.ndarray, sign: np.ndarray, game: np.ndarray, season: np.ndarray) -> np.ndarray:
+    """Rows whose game has the sign of its feed, in seasons that counted this at all."""
+    _, of = np.unique(game, return_inverse=True)
+    out: np.ndarray = (np.bincount(of, sign)[of] > 0) & (np.bincount(season, v)[season] > 0)
+    return out
+
+
+def one_unit(v: np.ndarray, of: np.ndarray, season: np.ndarray, usual: np.ndarray) -> np.ndarray:
+    """A feed's count at the same league rate in every season: feeds change what they count."""
+    rate = np.bincount(season, v) / np.maximum(np.bincount(season, of), 1e-9)
+    level = v[usual].sum() / max(of[usual].sum(), 1e-9)
+    if level == 0:
+        level = rate.max()
+    out: np.ndarray = v * np.where(rate > 0, level / np.maximum(rate, 1e-12), 1.0)[season]
+    return out
 
 
 def own_counts(data: Any) -> Counts:
@@ -42,19 +71,24 @@ def own_counts(data: Any) -> Counts:
     path = data.src["hustle"]
     names = [n for n, kind, *_ in duckdb.sql(f"DESCRIBE SELECT * FROM '{path}'").fetchall() if kind == "DOUBLE"]  # fmt: skip
     h = duckdb.sql(f"SELECT game_id::BIGINT * {inputs.GAME} + person_id k, {', '.join(names)} FROM '{path}'").fetchnumpy()  # fmt: skip
+    names = [k for k in names if "speed" not in k]
     at = inputs.rows_of(np.asarray(h["k"]), t.id)
-    _, of = np.unique(t.r["game"], return_inverse=True)
+    v = {k: np.nan_to_num(np.where(at >= 0, np.ma.filled(h[k].astype(float), 0)[at], 0)) for k in names}  # fmt: skip
+    # This season's tracking comes from its own files
+    tracked = [k for k in names if k.startswith("trk_")]
+    key, late = inputs.tracking(Path(data.src["late_tracking"]), [camel(k) for k in tracked])
+    at = inputs.rows_of(key, t.id)
+    for j, k in enumerate(tracked):
+        v[k] = np.where(at >= 0, late[at, j], v[k])
     for k in names:
-        if "speed" in k:
-            continue
-        v = np.where(at >= 0, np.ma.filled(h[k].astype(float), np.nan)[at], np.nan)
-        v = np.nan_to_num(v)
-        # A game in which nobody has any was not recorded
-        there = np.bincount(of, v)[of] > 0
-        c[k] = (np.where(there, v, 0), np.where(there, (off + dfn) / 2, 0))
+        # A game was recorded if anybody touched the ball, or contested a shot
+        held = recorded(v[k], v[SIGN[k[:3]]], t.r["game"], t.r["season"])
+        c[k] = (np.where(held, v[k], 0), np.where(held, (off + dfn) / 2, 0))
     for k in t.r:
         if k.startswith("n_") and f"d_{k[2:]}" in t.r:
             c[f"box {k[2:]}"] = (t.n(k), np.where(np.isfinite(t.r[k]), t.n(f"d_{k[2:]}"), 0))
+    for k in FEEDS & set(c) | set(names):
+        c[k] = (one_unit(*c[k], t.r["season"], data.before), c[k][1])
     c["minutes a game"] = (t.r["m"], np.ones(len(off)))
     c["pace"] = (off, t.r["m"])
     c["home"] = (t.r["home"] * off, off)
@@ -62,9 +96,10 @@ def own_counts(data: Any) -> Counts:
     return c
 
 
-def lineups(job: tuple[str, Path, int, int]) -> tuple[np.ndarray, np.ndarray]:
+def lineups(job: tuple[str, Path, int, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """A season's company by player and day: profiles of opponents and teammates, and results."""
-    panels, out, y, width = job
+    panels, out, y, usual = job
+    width = len(usual)
     key = np.load(out / "profile-keys.npy")
     profile = np.load(out / "profiles.npy", mmap_mode="r")
     with np.load(Path(panels) / f"{y - 1}.npz") as z:
@@ -74,7 +109,7 @@ def lineups(job: tuple[str, Path, int, int]) -> tuple[np.ndarray, np.ndarray]:
     u, at = np.unique(seats, return_inverse=True)
     at = at.reshape(len(seats), 10)
     r = np.minimum(np.searchsorted(key, u), len(key) - 1)
-    v = np.where((key[r] == u)[:, None], profile[r], np.asarray(profile[::50]).mean(0))
+    v = np.where((key[r] == u)[:, None], profile[r], usual)
     n, results = len(u), result.shape[1]
     x = np.zeros((n, 4 * width + 2 * results + 2))
     for side in (0, 1):
@@ -97,8 +132,8 @@ def company_counts(data: Any, profile: np.ndarray, names: list[str], workers: in
     A row of ``profile`` is a player as known before that game."""
     np.save(data.out / "profile-keys.npy", data.g.key)
     np.save(data.out / "profiles.npy", profile)
-    width = len(names)
-    jobs = [(data.src["panels"], data.out, y, width) for y in range(2012, inputs.LAST + 1)]
+    width, usual = len(names), profile[data.before].mean(0)
+    jobs = [(data.src["panels"], data.out, y, usual) for y in range(2012, inputs.LAST + 1)]
     with ProcessPoolExecutor(workers) as pool:
         parts = list(pool.map(lineups, jobs))
     at = inputs.rows_of(np.concatenate([p[0] for p in parts]), data.g.key)
@@ -151,7 +186,7 @@ def read(data: Any, group: str, at: np.ndarray, day: int) -> np.ndarray:
     for half, pad in MEMORIES:
         parts = range(0, len(per), CHUNK)
         s = np.hstack([ed.taken(data.sums(f"wide-{group}-{b // CHUNK}-{half}"), at) for b in parts])
-        out.append(ed.padded(s[:, ::2], s[:, 1::2], rate, pad * per) - rate)
+        out.append(ed.padded(s[:, ::2], s[:, 1::2], rate, pad * per))
     return np.hstack(out)
 
 
