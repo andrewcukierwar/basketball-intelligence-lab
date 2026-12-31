@@ -28,6 +28,10 @@ def prepare(data: Path, out: Path) -> None:
     if [s.year for s in sources] != list(range(2003, 2026)):
         raise ValueError("unexpected season coverage")
     boxes, groups = [], []
+    # Keep nested arrays inside DuckDB: two million Python object arrays are
+    # unnecessary; avoid a native shutdown crash observed on Python 3.14.
+    columns = [f"{side}{i}" for side in "od" for i in range(1, 6)]
+    lineup = ",".join(f"{col[0]}[{col[1]}] AS {col}" for col in columns)
     with duckdb.connect(config={"threads": 4}) as db:
         for s in sources:
             base = data / "processed" / s.label
@@ -39,7 +43,8 @@ def prepare(data: Path, out: Path) -> None:
                 [str(_box_logs(s, data))],
             ).df()
             g = db.execute(
-                """SELECT game_id::BIGINT game, season_start_year AS year,
+                f"""SELECT game, year, h, home, n, pts, {lineup} FROM (
+                SELECT game_id::BIGINT game, season_start_year AS year,
                 CASE WHEN neutral_site THEN 0 WHEN offense_team_id=home_team_id THEN 1 ELSE -1 END h,
                 home_team_id::BIGINT home,
                 if(offense_team_id=home_team_id,home_players,away_players)::INTEGER[5] AS o,
@@ -47,7 +52,7 @@ def prepare(data: Path, out: Path) -> None:
                 sum(possession_weight_ftaware) AS n, sum(control_points) AS pts
                 FROM read_parquet(?) r JOIN read_parquet(?) l USING(game_id,stream_revision,stint_seq)
                 JOIN read_parquet(?) g USING (game_id)
-                GROUP BY ALL ORDER BY game, o, d""",
+                GROUP BY ALL) ORDER BY game, o, d""",
                 [
                     str(split / "possession_segment.parquet"),
                     str(split / "stint_ledger.parquet"),
@@ -71,11 +76,11 @@ def prepare(data: Path, out: Path) -> None:
         raise ValueError("incomplete boxes")
     b.to_parquet(out / "boxes.parquet")
     g = pd.concat(groups, ignore_index=True)
-    ids = np.hstack([np.stack(g.o), np.stack(g.d)])
+    ids = g[columns].to_numpy(dtype=np.int64)
     key = pd.Index(b.player_id.astype(np.int64) * 100_000_000 + b.game)
-    row = key.get_indexer(
-        (ids.astype(np.int64) * 100_000_000 + g.game.to_numpy()[:, None]).ravel()
-    ).reshape(ids.shape)
+    row = key.get_indexer((ids * 100_000_000 + g.game.to_numpy()[:, None]).ravel()).reshape(
+        ids.shape
+    )
     good = (row >= 0).all(1)
     if not good.all() or (g.n <= 0).any() or (np.diff(np.sort(ids, axis=1), axis=1) == 0).any():
         raise ValueError("need positive exposure and ten distinct matched players")
