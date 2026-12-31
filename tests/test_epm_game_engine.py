@@ -8,6 +8,7 @@ import pytest
 
 from bil.models.epm_game_engine import (
     apply_confirmed_starters_minutes,
+    attach_minutes_v3_features,
     bench_trim_team_minutes_240,
     build_causal_player_mpg_history,
     compute_causal_hca,
@@ -295,6 +296,84 @@ def test_t0_incremental_upgrades_boost_questionable_and_never_override_out() -> 
     assert g1.loc[8, "p_play_v3_t0"] == 0.0
     assert g1.loc[8, "min_v3_t0"] == 0.0
     assert np.isclose(g1["min_v3_t0"].sum(), 240.0)
+
+
+def test_attach_minutes_v3_positional_vacancy_excludes_self_and_computes_spread() -> None:
+    mins = pd.DataFrame(
+        [
+            # Team 10: Guard 1 (OUT, 34m), Guard 2 (active, 20m), Center 3 (OUT, 26m)
+            (2027, 1, 100, 10, 1, 5, 0.0, 34.0, 1),
+            (2027, 1, 100, 10, 2, 5, 0.9, 20.0, 0),
+            (2027, 1, 100, 10, 3, 5, 0.0, 26.0, 1),
+            # Team 20: Guard 4 (active, 30m)
+            (2027, 1, 100, 20, 4, 5, 0.9, 30.0, 0),
+        ],
+        columns=[
+            "season_end",
+            "day",
+            "game",
+            "team_id",
+            "player_id",
+            "team_gnum",
+            "p_play",
+            "cond_min",
+            "st_out",
+        ],
+    )
+    pos_df = pd.DataFrame([(1, 0), (2, 0), (3, 2), (4, 0)], columns=["player_id", "pos_g"])
+    prior_df = pd.DataFrame(
+        [(2027, 1, 34.0, 50.0, 1), (2027, 2, 20.0, 50.0, 1), (2027, 3, 26.0, 50.0, 1)],
+        columns=["season_end", "player_id", "prior_clean_mpg", "prior_clean_gp", "prior_lag"],
+    )
+    cur_df = pd.DataFrame(
+        columns=["season_end", "player_id", "day", "cur_gp", "cur_e5", "cur_e15", "cur_last_m"]
+    )
+    apex_daily = pd.DataFrame(
+        [(2, 1, 2.0, 1.0), (4, 1, -1.0, 0.0)], columns=["player_id", "day", "apex_o", "apex_d"]
+    )
+    out = attach_minutes_v3_features(mins, cur_df, prior_df, apex_daily, pos_df=pos_df).set_index(
+        "player_id"
+    )
+    # Active Guard 2 sees Guard 1's 34m same-pos vacancy and Center 3's 26m other-pos vacancy
+    assert np.isclose(out.loc[2, "vac_same_pos_clean"], 34.0)
+    assert np.isclose(out.loc[2, "vac_other_pos_clean"], 26.0)
+    # OUT Guard 1 must NOT count its own 34m in vac_other_pos_clean (only Center 3's 26m!)
+    assert np.isclose(out.loc[1, "vac_same_pos_clean"], 0.0)
+    assert np.isclose(out.loc[1, "vac_other_pos_clean"], 26.0)
+    # Team 10 net = +3.0 * 5 = +15.0, Team 20 net = -1.0 * 5 = -5.0 -> |spread| = 20.0
+    assert np.isclose(out.loc[2, "pre_spread_abs"], 20.0)
+
+
+def test_fit_predict_minutes_v3_early_season_blend_pulls_opening_night_toward_clean_mpg() -> None:
+    from bil.models.epm_game_engine import MINUTES_V3_FEATURES, fit_predict_minutes_v3
+
+    rows = []
+    for s_end in (2017, 2020):
+        for gnum in (1, 30):
+            for p in range(1, 9):
+                r = {c: 0.0 for c in MINUTES_V3_FEATURES}
+                r.update(
+                    {
+                        "season_end": s_end,
+                        "game": s_end * 100 + gnum,
+                        "team_id": 10,
+                        "player_id": p,
+                        "team_gnum": gnum,
+                        "p_play": 0.95,
+                        "cond_min": 20.0,
+                        "min_t30": 30.0,
+                        "clean_mpg": 36.0 if p == 1 else 28.0,
+                        "actual_played": 1,
+                        "actual_min": 20.0,
+                    }
+                )
+                rows.append(r)
+    scored = fit_predict_minutes_v3(pd.DataFrame(rows), eval_seasons=(2020,))
+    g1_p1 = scored[(scored["game"] == 202001) & (scored["player_id"] == 1)]["cond_min_v3"].iloc[0]
+    g30_p1 = scored[(scored["game"] == 202030) & (scored["player_id"] == 1)]["cond_min_v3"].iloc[0]
+    # On Game 1 (w_early=0.5), cond_min_v3 is pulled halfway from ~20 toward clean_mpg=36 (~28),
+    # whereas on Game 30 (w_early~0), it stays near ~20!
+    assert g1_p1 > g30_p1 + 5.0
 
 
 def test_compute_causal_hca_strictly_prior_days_and_neutral_zero() -> None:

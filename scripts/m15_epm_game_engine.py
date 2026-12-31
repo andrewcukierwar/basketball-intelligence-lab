@@ -523,7 +523,24 @@ def main() -> None:
         WHERE season_end BETWEEN 2017 AND 2027
     """).df()
 
-    panel = attach_minutes_v3_features(mins, cur_df, prior_df, apex_daily)
+    pos_parts = [
+        f"SELECT CAST(player_id AS BIGINT) AS player_id, "
+        f"CASE WHEN UPPER(COALESCE(position, '')) IN ('C', 'C-F', 'F-C') THEN 2 "
+        f"WHEN UPPER(COALESCE(position, '')) IN ('G', 'PG', 'SG') THEN 0 ELSE 1 END AS pos_g "
+        f"FROM '{a.repo_root}/data/processed/nba-enrich-v2/player_index.parquet' "
+        f"WHERE player_id IS NOT NULL"
+    ]
+    newcomers_players = a.repo_root / "data/processed/m15-newcomers-2027-v1/players.parquet"
+    if newcomers_players.exists():
+        pos_parts.append(
+            f"SELECT CAST(player_id AS BIGINT) AS player_id, "
+            f"CASE WHEN UPPER(COALESCE(position, '')) IN ('C', 'C-F', 'F-C') THEN 2 "
+            f"WHEN UPPER(COALESCE(position, '')) IN ('G', 'PG', 'SG') THEN 0 ELSE 1 END AS pos_g "
+            f"FROM '{newcomers_players}' WHERE player_id IS NOT NULL"
+        )
+    pos_df = db.execute(" UNION ALL ".join(pos_parts)).df().drop_duplicates("player_id")
+
+    panel = attach_minutes_v3_features(mins, cur_df, prior_df, apex_daily, pos_df=pos_df)
     t0_late = load_incremental_t0_late_scratches(db, a.repo_root, a.upstream, a.snapshots)
     scored_mins = fit_predict_minutes_v3(
         panel, eval_seasons=range(2020, 2028), t0_late_scratches=t0_late

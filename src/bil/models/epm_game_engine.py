@@ -64,6 +64,11 @@ MINUTES_V3_FEATURES: tuple[str, ...] = (
     "team_out_clean",
     "rank_clean",
     "rank_net",
+    "pos_g",
+    "vac_same_pos_clean",
+    "vac_other_pos_clean",
+    "pos_rank_clean",
+    "pre_spread_abs",
 )
 
 GAME_ENGINE_CORE_COLS: tuple[str, ...] = (
@@ -220,7 +225,7 @@ def bench_trim_team_minutes_240(
     When a team's eligible projected minutes sum above 240.0, subtracts ``cut * exp(-x / tau)``
     via bisection so deep-bench depth does not proportionally cannibalize star/starter minutes.
     When at or below 240.0, scales up via water-filling under ``cap_minutes`` (relaxing up to
-    48.0 only if exactly 5 eligible players remain). Preserves hard eligibility exclusions
+    48.0 when 5 eligible or positive-weight players remain). Preserves hard eligibility exclusions
     throughout every primary and fallback path.
     """
     w = np.asarray(raw_weights, dtype=np.float64)
@@ -381,8 +386,9 @@ def attach_minutes_v3_features(
     cur_df: pd.DataFrame,
     prior_df: pd.DataFrame,
     apex_daily: pd.DataFrame,
+    pos_df: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Attach strictly causal prior/current MPG and pre-game player quality features."""
+    """Attach strictly causal prior/current MPG, positional vacancy, and pre-game spread."""
     df = mins.copy()
     df["day"] = df["day"].astype(np.int64)
     df["player_id"] = df["player_id"].astype(np.int64)
@@ -442,7 +448,46 @@ def attach_minutes_v3_features(
     df["rank_net"] = df.groupby(["game", "team_id"])["apex_net"].rank(ascending=False, method="min")
     df["team_mean_net"] = df.groupby(["game", "team_id"])["apex_net"].transform("mean")
     df["rel_net"] = df["apex_net"] - df["team_mean_net"]
-    return df.drop(columns=["_act_clean", "_out_clean", "team_mean_net"])
+
+    if pos_df is not None and not pos_df.empty:
+        p_map = pos_df[["player_id", "pos_g"]].drop_duplicates("player_id").copy()
+        p_map["player_id"] = p_map["player_id"].astype(np.int64)
+        df = df.merge(p_map, on="player_id", how="left")
+        df["pos_g"] = df["pos_g"].fillna(1).astype(np.int64)
+    elif "pos_g" not in df.columns:
+        df["pos_g"] = np.int64(1)
+
+    df["_out_clean_pos"] = np.where(df["st_out"] == 1, df["clean_mpg"].clip(lower=0.0), 0.0)
+    df["vac_same_pos_clean"] = (
+        df.groupby(["game", "team_id", "pos_g"])["_out_clean_pos"].transform("sum")
+        - df["_out_clean_pos"]
+    )
+    df["vac_other_pos_clean"] = np.maximum(
+        df["team_out_clean"] - df["_out_clean_pos"] - df["vac_same_pos_clean"], 0.0
+    )
+    df["pos_rank_clean"] = df.groupby(["game", "team_id", "pos_g"])["_act_clean"].rank(
+        ascending=False, method="min"
+    )
+
+    # Strictly pre-game expected spread magnitude (100% EPM-free: apex_net weighted by _act_clean)
+    df["_apx_w"] = df["_act_clean"] * df["apex_net"]
+    tm_apx = df.groupby(["game", "team_id"], as_index=False).agg(
+        _apx_sum=("_apx_w", "sum"), _c_sum=("_act_clean", "sum")
+    )
+    tm_apx["_tm_str"] = tm_apx["_apx_sum"] / np.maximum(tm_apx["_c_sum"], 1.0) * 5.0
+    opp_str = tm_apx.merge(tm_apx, on="game", suffixes=("", "_opp"))
+    opp_str = opp_str[opp_str["team_id"] != opp_str["team_id_opp"]]
+    opp_str["pre_spread_abs"] = (opp_str["_tm_str"] - opp_str["_tm_str_opp"]).abs()
+    df = df.merge(
+        opp_str[["game", "team_id", "pre_spread_abs"]].drop_duplicates(["game", "team_id"]),
+        on=["game", "team_id"],
+        how="left",
+    )
+    df["pre_spread_abs"] = df["pre_spread_abs"].fillna(5.0)
+
+    return df.drop(
+        columns=["_act_clean", "_out_clean", "team_mean_net", "_out_clean_pos", "_apx_w"]
+    )
 
 
 def fit_predict_minutes_v3(
