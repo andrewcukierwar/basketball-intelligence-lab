@@ -19,7 +19,7 @@ import numpy as np
 from bil.models import epm_daily as ed
 
 # Half-life in possessions and padding in possessions
-MEMORIES = ((800, 500), (4000, 1000), (20000, 2000))
+MEMORIES = ((250, 250), (800, 500), (4000, 1000), (20000, 2000))
 CHUNK = 15
 SIGN = {"trk": "trk_touches", "hus": "hus_contested_shots"}
 FEEDS = {
