@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from bil.models.epm_game_engine import (
+    apply_confirmed_starters_minutes,
     build_causal_player_mpg_history,
     compute_causal_team_residual,
     fit_predict_game_margin,
@@ -180,3 +181,36 @@ def test_weekly_bootstrap_rmse_diff_deterministic_and_nonempty_guard() -> None:
         weekly_bootstrap_rmse_diff(
             np.array([]), np.array([]), np.array([]), pd.Series([], dtype="datetime64[ns]")
         )
+
+
+def test_apply_confirmed_starters_minutes_boosts_surprise_starter_and_keeps_out_zero() -> None:
+    df = pd.DataFrame(
+        {
+            "game": [1] * 8,
+            "team_id": [10] * 8,
+            "player_id": [1, 2, 3, 4, 5, 6, 7, 8],
+            "p_play_v3": [0.99, 0.99, 0.99, 0.99, 0.40, 0.95, 0.0, 0.95],
+            "p_play_v3_t0": [0.99, 0.99, 0.99, 0.99, 0.40, 0.95, 0.0, 0.0],
+            "cond_min_v3": [34.0, 32.0, 30.0, 28.0, 12.0, 24.0, 30.0, 32.0],
+            "p_start": [0.95, 0.95, 0.90, 0.85, 0.10, 0.55, 0.0, 0.80],
+            "min_v3_t0": [38.0, 36.0, 34.0, 32.0, 8.0, 30.0, 0.0, 0.0],
+            "st_out": [0, 0, 0, 0, 0, 0, 1, 0],
+            "t0_status": ["", "", "", "", "", "", "", "out"],
+        }
+    )
+    # Player 5 is a surprise confirmed starter; player 7 is T-30 OUT; player 8 is T-0 OUT!
+    starters = {(1, 10, 1), (1, 10, 2), (1, 10, 3), (1, 10, 4), (1, 10, 5)}
+    out = apply_confirmed_starters_minutes(df, starters, surprise_starter_floor=22.0)
+    assert np.isclose(out.sum(), 240.0)
+    assert out.max() <= 48.0 + 1e-8
+    assert out[6] == 0.0  # T-30 OUT player stays at 0
+    assert out[7] == 0.0  # T-0 late-scratch OUT player stays at 0 (not resurrected!)
+    assert out[4] > 25.0  # Surprise starter gets bumped significantly above 8.0 min
+
+    # Explicit eligible_mask wins over confirmed_starters by default (starters_override_out=False)
+    elig_strict = np.array([True, True, True, True, False, True, False, False])
+    out_strict = apply_confirmed_starters_minutes(
+        df, starters, eligible_mask=elig_strict, surprise_starter_floor=22.0
+    )
+    assert out_strict[4] == 0.0
+    assert np.isclose(out_strict.sum(), 240.0)

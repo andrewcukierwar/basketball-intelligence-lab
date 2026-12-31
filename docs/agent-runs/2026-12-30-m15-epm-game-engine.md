@@ -3,7 +3,15 @@
 - **Date:** 2026-12-30
 - **Status:** Completed; ready for maintainer review (#1047)
 - **Related issues:** #1047
-- **Branch:** `antigravity/issue-1047-epm-game-engine`
+- **Branch:** `antigravity/issue-1047-epm-game-engine` (PR #1063) and follow-up `antigravity/issue-1047-minutes-t0-nonlinear`
+
+## Follow-up completed (`antigravity/issue-1047-minutes-t0-nonlinear`)
+
+- `src/bil/models/apex_upstream/minutes.py`: ported non-April (`month != 4`) 2-season-lookback prior MPG, non-April `team_hist_clean`, current-season-only `missed_streak`, early-season role blend in `ordered_team`, `career_mpg` + `draft_number` (coalescing `player_index.parquet` with `newcomers/draft.parquet` `overall_pick`), hard `st_out == 1` zeroing, and calibrated `p_play * cond_min` allocation. Rebuilt full 2017–27 panel with live-parity `newcomers=data/processed/m15-newcomers-2027-v1`: every minutes metric improved (`v2`: `4.702 -> 4.683`, `5.231 -> 5.188`, `4.523 -> 4.484`; `v3`: `4.650 -> 4.644`, `5.128 -> 5.110`, `4.477 -> 4.460`; 2026–27 G1–5 `v2: 4.762 -> 4.687`, `v3: 4.667 -> 4.623`). Pooled 2024–27 `engine_v2_t30` improved from `13.7881 -> 13.7803` (actual EPM) and `13.7910 -> 13.7828` (replica); `engine_v3_t0_late` (`666` newly downgraded rows) reached `13.7792` (2026–27 `13.9843`, `SD = 1.135`) and `13.7806` (2026–27 `13.9957`, `SD = 1.251`).
+- `scripts/m15_epm_game_engine.py`: added `--snapshots` for December 2026 `availability-55` post-T−30 pre-tip scratches (`638 -> 668` on old panel; `666` on live-parity rebuild; negligible aggregate RMSE effect on 2026–27).
+- `src/bil/models/epm_game_engine.py`: persisted `p_play_v3_t0` and added `apply_confirmed_starters_minutes` (defaults to `p_play_v3_t0`, excludes T−30 and T−0 `out` players, enforces `starters_override_out=False` by default; tested in `tests/test_epm_game_engine.py`).
+- Screened nonlinear multi-star absence, usage shortage/crowding quadratics, bench floor tails, and `star_max`/`crowding` on the replica across 2022–24 DEV; all slightly worsened DEV RMSE (`13.3654 -> 13.3659..13.3752`) and were rejected.
+- Independent review of follow-up branch: Claude Opus 5.6 (Round 1 found 3 blockers: `draft_number` missing from `newcomers/players.parquet`, `apply_confirmed_starters_minutes` resurrecting T−0/excluded OUT players, and incomplete doc reporting; all 3 fixed and re-verified, earning **`approve`** in Round 2 with 10 focused tests + 195 neighbouring APEX/availability tests passing).
 
 ## Objective and authorized scope
 
@@ -32,6 +40,6 @@ Evaluate Opus's daily EPM replica (`run3/daily.parquet`) and actual EPM exports 
 |---|---|
 | `uv run ruff check` & `ruff format --check` | Pass |
 | `uv run mypy src/bil/models/epm_game_engine.py` | Pass (0 issues) |
-| `uv run pytest tests/test_epm_game_engine.py -q` | 5 passed |
+| `uv run pytest tests/test_epm_game_engine.py tests/test_apex_minutes.py -q` | 10 passed |
 | `scripts/m15_epm_game_engine.py` end-to-end | Exit 0 |
 | Independent review | Claude Opus 5.6 hit 5-hour quota limit (resets 12:50am ET); fell back to Codex `gpt-6.3-astra` (high thinking). Round 1 found 7 blockers; Round 2 confirmed 4 resolved and flagged 3 narrower blockers; Round 3 confirmed all resolved and returned **`approve`** (with independent re-run of `tests/test_epm_game_engine.py`: 5 passed). |

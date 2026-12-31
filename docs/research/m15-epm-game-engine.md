@@ -2,7 +2,7 @@
 
 **Tightening pre-game minutes (`minutes_v3`) and the walk-forward game margin head cuts the 2026–27 RMSE gap to EPM's published predictions nearly in half—from `+0.1252` to `+0.0638` for actual EPM exports (−49.0%) and from `+0.1392` to `+0.0768` for Opus's daily EPM replica (−44.8%), with 2026–27 95% weekly CIs spanning zero (`r = 0.986` and `0.983`). Across all 2,937 common games of 2024–27, the tightened pipeline significantly beats the 1-weight `minutes_v2` baseline (`−0.054` and `−0.061` RMSE), with an observed difference of `0.0016` RMSE between actual EPM and the replica (`13.7832` vs. `13.7848`).**
 
-Evidence: **Experimental**, retrospective diagnostic. No market/Vegas columns were read (ADR-0084). EPM values are from [Dunks & Threes](https://dunksandthrees.com), private exports, non-commercial, aggregates only (ADR-0148, ADR-0149). Nothing here is adopted into live or frozen trial models.
+Evidence: **Experimental**, retrospective diagnostic. No market/Vegas columns were read (ADR-0084). EPM values are from [Dunks & Threes](https://dunksandthrees.com), private exports, non-commercial, aggregates only (ADR-0148, ADR-0149). The game-engine module and replica ratings are not adopted into live or frozen trial models; the upstream `minutes.py` source fixes in the follow-up branch will affect future APEX upstream builds only when a runtime is re-pinned (the pinned Jan 1 trial runtime is unaffected).
 
 ## Provenance & causality scope
 
@@ -72,8 +72,16 @@ Pooled 2024–27 vs EPM Published for `engine_v3_t30` / `engine_v3_t0_late`: `�
 - **Retrospective / exposed seasons:** 2024–27 EPM exports and published forecasts were inspected during diagnosis; genuine prospective proof requires unseen future games.
 - **ADR-0149 boundary:** Opus's daily replica was fit to 2019–26 EPM exports; using its ratings in live/trial models requires explicit maintainer authorization.
 
+## Follow-up: upstream `minutes.py` source fixes, December T−0 snapshots & nonlinear DEV screen
+
+1. **Upstream `minutes.py` source fixes (`src/bil/models/apex_upstream/minutes.py`):** Ported non-April (`month != 4`) regular-season prior MPG with 2-season return lookback, non-April `team_hist_clean`, current-season-only `missed_streak`, early-season role ranking, `career_mpg` + `draft_number` (coalescing `player_index.parquet` with `newcomers/draft.parquet` `overall_pick` so live builds with `newcomers` set work cleanly and the 53 of 60 2026 picks present in the player tables receive their real draft picks), hard `st_out == 1` zeroing, and `p_play * cond_min` allocation. Rebuilt with live-parity configuration (`newcomers = data/processed/m15-newcomers-2027-v1`):
+   - **Minutes RMSE improved on every season (ALL and G1–5, both `v2` and `v3`):** `2024–25` `v2: 4.7016 -> 4.6825` (G1–5 `4.2895 -> 4.2228`), `v3: 4.6500 -> 4.6442` (G1–5 `4.2096 -> 4.1783`); `2025–26` `v2: 5.2309 -> 5.1877` (G1–5 `6.7536 -> 6.4411`), `v3: 5.1280 -> 5.1104` (G1–5 `6.1119 -> 5.9172`); `2026–27` `v2: 4.5233 -> 4.4843` (G1–5 `4.7616 -> 4.6872`), `v3: 4.4772 -> 4.4600` (G1–5 `4.6673 -> 4.6229`).
+   - **Game margins (live-parity rebuild):** under `engine_v2_t30` (pure fixed upstream `minutes.py`, no Level-2 refiner), pooled 2024–27 RMSE improved from `13.7881 -> 13.7803` (actual EPM, 2026–27 `13.9903`, `+0.0699 [−0.021, +0.154]`, `SD = 1.163`) and `13.7910 -> 13.7828` (replica, 2026–27 `13.9992`, `+0.0788 [−0.026, +0.178]`, `SD = 1.264`). Under `engine_v3_t0_late` (`666` newly downgraded T−0 rows), pooled 2024–27 improved to `13.7792` (actual EPM, 2026–27 flat at `13.9843`, `+0.0639 [−0.019, +0.134]`, `SD = 1.135`; gains came mainly from 2024–26) and `13.7806` (replica, 2026–27 `13.9957`, `+0.0752 [−0.022, +0.158]`, `SD = 1.251`).
+2. **December `availability-55` T−0 snapshots & confirmed starters:** Added `--snapshots` support in `scripts/m15_epm_game_engine.py` (strictly `tip - 30m < max(published_at, available_at) <= tip`, adding 30 newly downgraded Dec 2026 rows on the old panel: `638 -> 668`; `666` on the rebuilt live-parity panel). On aggregate 2026–27 RMSE, adding December snapshots had negligible measurable effect (`13.7832 -> 13.7832` pooled actual EPM on the old panel; `13.9972 -> 13.9974` replica 2026–27). Added `apply_confirmed_starters_minutes` in `src/bil/models/epm_game_engine.py` (defaults to `p_play_v3_t0`, excludes both T−30 and T−0 `out` players, and enforces `starters_override_out=False` by default so hard availability exclusions win unless explicitly overridden).
+3. **Negative DEV result on naive nonlinear multi-star terms (not adopted):** Screened `out_pos_epm` / `out_pos_epm^2`, usage shortage/crowding quadratics, deep-bench EPM floor tails, and APEX H2 `star_max`/`crowding` on the replica across 2022–24 DEV (`ridge = 1500.0`). Every candidate slightly worsened 2022–24 DEV RMSE (`13.3654` baseline vs. `13.3659`–`13.3752`), so none were added to the game head.
+
 ## Run it
 
 ```sh
-uv run python scripts/m15_epm_game_engine.py UPSTREAM RUN3 FORECASTS OUT
+uv run python scripts/m15_epm_game_engine.py [--snapshots SNAPSHOTS] UPSTREAM RUN3 FORECASTS OUT
 ```

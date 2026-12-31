@@ -452,6 +452,7 @@ def fit_predict_minutes_v3(
         elig_te = (df.loc[te, "st_out"].to_numpy() == 0).astype(np.bool_)
         df.loc[te, "min_v3"] = normalize_team_minutes_240(df.loc[te], w_prop, eligible_mask=elig_te)
 
+    df["p_play_v3_t0"] = df["p_play_v3"]
     df["min_v3_t0"] = df["min_v3"]
     df["t0_newly_downgraded"] = 0
     if t0_late_scratches is not None and not t0_late_scratches.empty:
@@ -472,6 +473,7 @@ def fit_predict_minutes_v3(
         )
         df["t0_newly_downgraded"] = (is_new_out | is_new_dbt).astype(np.int64)
         pp_t0 = np.where(is_new_out, 0.0, np.where(is_new_dbt, np.minimum(pp_t0, 0.05), pp_t0))
+        df["p_play_v3_t0"] = pp_t0
         cm_v3 = df["cond_min_v3"].fillna(df["cond_min"]).to_numpy(dtype=np.float64)
         w_t0 = np.where(pp_t0 < 0.04, 0.0, pp_t0 * cm_v3)
         elig_t0 = ((df["st_out"].to_numpy() == 0) & (~is_new_out)).astype(np.bool_)
@@ -485,6 +487,65 @@ def fit_predict_minutes_v3(
             )
 
     return df
+
+
+def apply_confirmed_starters_minutes(
+    df: pd.DataFrame,
+    confirmed_starters: set[tuple[int, int, int]],
+    *,
+    p_play_col: str | None = None,
+    cond_min_col: str = "cond_min_v3",
+    p_start_col: str = "p_start",
+    fallback_col: str = "min_v3_t0",
+    surprise_starter_floor: float = 22.0,
+    eligible_mask: NDArray[np.bool_] | None = None,
+    starters_override_out: bool = False,
+) -> FloatArray:
+    """Adjust pre-tip minute projections for confirmed starting lineups (strictly pre-tip T-0).
+
+    ``confirmed_starters`` is a set of ``(game_id, team_id, player_id)`` tuples observed strictly
+    before tipoff. Defaults to ``p_play_v3_t0`` (when present, else ``p_play_v3``) and excludes
+    both T-30 ``st_out == 1`` and T-0 ``t0_status == 'out'`` players by default.
+
+    Conflict rule: when ``starters_override_out`` is ``False`` (default), hard availability
+    exclusions (``eligible_mask`` or OUT status) win and excluded players receive 0.0 minutes.
+    Set ``starters_override_out=True`` only if the confirmed lineup feed is explicitly trusted to
+    supersede an older injury report.
+    """
+    use_pp_col = (
+        p_play_col
+        if p_play_col is not None
+        else ("p_play_v3_t0" if "p_play_v3_t0" in df.columns else "p_play_v3")
+    )
+    pp = df[use_pp_col].to_numpy(dtype=np.float64).copy()
+    cm = df[cond_min_col].to_numpy(dtype=np.float64).copy()
+    ps = df[p_start_col].to_numpy(dtype=np.float64)
+    if eligible_mask is None:
+        elig = (df["st_out"].to_numpy() == 0).astype(np.bool_)
+        if "t0_status" in df.columns:
+            elig = elig & (df["t0_status"].fillna("").to_numpy() != "out")
+    else:
+        elig = np.asarray(eligible_mask, dtype=np.bool_).copy()
+
+    is_starter = np.array(
+        [
+            (int(g), int(t), int(p)) in confirmed_starters
+            for g, t, p in zip(
+                df["game"].to_numpy(),
+                df["team_id"].to_numpy(),
+                df["player_id"].to_numpy(),
+                strict=True,
+            )
+        ],
+        dtype=np.bool_,
+    )
+    if starters_override_out:
+        elig = elig | is_starter
+    active_starter = is_starter & elig
+    pp = np.where(active_starter, 1.0, np.where(elig, pp, 0.0))
+    cm = np.where(active_starter & (ps < 0.5), np.maximum(cm, surprise_starter_floor), cm)
+    w = np.where(pp < 0.04, 0.0, pp * cm)
+    return normalize_team_minutes_240(df, w, fallback_col=fallback_col, eligible_mask=elig)
 
 
 def compute_causal_team_residual(
