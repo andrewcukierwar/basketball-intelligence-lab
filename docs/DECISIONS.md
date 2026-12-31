@@ -2300,3 +2300,15 @@ V2 remains the event source of record.
 - **Consequences.** Agents may use maintainer-provided private EPM exports to rapidly close structural replication gaps in the EPM-replication arm, while all final training, ensembling, and promotion gates remain anchored on independent basketball outcomes.
 - **Links:** `ADR-0001`, `ADR-0084`, `ADR-0145`, `ADR-0146`, [EPM uncertainties](research/epm-uncertainties.md), [data sources](data-sources.md), [#1035](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1035), [#1038](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1038)
 - **Number.** Drafted as ADR-0147; renumbered on 2026-12-30 because that number was adopted for the receipt rule first. The content is unchanged.
+
+## ADR-0149 — A research replica of EPM may be fitted to private exports (extends ADR-0148)
+
+- **Date:** 2026-12-30
+- **Status:** Accepted (maintainer's request of 2026-12-30: "replicate the methodology exactly, and arrive at the exact player ratings in the exports"). **Evidence class:** Original (policy).
+- **Context.** ADR-0148 lets private EPM exports calibrate undocumented choices of structure. D&T does not publish its skill weights or SPM coefficients, so the exact ratings cannot be reached from our possessions alone.
+- **Decision.** One research model, the daily replica of #1047 (`scripts/m15_epm_daily.py`), may use the exports of 2019–20 to 2025–26 as regression labels for its skills and its prior.
+  1. It is for research on EPM's method. Neither its ratings nor its fitted weights may enter a live, trial or final game model, as a feature or a label, without a new decision by the maintainer. ADR-0148's ban on exports as labels for those models stands.
+  2. 2026–27 teaches it nothing and is its test. Structure choices and defects found while looking at that season must be disclosed.
+  3. Fitted weights, ratings and exports stay in private local storage. The repository holds code, input lists, settings and aggregates.
+- **Alternatives.** *Calibrate structure only* (#1056): total ratings stay about 0.67 per 100 from EPM's. *Copy the exports:* teaches nothing about the method and cannot rate a date we hold no export for.
+- **Links:** `ADR-0001`, `ADR-0148`, [report](research/m15-epm-daily-replica.md), [#1047](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1047)
