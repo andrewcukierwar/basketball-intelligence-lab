@@ -89,7 +89,7 @@ The figures in this section are the first version's, except in its last point.
 - **Playoff opponents** are read from the schedule as played. Before a series ends the next opponent was not always known.
 - **Defense drifts.** Its weights differ from season to season, mostly those of the listed inputs, and we do not know why. A new season cannot learn its own.
 - **Fringe players** can be far off: 408 of 1.15 million ratings of 2017–26 miss by more than 2 points.
-- **2016–17** is only exported to February 16, 2017 and does not teach.
+- **Seasons before 2017–18 do not teach.** Their exports arrived on December 31, 2026 and were tried from 2011–12 on. Scored on players left out of four later seasons (2020–21, 2022–23, 2024–25, 2025–26), with each fold's level removed, the total miss rose from 0.35 to 0.37 when 2013–14 to 2016–17 taught too: offense stayed the same, defense went from 0.24 to 0.28. A smaller weight for them only shrank the harm. From 2011–12 on, all 15 skills got worse on 2020–26, from 1% to 23%. Matchups start in 2017–18, hustle in 2016–17 and tracking in 2013–14, which may be why.
 - **Nine seasons of labels may have been recomputed** by D&T with a later version of EPM. The exports do not say.
 
 ## Run it

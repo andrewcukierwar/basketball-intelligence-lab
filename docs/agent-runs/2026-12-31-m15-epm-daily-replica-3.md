@@ -36,10 +36,9 @@ The maintainer asked to keep closing the gap to the EPM exports, bring in play-i
 
 ## Blockers and remaining risks
 
-See "What is left" in the report. The exports of 2016–17 stop at February 16, 2017; no file has arrived since December 30, 23:58.
+See "What is left" in the report. Older exports kept arriving later that day; seasons 2011–12 to 2016–17 were tried as teachers and made the replica worse, so nothing changed.
 
 ## Next actions
 
-- If 2016–17 is completed, it could teach too; its distance from 2026–27 makes a large gain unlikely.
 - Open lead: why the defense weights drift between seasons.
 - Use in a game model still needs a decision by the maintainer (ADR-0149).
