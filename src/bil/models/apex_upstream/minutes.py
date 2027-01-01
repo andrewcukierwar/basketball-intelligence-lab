@@ -89,6 +89,16 @@ def load_2026_27_live_injuries(
         parts = pl_s.split()
         if len(parts) >= 2:
             name_to_pids[_norm_key(f"{' '.join(parts[1:])}, {parts[0]}")].add(int(pid))
+    pre_box_27 = cfg.root / "data/processed/preseason-nba-stats-938-v2/box.parquet"
+    if pre_box_27.exists():
+        for pl, pid in con.execute(
+            f"SELECT DISTINCT player, CAST(player_id AS BIGINT) FROM '{pre_box_27}' WHERE season_end = 2027 AND player_id IS NOT NULL AND player IS NOT NULL"
+        ).fetchall():
+            pl_s = str(pl).strip()
+            name_to_pids[_norm_key(pl_s)].add(int(pid))
+            parts = pl_s.split()
+            if len(parts) >= 2:
+                name_to_pids[_norm_key(f"{' '.join(parts[1:])}, {parts[0]}")].add(int(pid))
 
     # Disambiguate rare duplicate names using team roster from 2025-27 logs
     team_players: dict[tuple[int, int], str] = {}
@@ -305,6 +315,33 @@ def _regular_and_playoff_games(cfg: BuildConfig, con: duckdb.DuckDBPyConnection)
     ).fetchdf()
 
 
+def _load_players_with_draft(con: duckdb.DuckDBPyConnection, cfg: BuildConfig) -> pd.DataFrame:
+    """Load player bio from nba-enrich-v2 (+ newcomers players.parquet), coalescing draft picks
+    from player_index.parquet and newcomers/draft.parquet (overall_pick) when configured.
+    """
+    pidx = con.execute(
+        f"""
+        SELECT player_id, position, height_in
+        FROM {cfg.with_newcomers("player_index.parquet", "players.parquet", "player_id, position, height_in")}
+        """
+    ).fetchdf()
+    draft_parts = [
+        f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(draft_number AS DOUBLE) AS draft_number "
+        f"FROM read_parquet('{cfg.root}/data/processed/nba-enrich-v2/player_index.parquet') "
+        f"WHERE player_id IS NOT NULL AND TRY_CAST(draft_number AS DOUBLE) > 0"
+    ]
+    if cfg.newcomers is not None and (cfg.newcomers / "draft.parquet").exists():
+        draft_parts.append(
+            f"SELECT CAST(player_id AS BIGINT) AS player_id, TRY_CAST(overall_pick AS DOUBLE) AS draft_number "
+            f"FROM read_parquet('{cfg.newcomers / 'draft.parquet'}') "
+            f"WHERE player_id IS NOT NULL AND TRY_CAST(overall_pick AS DOUBLE) > 0"
+        )
+    draft_df = con.execute(
+        f"SELECT player_id, MIN(draft_number) AS draft_number FROM ({' UNION ALL '.join(draft_parts)}) GROUP BY 1"
+    ).fetchdf()
+    return pidx.merge(draft_df, on="player_id", how="left")
+
+
 def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
     con = duckdb.connect()
     live_log = cfg.refresh / "season/data/raw/2026-27/issue-861-v3r4/player_game_logs.parquet"
@@ -472,13 +509,9 @@ def load_all_inputs(cfg: BuildConfig) -> dict[str, pd.DataFrame]:
         """
     ).fetchdf()
 
-    # 6. Player bio from nba-enrich-v2
-    pidx = con.execute(
-        f"""
-        SELECT player_id, position, height_in
-        FROM {cfg.with_newcomers("player_index.parquet", "players.parquet", "player_id, position, height_in")}
-        """
-    ).fetchdf()
+    # 6. Player bio from nba-enrich-v2 (+ newcomers players.parquet), with draft picks from
+    #    player_index.parquet coalesced with newcomers/draft.parquet (overall_pick) when set.
+    pidx = _load_players_with_draft(con, cfg)
 
     # 7. Game context from v4 and live context with coach IDs
     ctx = con.execute(
@@ -594,12 +627,18 @@ def build_feature_panel(
 
     pos_map: dict[int, int] = {}
     height_map: dict[int, float] = {}
+    draft_map: dict[int, float] = {}
+    has_draft_col = "draft_number" in data["pidx"].columns
     for row in data["pidx"].itertuples(index=False):
         pid = int(row.player_id)
         h = float(row.height_in) if pd.notna(row.height_in) else None
         pos_map[pid] = pos_group(row.position if pd.notna(row.position) else None, h)
         if h is not None:
             height_map[pid] = h
+        if has_draft_col and pd.notna(row.draft_number):
+            dn = float(row.draft_number)
+            if dn > 0:
+                draft_map[pid] = min(dn, 61.0)
     birth_ord: dict[int, int] = {
         int(r.player_id): pd.Timestamp(r.birth_date).toordinal()
         for r in data["birth"].itertuples(index=False)
@@ -627,12 +666,18 @@ def build_feature_panel(
     team_hist: dict[tuple[int, int], list[tuple[int, dict[int, float], set[int], str]]] = (
         defaultdict(list)
     )
+    team_hist_clean: dict[tuple[int, int], list[tuple[int, dict[int, float], set[int], str]]] = (
+        defaultdict(list)
+    )
     pre_hist: dict[tuple[int, int], list[dict[int, float]]] = defaultdict(list)
     player_last_team: dict[tuple[int, int], int] = {}
     player_last_day: dict[int, int] = {}
     player_career_min: dict[int, float] = defaultdict(float)
+    player_career_gp: dict[int, int] = defaultdict(int)
     player_prev_season_min: dict[tuple[int, int], float] = {}
+    player_prev_season_gp: dict[tuple[int, int], float] = {}
     season_p_min: dict[tuple[int, int], list[float]] = defaultdict(list)
+    season_p_min_na: dict[tuple[int, int], list[float]] = defaultdict(list)
     coach_top5: dict[str, list[float]] = defaultdict(list)
     coach_top7: dict[str, list[float]] = defaultdict(list)
 
@@ -650,7 +695,13 @@ def build_feature_panel(
             if cur_season is not None and s_end != cur_season:
                 for (ps, pid), mins in season_p_min.items():
                     if ps == cur_season and mins:
-                        player_prev_season_min[(cur_season, pid)] = sum(mins) / len(mins)
+                        na = season_p_min_na.get((cur_season, pid), [])
+                        if len(na) >= 10:
+                            player_prev_season_min[(cur_season, pid)] = sum(na) / len(na)
+                            player_prev_season_gp[(cur_season, pid)] = float(len(na))
+                        else:
+                            player_prev_season_min[(cur_season, pid)] = sum(mins) / len(mins)
+                            player_prev_season_gp[(cur_season, pid)] = float(len(mins))
             cur_season = s_end
 
             if seg == "preseason" or s_end < 2016:
@@ -669,7 +720,7 @@ def build_feature_panel(
                 act_inactives = inactives_map.get((gid, tid), set())
 
                 th = team_hist[(s_end, tid)]
-                prev_th = team_hist[(s_end - 1, tid)]
+                prev_th = team_hist_clean[(s_end - 1, tid)] or team_hist[(s_end - 1, tid)]
                 pre_games = pre_hist[(s_end, tid)]
                 t_gnum = len(th)
 
@@ -726,7 +777,30 @@ def build_feature_panel(
                         w = [0.5 ** ((n - 1 - i) / hl) for i in range(n)]
                         return float(sum(v * wi for v, wi in zip(vals, w, strict=True)) / sum(w))
 
-                    prev_avg = player_prev_season_min.get((s_end - 1, pid), 10.0)
+                    # 2-season lookback for returning injured stars (non-April clean RS avg)
+                    prev_lag = 0.0
+                    prev_gp = 0.0
+                    prev_avg = 10.0
+                    if (s_end - 1, pid) in player_prev_season_min and player_prev_season_gp.get(
+                        (s_end - 1, pid), 0.0
+                    ) >= 8.0:
+                        prev_avg = player_prev_season_min[(s_end - 1, pid)]
+                        prev_gp = player_prev_season_gp[(s_end - 1, pid)]
+                        prev_lag = 1.0
+                    elif (s_end - 2, pid) in player_prev_season_min and player_prev_season_gp.get(
+                        (s_end - 2, pid), 0.0
+                    ) >= 8.0:
+                        prev_avg = player_prev_season_min[(s_end - 2, pid)] * 0.92
+                        prev_gp = player_prev_season_gp[(s_end - 2, pid)]
+                        prev_lag = 2.0
+                    elif (s_end - 1, pid) in player_prev_season_min:
+                        prev_avg = player_prev_season_min[(s_end - 1, pid)]
+                        prev_gp = player_prev_season_gp.get((s_end - 1, pid), 0.0)
+                        prev_lag = 1.0
+                    career_gp = player_career_gp.get(pid, 0)
+                    career_mpg = (
+                        player_career_min.get(pid, 0.0) / float(career_gp) if career_gp > 0 else 0.0
+                    )
                     ewma_c3 = _ewma(cond_vals[-10:], 2.5, prev_avg)
                     ewma_c10 = _ewma(cond_vals[-25:], 8.0, prev_avg)
                     ewma_c25 = _ewma(cond_vals, 20.0, prev_avg)
@@ -734,7 +808,16 @@ def build_feature_panel(
                     ewma_u10 = _ewma(uncond_vals[-25:], 8.0, 0.0)
                     ewma_u25 = _ewma(uncond_vals, 20.0, 0.0)
 
-                    act3 = sum(played_flags[-3:]) / len(played_flags[-3:]) if played_flags else 0.0
+                    # Current-season-only missed streak so prior-season April rest never
+                    # penalizes healthy stars on Opening Night!
+                    cur_flags = [1.0 if md.get(pid, 0.0) > 0 else 0.0 for _, md, _, _ in th[-30:]]
+                    act3 = (
+                        sum(cur_flags[-3:]) / len(cur_flags[-3:])
+                        if cur_flags
+                        else (
+                            sum(played_flags[-3:]) / len(played_flags[-3:]) if played_flags else 0.0
+                        )
+                    )
                     act10 = (
                         sum(played_flags[-10:]) / len(played_flags[-10:]) if played_flags else 0.0
                     )
@@ -752,7 +835,7 @@ def build_feature_panel(
                         po_m = sum(pm_list) / len(pm_list)
 
                     missed_streak = 0
-                    for fl in reversed(played_flags):
+                    for fl in reversed(cur_flags):
                         if fl == 0.0:
                             missed_streak += 1
                         else:
@@ -806,6 +889,10 @@ def build_feature_panel(
                         "pre_uncond": pre_uncond,
                         "pre_gp": pre_gp,
                         "prev_avg": prev_avg,
+                        "prev_gp": prev_gp,
+                        "prev_lag": prev_lag,
+                        "career_mpg": career_mpg,
+                        "draft_number": draft_map.get(pid, 61.0),
                         "played_other": played_other,
                         "p_prior": p_prior,
                         "base_role": base_role,
@@ -818,10 +905,21 @@ def build_feature_panel(
                         "career_min": math.log1p(player_career_min.get(pid, 0.0)),
                     }
 
+                early_blend = min(1.0, float(t_gnum) / 6.0)
                 ordered_team = sorted(
                     cands,
                     key=lambda p: (
-                        -float(p_stats[p]["ewma_u10"]),
+                        -(
+                            early_blend * float(p_stats[p]["ewma_u10"])
+                            + (1.0 - early_blend)
+                            * max(
+                                float(p_stats[p]["prev_avg"])
+                                if float(p_stats[p]["prev_gp"]) >= 8.0
+                                else 0.0,
+                                float(p_stats[p]["sh_m"]),
+                                float(p_stats[p]["ewma_u10"]),
+                            )
+                        ),
                         -float(p_stats[p]["base_role"]),
                         p,
                     ),
@@ -917,6 +1015,10 @@ def build_feature_panel(
                             "pre_gp": st_p["pre_gp"],
                             "pre_early_w": float(st_p["pre_uncond"]) * max(0.0, 1.0 - t_gnum / 6.0),
                             "prev_avg": st_p["prev_avg"],
+                            "prev_gp": st_p["prev_gp"],
+                            "prev_lag": st_p["prev_lag"],
+                            "career_mpg": st_p["career_mpg"],
+                            "draft_number": st_p["draft_number"],
                             "played_other": st_p["played_other"],
                             "base_role": st_p["base_role"],
                             "has_report": has_rep,
@@ -998,11 +1100,17 @@ def build_feature_panel(
                     if not st and s_end == 2027:
                         st = set(sorted(norm, key=lambda p: -norm[p])[:5])
                     team_hist[(s_end, tid)].append((day_ord, norm, st, seg))
+                    if seg == "regular" and month != 4:
+                        team_hist_clean[(s_end, tid)].append((day_ord, norm, st, seg))
                     for p, m in norm.items():
                         player_last_team[(s_end, p)] = tid
                         player_last_day[p] = day_ord
                         player_career_min[p] += m
-                        season_p_min[(s_end, p)].append(m)
+                        player_career_gp[p] += 1
+                        if seg == "regular":
+                            season_p_min[(s_end, p)].append(m)
+                            if month != 4:
+                                season_p_min_na[(s_end, p)].append(m)
                     _, _, _, _, _, coach_id = ctx_map.get((gid, tid), (2.0, 0.0, 0.0, 8.0, 0.0, ""))
                     if coach_id:
                         svals = sorted(norm.values(), reverse=True)
@@ -1045,6 +1153,10 @@ FEATURES = [
     "pre_gp",
     "pre_early_w",
     "prev_avg",
+    "prev_gp",
+    "prev_lag",
+    "career_mpg",
+    "draft_number",
     "played_other",
     "base_role",
     "has_report",
@@ -1134,6 +1246,7 @@ def run_walk_forward(df: pd.DataFrame) -> pd.DataFrame:
         )
         clf_play.fit(X_tr, df.loc[tr, "actual_played"].values)
         p_play = np.asarray(clf_play.predict_proba(X_te))[:, 1]
+        p_play = np.where(df.loc[te, "st_out"].to_numpy() == 1, 0.0, p_play)
 
         tr_pos = tr & (df["actual_played"] == 1)
         reg_min = lgb.LGBMRegressor(
@@ -1181,7 +1294,7 @@ def run_walk_forward(df: pd.DataFrame) -> pd.DataFrame:
             pids = grp["player_id"].values
             pp = grp["p_play"].values
             cm = grp["cond_min"].values
-            w_t30 = np.where(pp < 0.04, 0.0, (pp**1.15) * cm)
+            w_t30 = np.where(pp < 0.04, 0.0, pp * cm)
             alloc_t30[idxs] = alloc_group_240(pids, w_t30)
         df.loc[te, "min_t30"] = alloc_t30
         n_g = int(df.loc[te, "game_id"].nunique())
@@ -1243,7 +1356,37 @@ def build_minutes(cfg: BuildConfig) -> None:
             "st_out",
             "st_doubtful",
             "st_questionable",
+            "st_probable",
+            "st_available",
+            "st_unlisted",
             "has_report",
+            "sev_gleague",
+            "sev_minor",
+            "sev_major",
+            "sev_illness",
+            "sev_rest",
+            "sev_personal",
+            "missed_streak",
+            "days_since",
+            "act3",
+            "act10",
+            "act25",
+            "st5",
+            "st15",
+            "ewma_u3",
+            "ewma_u10",
+            "pre_uncond",
+            "pre_avg",
+            "pre_gp",
+            "two_way",
+            "draft_number",
+            "career_mpg",
+            "base_role",
+            "rest_days",
+            "is_b2b",
+            "is_3in4",
+            "age",
+            "pos_group",
         ]
     ]
     out_p = cfg.out / "minutes_v2_2027.parquet"

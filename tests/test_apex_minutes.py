@@ -74,3 +74,130 @@ def test_t30_allocation_closes_and_caps() -> None:
     assert result.sum() == pytest.approx(240.0)
     assert result.max() <= 48.0
     assert result[-1] == 0.0
+
+
+def test_april_exclusion_and_two_year_returning_star_prior() -> None:
+    # Season 2025: 10 games in Nov (star pid=10 plays 34m), 4 games in Apr (star rests, scrub pid=19 plays 34m)
+    # Season 2026: 10 games in Nov (star pid=10 misses whole season)
+    # Season 2027 Opening Night: star pid=10 returns -> should get prev_avg=34*0.92, prev_lag=2, missed_streak=0!
+    games_rows = []
+    box_rows = []
+    ctx_rows = []
+    shared: dict[tuple[str, int], dict[int, float]] = {}
+
+    def _add_game(gid: str, gdate: str, s_end: int, home_mins: dict[int, float]) -> None:
+        games_rows.append(
+            dict(
+                game_id=gid,
+                game_date=pd.Timestamp(gdate),
+                season_end=s_end,
+                seg="regular",
+                home_team_id=10,
+                away_team_id=20,
+            )
+        )
+        for t in (10, 20):
+            ctx_rows.append(
+                dict(
+                    game_id=gid,
+                    team_id=t,
+                    rest_days=2,
+                    b2b=False,
+                    three_in_four=False,
+                    conference_seed=4,
+                    eliminated_by_wins_bound=False,
+                    head_coach_id=100,
+                )
+            )
+            mins_d = home_mins if t == 10 else {20 + k: 30.0 for k in range(8)}
+            shared[gid, t] = mins_d
+            for pid, m in mins_d.items():
+                box_rows.append(dict(game_id=gid, team_id=t, player_id=pid, minutes=m))
+
+    for i in range(10):
+        _add_game(
+            f"0022400{i:03d}",
+            f"2024-11-{10 + i:02d}",
+            2025,
+            {10: 34.0, 11: 30.0, 12: 30.0, 13: 30.0, 14: 30.0, 15: 30.0, 16: 30.0, 17: 26.0},
+        )
+    for i in range(4):
+        _add_game(
+            f"0022401{i:03d}",
+            f"2025-04-{1 + i:02d}",
+            2025,
+            {19: 34.0, 11: 30.0, 12: 30.0, 13: 30.0, 14: 30.0, 15: 30.0, 16: 30.0, 17: 26.0},
+        )
+    for i in range(10):
+        _add_game(
+            f"0022500{i:03d}",
+            f"2025-11-{10 + i:02d}",
+            2026,
+            {18: 34.0, 11: 30.0, 12: 30.0, 13: 30.0, 14: 30.0, 15: 30.0, 16: 30.0, 17: 26.0},
+        )
+    _add_game(
+        "0022600001",
+        "2026-10-20",
+        2027,
+        {10: 34.0, 11: 30.0, 12: 30.0, 13: 30.0, 14: 30.0, 15: 30.0, 16: 30.0, 17: 26.0},
+    )
+
+    data = {name: pd.DataFrame() for name in ("app", "inj", "contracts", "birth", "picks")}
+    data.update(
+        games=pd.DataFrame(games_rows),
+        box=pd.DataFrame(box_rows),
+        ctx=pd.DataFrame(ctx_rows),
+        pidx=pd.DataFrame([dict(player_id=10, position="G", height_in=77.0, draft_number=12.0)]),
+        reported_teams=pd.DataFrame(columns=["game_id", "team_id"]),
+    )
+    panel = build_feature_panel(data, shared, frozenset())
+    star27 = panel[(panel["game_id"] == "0022600001") & (panel["player_id"] == 10)].iloc[0]
+    assert star27["prev_avg"] == pytest.approx(34.0 * 0.92)
+    assert star27["prev_lag"] == pytest.approx(2.0)
+    assert star27["missed_streak"] == pytest.approx(0.0)
+    assert star27["draft_number"] == pytest.approx(12.0)
+
+
+def test_newcomers_players_without_draft_column_merges_draft_parquet(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from datetime import date
+    from pathlib import Path
+
+    import duckdb
+
+    from bil.models.apex_upstream.config import BuildConfig
+    from bil.models.apex_upstream.minutes import _load_players_with_draft
+
+    root = Path(str(tmp_path))
+    enrich_dir = root / "data/processed/nba-enrich-v2"
+    enrich_dir.mkdir(parents=True)
+    pd.DataFrame(
+        [{"player_id": 1, "position": "G", "height_in": 76.0, "draft_number": 5.0}]
+    ).to_parquet(enrich_dir / "player_index.parquet", index=False)
+
+    newcomers = root / "newcomers"
+    newcomers.mkdir()
+    # Intentionally omit draft_number from players.parquet (matching live m15-newcomers-2027-v1!)
+    pd.DataFrame([{"player_id": 2, "position": "F", "height_in": 80.0}]).to_parquet(
+        newcomers / "players.parquet", index=False
+    )
+    pd.DataFrame([{"draft_year": 2026, "player_id": 2, "overall_pick": 1}]).to_parquet(
+        newcomers / "draft.parquet", index=False
+    )
+
+    cfg = BuildConfig(
+        root=root,
+        refresh=root,
+        out=root / "out",
+        snapshots=root,
+        panels=root,
+        ft_dir=None,
+        day=date(2026, 12, 30),
+        standins=frozenset(),
+        newcomers=newcomers,
+    )
+    con = duckdb.connect()
+    pidx = _load_players_with_draft(con, cfg).set_index("player_id")
+    assert pidx.loc[1, "draft_number"] == pytest.approx(5.0)
+    assert pidx.loc[2, "draft_number"] == pytest.approx(1.0)
