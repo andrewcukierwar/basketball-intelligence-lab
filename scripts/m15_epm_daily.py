@@ -32,7 +32,8 @@ from bil.models import epm_daily as ed
 
 HOME = 2.5  # points per 100 a home team scores beyond a visitor
 CARRIED = 8.0  # games the last season's end counts in a team's rating
-HALF, SUMMER, PULL = 190.0, 66.5, (4700.0, 5000.0)
+HALF, SUMMER = 220.0, 0.0  # days; a summer counts like any other time
+PULL = (0.02, 0.0225)  # a share of all faded possessions
 TAUGHT = range(2018, 2027)  # seasons whose exports teach; 2026-27 is the test
 STEADY = range(2015, 2020)  # seasons that give the league's fixed numbers
 FOLDS = 5

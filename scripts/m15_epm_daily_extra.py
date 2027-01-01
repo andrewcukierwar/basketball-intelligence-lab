@@ -34,6 +34,7 @@ SEATS = [f"{s}_player_{i}" for s in ("off", "def") for i in range(1, 6)]
 FREE, THREE = 0.76, 1.065
 OFF = 4  # points a game's possessions may miss of the box score; technical free throws are left out
 ASTRAY, BETTER = 1.5, 0.7  # points of plus-minus a player may miss by; a new version's share of it
+TWICE = 2005  # the last season in which every and-one counts as two possessions
 LINES = ("idx", "ft", "base", "off", "defn")  # a panel's columns with one row per lineup
 
 
@@ -101,19 +102,135 @@ def panel(files: list[Path], games: list[int], regular: bool | None = None) -> P
     y = np.column_stack(
         [actual, plain, (actual + plain) / 2, actual - tov - reb - ft, tov, reb, ft]
     )
-    # A possession with substitutions is shared by its lineups, by time or else by plays
-    left = seconds(d.clock)
-    gone = np.r_[-np.diff(left), 0.0]
-    gone = np.where(np.r_[of[1:] == of[:-1], False], np.maximum(gone, 0), 0) + 1e-3
-    change = first | np.r_[True, (np.diff(seat, axis=0) != 0).any(1)]
-    part = np.cumsum(change) - 1
-    held = np.bincount(part, gone)
-    idx = of[change]
+    # The five on the floor when it was decided hold all of a possession: at its last shot, turnover
+    # or rebound, and for free throws at the foul, which shares their clock
+    last = np.r_[np.flatnonzero(first)[1:], len(d)] - 1
+    clock = seconds(d.clock)
+    act = np.flatnonzero((free | made | missed) & side)
+    change = ~first & np.r_[False, (np.diff(seat, axis=0) != 0).any(1)]
+    shot = np.full(n, -1)
+    shot[of[act]] = act
+    thrown = (shot >= 0) & free[shot]
+    same = np.r_[False, (np.diff(clock) == 0) & (np.diff(of) == 0)]
+    opens_clock = np.maximum.accumulate(np.where(same, 0, np.arange(len(d))))
+    line = np.where(thrown, opens_clock[shot], last)
     return {
-        "gid": g, "reg": reg, "ctx": ctx, "ot": ot, "dt": dt, "idx": idx,
-        "base": held / np.bincount(idx, held)[idx], "Y": y,
-        "off": seat[change][:, :5], "defn": seat[change][:, 5:],
+        "gid": g, "reg": reg, "ctx": ctx, "ot": ot, "dt": dt, "idx": np.arange(n),
+        "base": np.ones(n), "Y": y, "off": seat[line][:, :5], "defn": seat[line][:, 5:],
+        "split": np.bincount(of, change, n) > 0,
     }  # fmt: skip
+
+
+def decided(p: Panel, folder: Path) -> Panel:
+    """Each possession held by the five on the floor when it was decided, by the canonical tables.
+
+    Possessions that do not pair one to one within their game keep the lineups they had."""
+    gid = p["gid"].astype(np.int64)
+    n = len(gid)
+    q = duckdb.sql(f"""WITH v AS (SELECT DISTINCT ON (game_id, seq) game_id, seq, period, elapsed_ms
+                FROM '{folder}/event.parquet'),
+            f AS (SELECT game_id, period, elapsed_ms, min(seq) opens
+                FROM '{folder}/event.parquet' GROUP BY ALL),
+            c AS (SELECT game_id, possession_seq, arg_max(credited_stint_seq, seq) stint
+                FROM '{folder}/score_allocation.parquet'
+                WHERE possession_reason = 'control_possession' GROUP BY ALL)
+        SELECT p.game_id::BIGINT g, p.offense_team_id::BIGINT ot, c.stint,
+            CASE WHEN p.end_reason = 'final_free_throw' THEN coalesce(f.opens, p.end_seq)
+                ELSE p.end_seq END AS seq
+        FROM '{folder}/possession.parquet' p
+        LEFT JOIN v ON v.game_id = p.game_id AND v.seq = p.end_seq
+        LEFT JOIN f ON f.game_id = v.game_id AND f.period = v.period AND f.elapsed_ms = v.elapsed_ms
+        LEFT JOIN c ON c.game_id = p.game_id AND c.possession_seq = p.possession_seq
+        WHERE p.status = 'accepted' ORDER BY g, p.possession_seq""").df()
+    s = duckdb.sql(f"""SELECT s.game_id::BIGINT g, s.stint_seq, any_value(s.start_seq) opens,
+            any_value(h.team_id)::BIGINT home, any_value(h.player_ids) a, any_value(w.player_ids) b
+        FROM '{folder}/stint.parquet' s
+        JOIN '{folder}/lineup.parquet' h
+            ON h.game_id = s.game_id AND h.lineup_id = s.home_lineup_id
+        JOIN '{folder}/lineup.parquet' w
+            ON w.game_id = s.game_id AND w.lineup_id = s.away_lineup_id
+        GROUP BY 1, 2 ORDER BY 1, 3""").df()
+    order = np.argsort(gid, kind="stable")
+    mine = pd.DataFrame({"g": gid[order], "row": order})
+    for t in (mine, q):
+        t["nth"], t["size"] = t.groupby("g").cumcount(), t.groupby("g").g.transform("size")
+    q = q.merge(mine, on=["g", "nth", "size"])
+    alike = pd.Series(p["ot"][q.row] == q.ot.to_numpy()).groupby(q.g.to_numpy()).transform("all")
+    q = q[alike.to_numpy()]
+    starts = s.g.to_numpy(np.int64) * 1_000_000 + s.opens.to_numpy(np.int64)
+    at = np.searchsorted(starts, q.g.to_numpy(np.int64) * 1_000_000 + q.seq.to_numpy(np.int64), side="right") - 1  # fmt: skip
+    told = pd.Series(np.arange(len(s)), index=pd.MultiIndex.from_arrays([s.g, s.stint_seq]))
+    given = told.reindex(pd.MultiIndex.from_arrays([q.g, q.stint.fillna(-1).astype(int)])).to_numpy()  # fmt: skip
+    at = np.where(np.isnan(given), at, np.nan_to_num(given)).astype(int)
+    good = (at >= 0) & (s.g.to_numpy()[at] == q.g.to_numpy())
+    q, at = q[good], at[good]
+    a, b = (np.array([list(map(int, k)) for k in s[c]], np.int64) for c in ("a", "b"))
+    home = (s.home.to_numpy()[at] == q.ot.to_numpy())[:, None]
+    row = q.row.to_numpy()
+    # A lineup that held the floor all along stays
+    lone = np.bincount(p["idx"], minlength=n)[row] == 1
+    first = np.searchsorted(p["idx"], row)
+    off, dfn = np.where(home, a[at], b[at]), np.where(home, b[at], a[at])
+    off = np.where(lone[:, None], p["off"][first], off)
+    dfn = np.where(lone[:, None], p["defn"][first], dfn)
+    keep = ~np.isin(p["idx"], row)
+    idx = np.r_[p["idx"][keep], row]
+    order = np.argsort(idx, kind="stable")
+    base = np.r_[p["base"][keep], np.ones(len(row))][order]
+    lines = {"idx": idx, "off": np.r_[p["off"][keep], off], "defn": np.r_[p["defn"][keep], dfn]}
+    return (
+        p | {k: v[order].astype(p[k].dtype) for k, v in lines.items()} | {"base": base, "ft": base}
+    )
+
+
+def late_tables(split: Path, folder: Path) -> Path:
+    """The live season's ledgers in the layout of the canonical tables that ``decided`` reads."""
+    folder.mkdir(parents=True, exist_ok=True)
+    tables = {
+        "event": "SELECT '' game_id, 0 seq, 0 period, 0 elapsed_ms WHERE false",
+        "possession": f"""SELECT game_id, possession_seq, max(end_seq) end_seq, 'accepted' status,
+            any_value(offense_team_id) offense_team_id, 'other' end_reason
+            FROM '{split}/possession_segment.parquet' GROUP BY ALL""",
+        "score_allocation": f"""SELECT game_id, possession_seq, seq, credited_stint_seq,
+                possession_reason FROM '{split}/score_ledger.parquet'
+            UNION ALL SELECT game_id, possession_seq, seq, stint_seq, 'control_possession'
+            FROM '{split}/attempt_ledger.parquet' WHERE shot_class = 'ft' AND points_delta = 0""",
+        "stint": f"SELECT * FROM '{split}/stint_ledger.parquet'",
+        "lineup": f"""SELECT game_id, home_lineup_id lineup_id, home_players player_ids,
+                split_part(home_lineup_id, ':', 1) team_id FROM '{split}/stint_ledger.parquet'
+            UNION SELECT game_id, away_lineup_id, away_players, split_part(away_lineup_id, ':', 1)
+            FROM '{split}/stint_ledger.parquet'""",
+    }
+    for name, query in tables.items():
+        duckdb.sql(f"COPY ({query}) TO '{folder}/{name}.parquet'")
+    return folder
+
+
+def and_ones(y: np.ndarray) -> np.ndarray:
+    """Possessions with a basket and its free throw, told from the pieces of their points."""
+    points, tov, reb, ft = (y[:, k].astype(float) / 100 for k in (0, 4, 5, 6))
+    chances = reb / 1.1 + 1 - (tov < -0.5)
+    thrown = np.full(len(y), -1)
+    for k in range(12):
+        shots = chances - 0.44 * k
+        fits = (np.abs(shots - np.round(shots)) < 0.006) & (shots > -0.01) & (thrown < 0)
+        thrown[fits] = k
+    shots, made = np.round(chances - 0.44 * thrown), np.round(ft + 0.484 * thrown)
+    out: np.ndarray = (points - made > 1.5) & np.isin(thrown, (1, 3)) & (shots >= 1)
+    return out
+
+
+def twice(p: Panel, split: np.ndarray, season: int) -> Panel:
+    """And-ones that count as two possessions, the basket and the free throw, sharing their points.
+
+    EPM's moves say: all of them through 2004-05; since then only those during which somebody was
+    substituted, ``split``."""
+    k = and_ones(p["Y"]) & (split | (season <= TWICE))
+    p = p | {"Y": p["Y"] / np.where(k, 2, 1)[:, None].astype(p["Y"].dtype)}
+    line = k[p["idx"]]
+    place = np.cumsum(k) - 1
+    more = {c: v[line] if c in LINES else v[k] for c, v in p.items()}
+    return extended(p, more | {"idx": place[p["idx"][line]]})
 
 
 def _home(d: pd.DataFrame, value: np.ndarray, scored: np.ndarray) -> dict[int, int]:
@@ -178,7 +295,8 @@ def without(p: Panel, games: list[int]) -> Panel:
 def possessions(src: dict[str, Any], extra: Path) -> None:
     """Season panels with the games of ``games.json``. ``late_panel`` replaces this season's.
 
-    Games the panels lack or have broken are built again as well, if that comes closer."""
+    Games the panels lack or have broken are built again as well, if that comes closer. ``canonical``
+    names the tables that say who decided a season's possessions."""
     box = points(src["rows"])
     plus = official(src["box"])
     folder = extra / "panels"
@@ -191,7 +309,13 @@ def possessions(src: dict[str, Any], extra: Path) -> None:
         path = Path(src["late_panel"]) if y == inputs.LAST - 1 else path
         with np.load(path) as z:
             old = {k: z[k] for k in z.files}
+        old["split"] = np.bincount(old["idx"], minlength=len(old["gid"])) > 1
         have = set(np.unique(old["gid"]).tolist())
+        tables = src.get("canonical", {}).get(str(y))
+        if y == inputs.LAST - 1 and "late_split" in src:
+            tables = late_tables(Path(src["late_split"]), extra / "late")
+        if tables:
+            old = decided(old, Path(tables))
         plays = extra.parent / "pbp" / f"nba_play_by_play_{y + 1}.parquet"
         games = [g for g in wanted if 2000 + g // 100_000 % 100 == y and g not in have]
         bad = broken(old, box, y) if plays.exists() else []
@@ -199,7 +323,7 @@ def possessions(src: dict[str, Any], extra: Path) -> None:
         astray = astray[astray > ASTRAY].drop(bad, errors="ignore")
         bad += astray.index.tolist() if plays.exists() else []
         if not games and not bad:
-            (folder / f"{y}.npz").symlink_to(path)
+            np.savez(folder / f"{y}.npz", **twice(old, old["split"], y + 1))  # type: ignore[arg-type]
             continue
         new = panel([plays], games + bad)
         total = pd.Series(new["Y"][:, 0] / 100).groupby(new["gid"]).sum()
@@ -210,7 +334,8 @@ def possessions(src: dict[str, Any], extra: Path) -> None:
         old = without(old, fine)
         new["day"] = np.array([dates[g] + inputs.EPOCH for g in new["gid"].tolist()])
         new["ft"] = new["base"]
-        np.savez(folder / f"{y}.npz", **extended(old, new))  # type: ignore[arg-type]
+        whole = extended(old, new)
+        np.savez(folder / f"{y}.npz", **twice(whole, whole["split"], y + 1))  # type: ignore[arg-type]
         print(y, len(games), "games and", len(fine), "of", len(bad), "missing or broken ones,", len(new["gid"]), "possessions", flush=True)  # fmt: skip
 
 

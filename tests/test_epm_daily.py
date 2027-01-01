@@ -89,7 +89,7 @@ def equations():  # type: ignore[no-untyped-def]
 def test_pulls_reproduce_the_ratings() -> None:
     g, right = equations()
     prior = np.random.default_rng(3).normal(size=(14, 2))
-    pull = (300.0, 500.0)
+    pull = (0.3, 0.5)
     whole = ed.ratings(g, right, prior, pull)
     seen = np.array([1, 4, 11])
     share, data = ed.pulls(g, right, seen, pull)
@@ -97,17 +97,29 @@ def test_pulls_reproduce_the_ratings() -> None:
     np.testing.assert_allclose(got, np.r_[whole[seen, 0], whole[seen, 1]], atol=1e-9)
 
 
-def test_without_possessions_the_rating_is_the_prior() -> None:
+def test_players_nobody_has_seen_hold_their_prior() -> None:
     size = WIDE + 6
     prior = np.arange(6.0).reshape(3, 2)
-    got = ed.ratings(np.zeros((size, size)), np.zeros((size, 2)), prior, (300.0, 500.0))
-    np.testing.assert_allclose(got, prior)
+    g = np.zeros((size, size))
+    g[ed.CONTEXT, ed.CONTEXT] = 100  # others' possessions
+    np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
+    g[:] = 0  # nor anybody else
+    np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
+
+
+def test_the_pull_grows_with_all_possessions() -> None:
+    g, right = equations()
+    prior = np.random.default_rng(3).normal(size=(14, 2))
+    once = ed.ratings(g, right, prior, (0.3, 0.5))
+    # Twice the possessions with the same results say the same
+    np.testing.assert_allclose(ed.ratings(2 * g, 2 * right, prior, (0.3, 0.5)), once, atol=1e-4)
+    assert ed.penalty(g, (0.3, 0.5))[WIDE] == pytest.approx(0.3 * g[ed.CONTEXT, ed.CONTEXT])
 
 
 def test_the_priors_weights_are_recovered_from_ratings() -> None:
     g, right = equations()
     rng = np.random.default_rng(4)
-    pull = (300.0, 500.0)
+    pull = (0.3, 0.5)
     share, _ = ed.pulls(g, right, np.arange(14), pull)
     a, b = np.array([1.0, -2.0, 0.5]), np.array([0.3, 0.8, -1.0])
     parts = []
