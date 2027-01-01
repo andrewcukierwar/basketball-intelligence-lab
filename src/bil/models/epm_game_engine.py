@@ -246,18 +246,24 @@ def bench_trim_team_minutes_240(
     raw_weights: FloatArray,
     fallback_col: str = "min_t30",
     *,
-    tau: float = 12.0,
-    cap_minutes: float = 42.0,
+    tau: float = 6.0,
+    cap_minutes: float = 35.0,
+    playoff_cap_minutes: float = 42.0,
+    starter_protect: float = 0.5,
     eligible_mask: NDArray[np.bool_] | None = None,
 ) -> FloatArray:
     """Allocate 240.0 team minutes per (game, team_id) by trimming overflow from the bench first.
 
-    When a team's eligible projected minutes sum above 240.0, subtracts ``cut * exp(-x / tau)``
-    via bisection so deep-bench depth does not proportionally cannibalize star/starter minutes.
-    When at or below 240.0, scales up via water-filling under ``cap_minutes`` (relaxing up to
-    48.0 when 5 eligible or positive-weight players remain). Preserves hard eligibility exclusions
-    throughout every primary and fallback path.
+    When a team's eligible projected minutes sum above 240.0, subtracts
+    ``cut * exp(-x / tau) * (1 - starter_protect * p_start)`` via bisection so deep-bench depth
+    and non-starters absorb overflow before starters. Enforces ``cap_minutes`` in regular-season
+    games (default ``35.0``) and ``playoff_cap_minutes`` (default ``42.0``) when ``is_po == 1``
+    is present, relaxing up to 48.0 only when fewer than ``ceil(240 / cap)`` eligible or
+    positive-weight players remain. Preserves hard eligibility exclusions throughout every
+    primary and fallback path.
     """
+    if not (0.0 <= starter_protect <= 0.9):
+        raise ValueError(f"starter_protect must be in [0.0, 0.9], got {starter_protect}")
     w = np.asarray(raw_weights, dtype=np.float64)
     if len(w) != len(df):
         raise ValueError("raw_weights length does not match df")
@@ -272,6 +278,15 @@ def bench_trim_team_minutes_240(
         elig = np.asarray(eligible_mask, dtype=np.bool_)
         if len(elig) != len(df):
             raise ValueError("eligible_mask length does not match df")
+    if "p_start" in df.columns and starter_protect > 0.0:
+        p_start = np.clip(df["p_start"].fillna(0.0).to_numpy(dtype=np.float64), 0.0, 1.0)
+    else:
+        p_start = np.zeros(len(df), dtype=np.float64)
+    is_po = (
+        (df["is_po"].fillna(0).to_numpy() == 1)
+        if "is_po" in df.columns
+        else np.zeros(len(df), dtype=np.bool_)
+    )
 
     out = np.zeros(len(df), dtype=np.float64)
     for (gid, tid), idx in df.groupby(["game", "team_id"], sort=False).indices.items():
@@ -282,12 +297,15 @@ def bench_trim_team_minutes_240(
                 f"Infeasible eligible roster for game={gid}, team={tid}: "
                 f"{n_elig} eligible players cannot reach 240.0 minutes under 48.0 cap"
             )
-        eff_cap = max(cap_minutes, 240.0 / float(n_elig))
+        base_cap = playoff_cap_minutes if bool(is_po[idx[0]]) else cap_minutes
+        eff_cap = max(base_cap, 240.0 / float(n_elig))
         x = np.where(e_sub, np.maximum(w[idx], 0.0), 0.0)
         if float(x.sum()) > 240.0:
-            bench = np.exp(-x / tau)
-            lo, hi = 0.0, 48.0
-            for _ in range(36):
+            bench = np.exp(-x / tau) * (1.0 - starter_protect * p_start[idx])
+            pos_b = x > 1e-9
+            hi = float(np.max(x[pos_b] / np.maximum(bench[pos_b], 1e-12))) if pos_b.any() else 48.0
+            lo = 0.0
+            for _ in range(44):
                 mid = 0.5 * (lo + hi)
                 if float(np.maximum(x - mid * bench, 0.0).sum()) > 240.0:
                     lo = mid

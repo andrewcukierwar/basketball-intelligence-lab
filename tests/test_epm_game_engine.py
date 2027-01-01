@@ -466,3 +466,35 @@ def test_t0_rescore_lineups_and_unchanged_game_parity() -> None:
     # Unchanged game 20202 preserves exact T-30 parity
     assert np.allclose(g2["min_v3_t0"].to_numpy(), g2["min_v3"].to_numpy())
     assert np.allclose(g2["p_play_v3_t0"].to_numpy(), g2["p_play_v3"].to_numpy())
+
+
+def test_bench_trim_regular_season_vs_playoff_cap_and_starter_protection() -> None:
+    """Verify RS 35m vs PO 42m caps and p_start-weighted starter protection."""
+    # 8 healthy players on an injury-depleted roster summing to 200 (< 240) -> scales up to cap
+    raw_short = np.array([34.0, 34.0, 34.0, 30.0, 26.0, 18.0, 14.0, 10.0])
+    df_rs = pd.DataFrame(
+        {"game": [1] * 8, "team_id": [10] * 8, "min_t30": np.full(8, 30.0), "is_po": [0] * 8}
+    )
+    df_po = df_rs.assign(is_po=1)
+    out_rs = bench_trim_team_minutes_240(df_rs, raw_short)
+    out_po = bench_trim_team_minutes_240(df_po, raw_short)
+    assert np.isclose(out_rs.sum(), 240.0)
+    assert np.isclose(out_po.sum(), 240.0)
+    assert out_rs.max() <= 35.0 + 1e-8
+    assert out_po[0] > 38.0  # Playoff cap allows > 35m
+    assert out_po.max() <= 42.0 + 1e-8
+
+    # Overflow (> 240): two players with identical raw=26.0, one starter (p_start=0.95) and one
+    # bench (p_start=0.05) -> starter retains strictly more minutes under starter_protect=0.5.
+    raw_over = np.array([26.0, 26.0, 26.0, 26.0, 26.0, 26.0, 26.0, 26.0, 26.0, 26.0, 26.0])
+    df_over = pd.DataFrame(
+        {
+            "game": [1] * 11,
+            "team_id": [10] * 11,
+            "min_t30": np.full(11, 21.8),
+            "p_start": [0.95, 0.95, 0.95, 0.95, 0.95, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05],
+        }
+    )
+    out_over = bench_trim_team_minutes_240(df_over, raw_over, tau=6.0, starter_protect=0.5)
+    assert np.isclose(out_over.sum(), 240.0)
+    assert out_over[0] > out_over[5] + 1.0
