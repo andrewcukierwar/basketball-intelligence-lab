@@ -103,6 +103,8 @@ def test_players_nobody_has_seen_hold_their_prior() -> None:
     g = np.zeros((size, size))
     g[ed.CONTEXT, ed.CONTEXT] = 100  # others' possessions
     np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
+    g[:] = 0  # nor anybody else
+    np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
 
 
 def test_the_pull_grows_with_all_possessions() -> None:

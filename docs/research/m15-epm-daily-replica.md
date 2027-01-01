@@ -1,10 +1,10 @@
 # The daily EPM replica (#1047)
 
-**The replica agrees with EPM's total rating at r 0.994 on 2026–27, a season whose ratings taught it nothing, and is typically 0.34 points per 100 away. The [second version](../agent-runs/2026-12-30-m15-epm-daily-replica-2.md) had 0.993 and 0.36, the [first](../agent-runs/2026-12-30-m15-epm-daily-replica.md) 0.991 and 0.40, the [replica before](m15-epm-fidelity.md) 0.972 and 0.71. Changes between listings are clearly closer: 0.91 instead of 0.85 from one to the next.** It is not an exact copy: 89% of ratings of players with 15 or more minutes are within half a point, 0.9% are more than a point away and the largest miss of any player is 2.1. D&T's coefficients and tracking inputs are not public. We cannot say how much closer one could get.
+**The replica agrees with EPM's total rating at r 0.994 on 2026–27, a season whose ratings taught it nothing, and is typically 0.33 points per 100 away (0.34 in the [third version](../agent-runs/2026-12-31-m15-epm-daily-replica-3.md), 0.36 in the [second](../agent-runs/2026-12-30-m15-epm-daily-replica-2.md), 0.40 in the [first](../agent-runs/2026-12-30-m15-epm-daily-replica.md), 0.71 in the [replica before](m15-epm-fidelity.md)).** It is not an exact copy: 91% of ratings of players with 15 or more minutes are within half a point, 0.7% are more than a point away and the largest miss of any player is 2.0. This fourth version learned from the oldest exports how EPM's possession regression counts. That step now seems to be nearly the same as EPM's. What is left is mostly in the prior, whose coefficients and tracking inputs D&T does not publish. We cannot say how much closer one could get.
 
 Evidence: **Experimental**, retrospective. Likeness to the exports was the goal; game forecasts were not tested. Nothing is adopted. EPM values are from [Dunks & Threes](https://dunksandthrees.com), private exports, non-commercial, aggregates only. No market data was read, and no margin of 2024–26 was scored.
 
-**What the exports were used for ([ADR-0149](../DECISIONS.md)).** The exports of 2017–18 to 2025–26 are labels: they fit the weights of the 15 skills and of the prior, and chose inputs and settings. Every rating is then made from our own data, for any date, with two things read from the exports: which team lists a player that day, and, for the level of offense in 2026–27, the league averages of the two seasons before.
+**What the exports were used for ([ADR-0149](../DECISIONS.md)).** The exports of 2017–18 to 2025–26 are labels: they fit the weights of the 15 skills and of the prior, and chose inputs and settings. Those of 1997–98 to 2005–06 teach no weight, but they led to the rules of the possession regression below. Every rating is then made from our own data, for any date, with two things read from the exports: which team lists a player that day, and, for the level of offense in 2026–27, the league averages of the two seasons before.
 
 ## How it works
 
@@ -12,9 +12,9 @@ Evidence: **Experimental**, retrospective. Likeness to the exports was the goal;
 |---|---|---|
 | 1. Skills | Fifteen projections from twelve memories each, with the opponents, venues and playoffs behind the record, plus age, size, draft, experience, minutes, tonight's venue and opponent. Points and true shooting are then read off the other skills | Documented idea, fitted weights |
 | 2. Prior | One set of weights for all seasons plus a small change for each season that teaches. A listed part (45 inputs on offense, 52 on defense) and a wide part of about 1,000 under a penalty: skills bent and multiplied, every play-by-play, tracking, hustle and box count at three memories, and the skills of opponents, teammates and matchup partners | Documented idea; the inputs are ours |
-| 3. Possession regression | One solve per date over this season and the eight before. Offense learns from points, defense from points with shooting luck removed. Half-life 190 days; a summer counts 66 days less | Documented idea, inferred settings |
+| 3. Possession regression | One solve per date over this season and the eight before. Offense learns from points, defense from points with shooting luck removed. A possession belongs to the five on the floor when it was decided. The penalty is a share of all possessions in the fit. Half-life 220 days | Documented idea, inferred rules and settings |
 
-Opponents' and teammates' strength comes from the replica's own ratings, in two rounds. Without it the total miss is 0.39 instead of 0.32 on 2017–26. Taking EPM's own ratings for it instead gives the same 0.32, so nothing is left to gain there.
+Opponents' and teammates' strength comes from the replica's own ratings, in two rounds. Without it the total miss is 0.38 instead of 0.30 on 2017–26. In the third version, EPM's own ratings in their place gave the same miss as ours, so nothing was left to gain there.
 
 ## Agreement
 
@@ -22,27 +22,40 @@ Weighted by EPM's minutes, all listed players on every date from October 17, 201
 
 | | Offense r | Defense r | Total r | Miss | SD |
 |---|---|---|---|---|---|
-| **2026–27, no rating of it used in any fit** (72 dates) | 0.996 | 0.980 | **0.994** | 0.35 | 0.34 |
-| Its rookies | | | 0.945 (unweighted) | 0.50 | |
-| 2017–26, player left out of the prior's fit | 0.995 | 0.983 | 0.994 | 0.32 | 0.32 |
+| **2026–27, no rating of it used in any fit** (72 dates) | 0.996 | 0.981 | **0.994** | 0.34 | 0.33 |
+| Its rookies | | | 0.947 (unweighted) | 0.48 | |
+| 2017–26, player left out of the prior's fit | 0.996 | 0.984 | 0.994 | 0.31 | 0.31 |
+| Third version, 2026–27 (72 dates) | 0.996 | 0.980 | 0.994 | 0.35 | 0.34 |
 | Second version, 2026–27 (69 dates) | 0.995 | 0.979 | 0.993 | 0.36 | 0.36 |
 | First version, 2026–27 | 0.993 | 0.977 | 0.991 | 0.41 | 0.40 |
 | Oldest replica, 14 dates of 2026–27 | | | 0.972 | | 0.71 |
 
 - On the last date, 28 of our top 30 are EPM's top 30.
-- **Seasons** range from 0.27 (2023–24) to 0.38 (2017–18). Those with taught seasons on both sides are closest.
+- **Seasons** range from 0.27 (2023–24) to 0.37 (2017–18). Those with taught seasons on both sides are closest.
 - **Skills on 2026–27:** r 0.995 or more for shot volumes, 3P%, rebounds, assists, points and blocks; 0.98 to 0.99 for 2P%, TS%, usage, FT%, turnovers and steals.
 - **"Left out" covers the prior only.** The skill weights, the ratings of opponents and the input lists saw all players of 2017–26. 2026–27 is the clean number, with the exceptions below.
-- **2026–27 has been scored four times:** twice for the second version, once while this one was being built, once for the numbers here. No choice was made on it.
+- **2026–27 has been scored five times:** twice for the second version, twice for the third, once for the numbers here. No choice was made on it.
 
-**Changes** of a player's rating between listings, 2026–27, unweighted r, with the second version in brackets.
+**Changes** of a player's rating between listings, 2026–27, unweighted r, with the third version in brackets.
 
 | Listings apart | Offense | Defense | Total |
 |---|---|---|---|
-| 1 | 0.92 (0.86) | 0.87 (0.84) | 0.91 (0.85) |
-| 5 | 0.95 (0.91) | 0.89 (0.88) | 0.93 (0.89) |
-| 10 | 0.96 (0.93) | 0.91 (0.90) | 0.94 (0.91) |
-| 20 | 0.97 (0.95) | 0.91 (0.91) | 0.95 (0.93) |
+| 1 | 0.93 (0.92) | 0.87 (0.87) | 0.92 (0.91) |
+| 5 | 0.95 (0.95) | 0.90 (0.89) | 0.94 (0.93) |
+| 10 | 0.96 (0.96) | 0.91 (0.91) | 0.94 (0.94) |
+| 20 | 0.97 (0.97) | 0.92 (0.91) | 0.95 (0.95) |
+
+## What the fourth version changed
+
+The exports now reach back to 1997–98. Before tracking, EPM's prior had fewer inputs, so its possession regression shows more clearly. We compared how ratings moved from one listing to the next with what had happened in the games between. Each rule below was found or confirmed on 1997–2006 and then checked on 2017–26. Together they cut the miss of players left out from 0.321 to 0.304 in the last round (offense 0.229 to 0.216, defense 0.234 to 0.224).
+
+- **A possession belongs to the five who decided it,** not to all who shared it. For free throws that is the five at the foul. Separately from EPM, this makes our plus-minus match the official one exactly in 62–69% of player-games instead of 27%.
+- **The penalty grows with the number of possessions in the fit.** A fixed one reacted too much early in a season and too little late, in both eras.
+- **Time fades evenly,** with a half-life of 220 days and no special summer.
+- **No term for the margin late in a game.** Home court, the margin and the playoffs remain.
+- **And-ones.** Through 2004–05 EPM counts a basket and its free throw as two possessions. In 2005–06 it does not. Since 2017–18 it does so only when somebody is substituted in between. We assume that rule for 2006–07 to 2016–17, untested.
+- **Found right as they were:** offense on actual points, defense on points without shooting luck, and the size of the luck adjustment.
+- **Tried without gain:** finer kinds of plays, quarters, substitution timing, starters, other memories. A finer grid of memories for the skills gained about 1% and was left out.
 
 ## What the third version changed
 
@@ -89,7 +102,8 @@ The figures in this section are the first version's, except in its last point.
 - **Playoff opponents** are read from the schedule as played. Before a series ends the next opponent was not always known.
 - **Defense drifts.** Its weights differ from season to season, mostly those of the listed inputs, and we do not know why. A new season cannot learn its own.
 - **Fringe players** can be far off: 408 of 1.15 million ratings of 2017–26 miss by more than 2 points.
-- **Seasons before 2017–18 do not teach.** Their exports arrived on December 31, 2026 and were tried from 2011–12 on. Scored on players left out of four later seasons (2020–21, 2022–23, 2024–25, 2025–26), with each fold's level removed, the total miss rose from 0.35 to 0.37 when 2013–14 to 2016–17 taught too: offense stayed the same, defense went from 0.24 to 0.28. A smaller weight for them only shrank the harm. From 2011–12 on, all 15 skills got worse on 2020–26, from 1% to 23%. Matchups start in 2017–18, hustle in 2016–17 and tracking in 2013–14, which may be why.
+- **The prior.** What EPM's moves leave unexplained points to inputs beyond its displayed skills: the quality of opponents, points on the court, the offense of teammates, rim shots allowed and guarded. We hold versions of all of these in the wide part. We do not know EPM's own.
+- **Seasons before 2017–18 teach no weights.** Their exports arrived on December 31, 2026 and were tried from 2011–12 on. Scored on players left out of four later seasons (2020–21, 2022–23, 2024–25, 2025–26), with each fold's level removed, the total miss rose from 0.35 to 0.37 when 2013–14 to 2016–17 taught too: offense stayed the same, defense went from 0.24 to 0.28. A smaller weight for them only shrank the harm. From 2011–12 on, all 15 skills got worse on 2020–26, from 1% to 23%. Matchups start in 2017–18, hustle in 2016–17 and tracking in 2013–14, which may be why.
 - **Nine seasons of labels may have been recomputed** by D&T with a later version of EPM. The exports do not say.
 
 ## Run it

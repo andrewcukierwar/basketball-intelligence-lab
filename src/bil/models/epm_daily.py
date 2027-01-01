@@ -170,7 +170,8 @@ def penalty(g: Floats, pull: tuple[float, float]) -> Floats:
     share of all possessions in the fit at their present weight."""
     wide = CONTEXT + SEASONS
     n = (len(g) - wide) // 2
-    weight = float(np.diag(g)[CONTEXT:wide].sum())  # each possession has one season's level
+    # Each possession has one season's level
+    weight = max(float(np.diag(g)[CONTEXT:wide].sum()), 1.0)
     held: Floats = np.repeat([1e-3, pull[0] * weight, pull[1] * weight], [wide, n, n])
     return held
 
