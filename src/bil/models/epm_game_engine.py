@@ -27,6 +27,7 @@ from collections.abc import Sequence
 import lightgbm as lgb
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+from catboost import CatBoostClassifier, CatBoostRegressor  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
 FloatArray = NDArray[np.float64]
@@ -69,6 +70,35 @@ MINUTES_V3_FEATURES: tuple[str, ...] = (
     "vac_other_pos_clean",
     "pos_rank_clean",
     "pre_spread_abs",
+)
+
+EXTRA_T30_MINUTES_V3_FEATURES: tuple[str, ...] = (
+    "st_probable",
+    "st_available",
+    "st_unlisted",
+    "sev_gleague",
+    "sev_minor",
+    "sev_major",
+    "sev_illness",
+    "sev_rest",
+    "sev_personal",
+    "missed_streak",
+    "days_since",
+    "act3",
+    "act10",
+    "act25",
+    "st5",
+    "st15",
+    "ewma_u3",
+    "ewma_u10",
+    "pre_uncond",
+    "two_way",
+    "draft_number",
+    "career_mpg",
+    "base_role",
+    "rest_days",
+    "is_b2b",
+    "age",
 )
 
 GAME_ENGINE_CORE_COLS: tuple[str, ...] = (
@@ -496,22 +526,70 @@ def fit_predict_minutes_v3(
     *,
     min_train_season: int = 2017,
     t0_late_scratches: pd.DataFrame | None = None,
+    t0_lineups: pd.DataFrame | None = None,
+    model_type: str = "catboost",
+    seeds: Sequence[int] | None = None,
     seed: int = 42,
+    tau: float = 6.0,
+    p_play_cut: float = 0.10,
 ) -> pd.DataFrame:
-    """Strictly walk-forward LightGBM minutes refiner with proportional 240-min allocation.
+    """Strictly walk-forward CatBoost/LightGBM minutes refiner with bench-first 240-min allocation.
 
-    When ``t0_late_scratches`` is provided, it must contain ONLY incremental status updates
-    published strictly AFTER T-30 and at or before tip (``tip - 30m < published_at <= tip``)
-    with columns ``game, team_id, player_id, t0_status``. Only newly downgraded ``out`` or
-    ``doubtful`` players are adjusted, isolating incremental late injury news without
-    recalibrating unchanged T-30 statuses.
+    Uses ``MINUTES_V3_FEATURES`` plus any columns from ``EXTRA_T30_MINUTES_V3_FEATURES`` present
+    in ``panel``. Defaults to a 3-seed CatBoost ensemble (``seeds=(42, 7, 11)``) with ``tau=6.0``
+    and ``p_play_cut=0.10``; pass ``model_type='lightgbm'`` or explicit ``seeds=(seed,)`` for
+    ablations or fast tests.
+
+    When ``t0_late_scratches`` (strictly ``tip - 30m < seen_at <= tip``) or ``t0_lineups``
+    (strictly ``stamp <= tip`` with ``lu_role in {'starter', 'inactive'}``) is provided, only
+    games with incremental T-0 updates are re-scored by updating availability status and team
+    vacancy features and re-evaluating the already-fitted walk-forward models, preserving hard
+    OUT/inactive exclusions and exact T-30 parity on unchanged games.
     """
+    if model_type not in ("catboost", "lightgbm"):
+        raise ValueError(f"Unsupported model_type: {model_type!r}")
+    use_seeds: tuple[int, ...] = (
+        tuple(seeds)
+        if seeds is not None
+        else ((42, 7, 11) if model_type == "catboost" else (seed,))
+    )
+
     df = panel.copy()
     df["p_play_v3"] = np.nan
     df["cond_min_v3"] = np.nan
     df["min_v3"] = np.nan
+    df["p_play_v3_t0"] = np.nan
+    df["min_v3_t0"] = np.nan
+    df["t0_newly_downgraded"] = 0
+    df["t0_newly_upgraded"] = 0
+    df["t0_confirmed_starters"] = 0
+    df["t0_confirmed_inactives"] = 0
 
-    feat_cols = list(MINUTES_V3_FEATURES)
+    if t0_late_scratches is not None and not t0_late_scratches.empty:
+        df = df.merge(
+            t0_late_scratches[["game", "team_id", "player_id", "t0_status"]].drop_duplicates(
+                ["game", "team_id", "player_id"]
+            ),
+            on=["game", "team_id", "player_id"],
+            how="left",
+        )
+    else:
+        df["t0_status"] = np.nan
+
+    if t0_lineups is not None and not t0_lineups.empty:
+        df = df.merge(
+            t0_lineups[["game", "team_id", "player_id", "lu_role"]].drop_duplicates(
+                ["game", "team_id", "player_id"]
+            ),
+            on=["game", "team_id", "player_id"],
+            how="left",
+        )
+    else:
+        df["lu_role"] = np.nan
+
+    feat_cols = list(MINUTES_V3_FEATURES) + [
+        c for c in EXTRA_T30_MINUTES_V3_FEATURES if c in df.columns
+    ]
     for eval_s in eval_seasons:
         tr = (
             (df["season_end"] >= min_train_season)
@@ -523,101 +601,229 @@ def fit_predict_minutes_v3(
             continue
 
         x_tr = df.loc[tr, feat_cols]
-        x_te = df.loc[te, feat_cols]
-
-        clf = lgb.LGBMClassifier(
-            n_estimators=250,
-            learning_rate=0.04,
-            num_leaves=31,
-            min_child_samples=100,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            reg_lambda=10.0,
-            random_state=seed,
-            n_jobs=4,
-            verbose=-1,
-        )
-        clf.fit(x_tr, df.loc[tr, "actual_played"].to_numpy())
-        pp = np.asarray(clf.predict_proba(x_te), dtype=np.float64)[:, 1]
-        pp = np.where(df.loc[te, "st_out"].to_numpy() == 1, 0.0, pp)
-
+        y_tr_play = df.loc[tr, "actual_played"].to_numpy()
         tr_pos = tr & (df["actual_played"] == 1)
-        reg = lgb.LGBMRegressor(
-            objective="regression",
-            n_estimators=300,
-            learning_rate=0.04,
-            num_leaves=31,
-            min_child_samples=100,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            reg_lambda=10.0,
-            random_state=seed,
-            n_jobs=4,
-            verbose=-1,
-        )
-        reg.fit(df.loc[tr_pos, feat_cols], df.loc[tr_pos, "actual_min"].to_numpy())
-        cm = np.clip(np.asarray(reg.predict(x_te), dtype=np.float64), 0.0, 48.0)
+        x_tr_pos = df.loc[tr_pos, feat_cols]
+        y_tr_min = df.loc[tr_pos, "actual_min"].to_numpy()
+
+        te_sub = df.loc[te].copy()
+        x_te = te_sub[feat_cols]
+        st_out_arr = te_sub["st_out"].to_numpy()
+
+        clfs: list[object] = []
+        regs: list[object] = []
+        pp_acc = np.zeros(len(te_sub), dtype=np.float64)
+        cm_acc = np.zeros(len(te_sub), dtype=np.float64)
+        const_play = len(np.unique(y_tr_play)) < 2
+        const_min = len(np.unique(y_tr_min)) < 2
+        play_fill = float(y_tr_play[0]) if const_play else 0.0
+        min_fill = float(np.clip(y_tr_min[0], 0.0, 48.0)) if const_min else 0.0
+
+        for sd in use_seeds:
+            if model_type == "catboost":
+                clf = CatBoostClassifier(
+                    iterations=450,
+                    learning_rate=0.05,
+                    depth=6,
+                    l2_leaf_reg=10.0,
+                    random_seed=sd,
+                    thread_count=4,
+                    verbose=0,
+                    allow_writing_files=False,
+                )
+                reg = CatBoostRegressor(
+                    iterations=500,
+                    learning_rate=0.05,
+                    depth=6,
+                    l2_leaf_reg=10.0,
+                    random_seed=sd,
+                    thread_count=4,
+                    verbose=0,
+                    allow_writing_files=False,
+                )
+            else:
+                clf = lgb.LGBMClassifier(
+                    n_estimators=250,
+                    learning_rate=0.04,
+                    num_leaves=31,
+                    min_child_samples=100,
+                    subsample=0.8,
+                    colsample_bytree=0.8,
+                    reg_lambda=10.0,
+                    random_state=sd,
+                    n_jobs=4,
+                    verbose=-1,
+                )
+                reg = lgb.LGBMRegressor(
+                    objective="regression",
+                    n_estimators=300,
+                    learning_rate=0.04,
+                    num_leaves=31,
+                    min_child_samples=100,
+                    subsample=0.8,
+                    colsample_bytree=0.8,
+                    reg_lambda=10.0,
+                    random_state=sd,
+                    n_jobs=4,
+                    verbose=-1,
+                )
+            if const_play:
+                pp_acc += play_fill
+                clfs.append(None)
+            else:
+                clf.fit(x_tr, y_tr_play)
+                pp_acc += np.asarray(clf.predict_proba(x_te), dtype=np.float64)[:, 1]
+                clfs.append(clf)
+            if const_min:
+                cm_acc += min_fill
+                regs.append(None)
+            else:
+                reg.fit(x_tr_pos, y_tr_min)
+                cm_acc += np.clip(np.asarray(reg.predict(x_te), dtype=np.float64), 0.0, 48.0)
+                regs.append(reg)
+
+        pp = np.where(st_out_arr == 1, 0.0, pp_acc / float(len(use_seeds)))
+        cm = cm_acc / float(len(use_seeds))
 
         # Blend cond_min toward causal clean_mpg on a team's opening games (exponential decay).
-        clean_raw = df.loc[te, "clean_mpg"].to_numpy(dtype=np.float64)
+        clean_raw = te_sub["clean_mpg"].to_numpy(dtype=np.float64)
         clean_fill = np.where(np.isfinite(clean_raw), clean_raw, cm)
-        before_g = np.maximum(df.loc[te, "team_gnum"].to_numpy(dtype=np.float64) - 1.0, 0.0)
+        before_g = np.maximum(te_sub["team_gnum"].to_numpy(dtype=np.float64) - 1.0, 0.0)
         w_early = 0.5 * np.exp(-before_g / 3.0)
         cm = np.clip((1.0 - w_early) * cm + w_early * clean_fill, 0.0, 48.0)
 
         df.loc[te, "p_play_v3"] = pp
         df.loc[te, "cond_min_v3"] = cm
-        w_prop = np.where(pp < 0.04, 0.0, pp * cm)
-        elig_te = (df.loc[te, "st_out"].to_numpy() == 0).astype(np.bool_)
-        df.loc[te, "min_v3"] = bench_trim_team_minutes_240(
-            df.loc[te], w_prop, eligible_mask=elig_te
-        )
+        w_prop = np.where(pp < p_play_cut, 0.0, pp * cm)
+        elig_te = (st_out_arr == 0).astype(np.bool_)
+        min_v3_te = bench_trim_team_minutes_240(te_sub, w_prop, tau=tau, eligible_mask=elig_te)
+        df.loc[te, "min_v3"] = min_v3_te
 
-    df["p_play_v3_t0"] = df["p_play_v3"]
-    df["min_v3_t0"] = df["min_v3"]
-    df["t0_newly_downgraded"] = 0
-    df["t0_newly_upgraded"] = 0
-    if t0_late_scratches is not None and not t0_late_scratches.empty:
-        df = df.merge(
-            t0_late_scratches[["game", "team_id", "player_id", "t0_status"]].drop_duplicates(
-                ["game", "team_id", "player_id"]
-            ),
-            on=["game", "team_id", "player_id"],
-            how="left",
+        # Strictly incremental T-0 re-scoring on games with post-T-30 status or lineup updates.
+        st = te_sub["t0_status"].fillna("").to_numpy()
+        lu = te_sub["lu_role"].fillna("").to_numpy()
+        is_new_out = ((st == "out") | (lu == "inactive")) & (st_out_arr == 0)
+        is_new_dbt = (
+            (st == "doubtful") & (st_out_arr == 0) & (te_sub["st_doubtful"].to_numpy() == 0)
         )
-        pp_t0 = df["p_play_v3"].to_numpy(dtype=np.float64).copy()
-        st = df["t0_status"].fillna("").to_numpy()
-        st_out_arr = df["st_out"].to_numpy()
-        is_new_out = (st == "out") & (st_out_arr == 0)
-        is_new_dbt = (st == "doubtful") & (st_out_arr == 0) & (df["st_doubtful"].to_numpy() == 0)
         is_new_up = (
             (st == "available")
             & (st_out_arr == 0)
-            & ((df["st_questionable"].to_numpy() == 1) | (df["st_doubtful"].to_numpy() == 1))
-        )
-        df["t0_newly_downgraded"] = (is_new_out | is_new_dbt).astype(np.int64)
-        df["t0_newly_upgraded"] = is_new_up.astype(np.int64)
-        pp_t0 = np.where(
-            is_new_out,
-            0.0,
-            np.where(
-                is_new_dbt,
-                np.minimum(pp_t0, 0.05),
-                np.where(is_new_up, np.maximum(pp_t0, 0.90), pp_t0),
-            ),
-        )
-        df["p_play_v3_t0"] = pp_t0
-        cm_v3 = df["cond_min_v3"].fillna(df["cond_min"]).to_numpy(dtype=np.float64)
-        w_t0 = np.where(pp_t0 < 0.04, 0.0, pp_t0 * cm_v3)
-        elig_t0 = ((st_out_arr == 0) & (~is_new_out)).astype(np.bool_)
-        eval_mask = df["season_end"].isin(eval_seasons)
-        if eval_mask.any():
-            df.loc[eval_mask, "min_v3_t0"] = bench_trim_team_minutes_240(
-                df.loc[eval_mask],
-                w_t0[eval_mask],
-                fallback_col="min_v3",
-                eligible_mask=elig_t0[eval_mask],
+            & (
+                (te_sub["st_questionable"].to_numpy() == 1)
+                | (te_sub["st_doubtful"].to_numpy() == 1)
             )
+        )
+        is_any_avail = (st == "available") & (st_out_arr == 0)
+        if "st_available" in te_sub.columns:
+            is_any_avail = is_any_avail & (te_sub["st_available"].to_numpy() == 0)
+        is_starter = (lu == "starter") & (st_out_arr == 0) & (~is_new_out)
+        is_inact = (lu == "inactive") & (st_out_arr == 0)
+
+        df.loc[te, "t0_newly_downgraded"] = (is_new_out | is_new_dbt).astype(np.int64)
+        df.loc[te, "t0_newly_upgraded"] = is_new_up.astype(np.int64)
+        df.loc[te, "t0_confirmed_starters"] = is_starter.astype(np.int64)
+        df.loc[te, "t0_confirmed_inactives"] = is_inact.astype(np.int64)
+
+        changed_games = set(
+            te_sub.loc[is_new_out | is_new_dbt | is_any_avail | is_starter, "game"].unique()
+        )
+        pp_t0 = pp.copy()
+        cm_t0 = cm.copy()
+        if changed_games:
+            cg_mask = te_sub["game"].isin(changed_games).to_numpy()
+            sub_c = te_sub.loc[cg_mask].copy()
+            st_c = sub_c["t0_status"].fillna("").to_numpy()
+            lu_c = sub_c["lu_role"].fillna("").to_numpy()
+            new_out_c = ((st_c == "out") | (lu_c == "inactive")) & (sub_c["st_out"].to_numpy() == 0)
+            new_dbt_c = (st_c == "doubtful") & (sub_c["st_out"].to_numpy() == 0)
+            new_avail_c = (st_c == "available") & (sub_c["st_out"].to_numpy() == 0)
+            if "st_available" in sub_c.columns:
+                new_avail_c = new_avail_c & (sub_c["st_available"].to_numpy() == 0)
+            sub_c["st_out"] = np.where(new_out_c, 1, sub_c["st_out"])
+            sub_c["st_doubtful"] = np.where(
+                new_out_c | new_avail_c, 0, np.where(new_dbt_c, 1, sub_c["st_doubtful"])
+            )
+            sub_c["st_questionable"] = np.where(
+                new_out_c | new_dbt_c | new_avail_c, 0, sub_c["st_questionable"]
+            )
+            if "st_probable" in sub_c.columns:
+                sub_c["st_probable"] = np.where(
+                    new_out_c | new_dbt_c | new_avail_c, 0, sub_c["st_probable"]
+                )
+            if "st_available" in sub_c.columns:
+                sub_c["st_available"] = np.where(
+                    new_avail_c,
+                    1,
+                    np.where(new_out_c | new_dbt_c, 0, sub_c["st_available"]),
+                )
+            if "st_unlisted" in sub_c.columns:
+                sub_c["st_unlisted"] = np.where(
+                    new_out_c | new_dbt_c | new_avail_c, 0, sub_c["st_unlisted"]
+                )
+            act_f = (sub_c["st_out"] == 0).astype(np.float64)
+            sub_c["_ac"] = (
+                act_f
+                * sub_c["clean_mpg"]
+                * np.where((sub_c["p_play"] > 0.15) | new_avail_c, 1.0, 0.0)
+            )
+            sub_c["team_sum_clean"] = sub_c.groupby(["game", "team_id"])["_ac"].transform("sum")
+            sub_c["share_clean"] = sub_c["_ac"] / np.maximum(sub_c["team_sum_clean"], 1.0)
+            sub_c["_oc"] = (sub_c["st_out"] == 1).astype(np.float64) * sub_c["clean_mpg"]
+            sub_c["team_out_clean"] = sub_c.groupby(["game", "team_id"])["_oc"].transform("sum")
+            sub_c["rank_clean"] = sub_c.groupby(["game", "team_id"])["_ac"].rank(
+                ascending=False, method="min"
+            )
+            sub_c["_ocp"] = np.where(sub_c["st_out"] == 1, sub_c["clean_mpg"].clip(lower=0.0), 0.0)
+            sub_c["vac_same_pos_clean"] = (
+                sub_c.groupby(["game", "team_id", "pos_g"])["_ocp"].transform("sum") - sub_c["_ocp"]
+            )
+            sub_c["vac_other_pos_clean"] = np.maximum(
+                sub_c["team_out_clean"] - sub_c["_ocp"] - sub_c["vac_same_pos_clean"], 0.0
+            )
+            sub_c["pos_rank_clean"] = sub_c.groupby(["game", "team_id", "pos_g"])["_ac"].rank(
+                ascending=False, method="min"
+            )
+
+            x_c = sub_c[feat_cols]
+            pp_c = np.zeros(len(sub_c), dtype=np.float64)
+            cm_c = np.zeros(len(sub_c), dtype=np.float64)
+            for clf_m, reg_m in zip(clfs, regs, strict=True):
+                if clf_m is None:
+                    pp_c += play_fill
+                else:
+                    pp_c += np.asarray(clf_m.predict_proba(x_c), dtype=np.float64)[:, 1]  # type: ignore[attr-defined]
+                if reg_m is None:
+                    cm_c += min_fill
+                else:
+                    pred_m = reg_m.predict(x_c)  # type: ignore[attr-defined]
+                    cm_c += np.clip(np.asarray(pred_m, dtype=np.float64), 0.0, 48.0)
+            pp_c /= float(len(clfs))
+            cm_c /= float(len(regs))
+
+            clean_c = sub_c["clean_mpg"].to_numpy(dtype=np.float64)
+            clean_cf = np.where(np.isfinite(clean_c), clean_c, cm_c)
+            bg_c = np.maximum(sub_c["team_gnum"].to_numpy(dtype=np.float64) - 1.0, 0.0)
+            we_c = 0.5 * np.exp(-bg_c / 3.0)
+            cm_c = np.clip((1.0 - we_c) * cm_c + we_c * clean_cf, 0.0, 48.0)
+
+            st_out_c = sub_c["st_out"].to_numpy()
+            star_c = (lu_c == "starter") & (st_out_c == 0)
+            pp_c = np.where(st_out_c == 1, 0.0, np.where(star_c, 1.0, pp_c))
+            pp_t0[cg_mask] = pp_c
+            cm_t0[cg_mask] = cm_c
+
+        df.loc[te, "p_play_v3_t0"] = pp_t0
+        w_t0 = np.where(pp_t0 < p_play_cut, 0.0, pp_t0 * cm_t0)
+        elig_t0 = ((st_out_arr == 0) & (~is_new_out)).astype(np.bool_)
+        if changed_games:
+            te_sub_t0 = te_sub.copy()
+            te_sub_t0["min_v3"] = min_v3_te
+            df.loc[te, "min_v3_t0"] = bench_trim_team_minutes_240(
+                te_sub_t0, w_t0, fallback_col="min_v3", tau=tau, eligible_mask=elig_t0
+            )
+        else:
+            df.loc[te, "min_v3_t0"] = min_v3_te
 
     return df
 

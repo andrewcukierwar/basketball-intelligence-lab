@@ -27,13 +27,15 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import duckdb
 import numpy as np
 import pandas as pd
 
-from bil.data.availability_report import load_snapshot
+from bil.data.availability_report import _pages, load_snapshot, parse_pages
 from bil.models.epm_game_engine import (
+    EXTRA_T30_MINUTES_V3_FEATURES,
     GAME_ENGINE_CORE_COLS,
     GAME_ENGINE_EXTRA_COLS,
     attach_minutes_v3_features,
@@ -62,15 +64,10 @@ def _norm_key(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
 
 
-def _load_snapshot_late_scratches_2027(
-    db: duckdb.DuckDBPyConnection,
-    repo_root: Path,
-    snapshots: Path,
-    tips_27: dict[str, datetime],
-) -> pd.DataFrame:
-    """Load strictly incremental post-T-30 pre-tip (tip-30m < max(pub, avail) <= tip) 2026-27
-    OUT/DOUBTFUL rows from availability-55 snapshots (covering Nov 29 - Dec 30+).
-    """
+def _build_name_resolver_2027(
+    db: duckdb.DuckDBPyConnection, repo_root: Path
+) -> tuple[dict[str, int], Any]:
+    """Build team-name map and unambiguous player printed-name resolver for 2026-27 PDFs."""
     tmap = {
         _norm_key(str(n)): int(tid)
         for n, tid in db.execute(
@@ -117,6 +114,20 @@ def _load_snapshot_late_scratches_2027(
             stripped = re.sub(r"\b(jr|sr|ii|iii|iv)\b", "", raw_k).strip()
             cands = set(name_to_pids.get(re.sub(r"\s+", " ", stripped), set()))
         return next(iter(cands)) if len(cands) == 1 else None
+
+    return tmap, _resolve
+
+
+def _load_snapshot_late_scratches_2027(
+    db: duckdb.DuckDBPyConnection,
+    repo_root: Path,
+    snapshots: Path,
+    tips_27: dict[str, datetime],
+) -> pd.DataFrame:
+    """Load strictly incremental post-T-30 pre-tip (tip-30m < max(pub, avail) <= tip) 2026-27
+    OUT/DOUBTFUL/AVAILABLE rows from availability-55 snapshots (covering Nov 29 - Dec 30+).
+    """
+    tmap, _resolve = _build_name_resolver_2027(db, repo_root)
 
     best_pub: dict[tuple[str, int], datetime] = {}
     best_players: dict[tuple[str, int], list[tuple[int, str]]] = {}
@@ -172,12 +183,115 @@ def _load_snapshot_late_scratches_2027(
     return pd.DataFrame(rows, columns=["game", "team_id", "player_id", "t0_status"])
 
 
+def _load_injury_quarters_2027(
+    db: duckdb.DuckDBPyConnection,
+    repo_root: Path,
+    upstream: Path,
+    injury_quarters: Path,
+    tips_27: dict[str, datetime],
+) -> pd.DataFrame:
+    """Load strictly pre-tip post-T-30 (tip-30m < max(pub, ret) <= tip) 15-min official PDFs."""
+    tmap, _resolve = _build_name_resolver_2027(db, repo_root)
+    gc_rows = db.execute(
+        f"SELECT lpad(game_id::VARCHAR, 10, '0') AS game_id, CAST(game_date AS DATE)::VARCHAR AS gd, "
+        f"CAST(team_id AS BIGINT) AS team_id FROM '{upstream}/game_context.parquet' "
+        f"WHERE season = 2026"
+    ).fetchall()
+    gd_tid_to_game: dict[tuple[str, int], tuple[str, datetime]] = {}
+    for gid, gd, tid in gc_rows:
+        if gid in tips_27:
+            gd_tid_to_game[(str(gd)[:10], int(tid))] = (str(gid), tips_27[str(gid)])
+
+    best_pub: dict[tuple[str, int], datetime] = {}
+    best_players: dict[tuple[str, int], list[tuple[int, str]]] = {}
+    for rfile in sorted(injury_quarters.glob("*/*/receipt.json")):
+        pdf_p = rfile.parent / "report.pdf"
+        if not pdf_p.exists():
+            continue
+        rec = json.loads(rfile.read_text())
+        pub = datetime.fromisoformat(rec["published_at"])
+        ret = datetime.fromisoformat(rec["retrieved_at"])
+        seen = max(pub, ret)
+        subs = parse_pages(_pages(pdf_p.read_bytes()), pub)
+        for sub in subs:
+            if sub.status not in ("reported", "no_injuries"):
+                continue
+            tid = tmap.get(_norm_key(str(sub.team)))
+            if tid is None:
+                continue
+            hit = gd_tid_to_game.get((sub.game_date.isoformat(), tid))
+            if hit is None:
+                continue
+            gid, tip_dt = hit
+            if seen <= tip_dt - timedelta(minutes=30) or seen > tip_dt:
+                continue
+            key = (gid, tid)
+            if key in best_pub and pub <= best_pub[key]:
+                continue
+            best_pub[key] = pub
+            plist: list[tuple[int, str]] = []
+            for pl in sub.players:
+                st = str(pl.status or "").lower()
+                if st not in ("out", "doubtful", "available"):
+                    continue
+                pid = _resolve(pl.name)
+                if pid is not None:
+                    plist.append((pid, st))
+            best_players[key] = plist
+
+    rows = [
+        {"game": int(g), "team_id": t, "player_id": pid, "t0_status": st}
+        for (g, t), plist in best_players.items()
+        for (pid, st) in plist
+    ]
+    return pd.DataFrame(rows, columns=["game", "team_id", "player_id", "t0_status"])
+
+
+def _load_tipoff_lineups_2027(lineups: Path, tips_27: dict[str, datetime]) -> pd.DataFrame:
+    """Load strictly pre-tip (stamp <= tip_utc) confirmed starters and inactives."""
+    et_tz = ZoneInfo("America/New_York")
+    rows: list[dict[str, Any]] = []
+    for lp in sorted(lineups.glob("202*-*.json")):
+        d = json.loads(lp.read_text())
+        if not isinstance(d, dict) or "games" not in d:
+            continue
+        stamps = d.get("stamps", {})
+        for role_key, role_val in (("games", "starter"), ("inactive", "inactive")):
+            for gid_str, tdict in d.get(role_key, {}).items():
+                if gid_str not in tips_27:
+                    continue
+                tip_dt = tips_27[gid_str]
+                for tid_str, pids in tdict.items():
+                    st_list = stamps.get(gid_str, {}).get(tid_str, [])
+                    if not st_list:
+                        continue
+                    st_dt = datetime.fromisoformat(str(st_list[-1]))
+                    if st_dt.tzinfo is None:
+                        st_dt = st_dt.replace(tzinfo=et_tz)
+                    if st_dt > tip_dt:
+                        continue
+                    for pid in pids:
+                        rows.append(
+                            {
+                                "game": int(gid_str),
+                                "team_id": int(tid_str),
+                                "player_id": int(pid),
+                                "lu_role": role_val,
+                            }
+                        )
+    return pd.DataFrame(rows, columns=["game", "team_id", "player_id", "lu_role"]).drop_duplicates(
+        ["game", "team_id", "player_id"], keep="last"
+    )
+
+
 def load_incremental_t0_late_scratches(
     db: duckdb.DuckDBPyConnection,
     repo_root: Path,
     upstream: Path,
     snapshots: Path | None = None,
-) -> pd.DataFrame:
+    injury_quarters: Path | None = None,
+    lineups: Path | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Strictly incremental post-T-30 pre-tip (tip - 30m < pub <= tip) late scratches.
 
     Reuses the exact ESPN-prioritized + schedule-mirror played-ET-date tip-resolution logic of
@@ -280,15 +394,26 @@ def load_incremental_t0_late_scratches(
     """).df()
 
     parts = [t0_hist, t0_27]
-    if snapshots is not None and snapshots.exists():
+    tips_27: dict[str, datetime] = {}
+    if any(p is not None and p.exists() for p in (snapshots, injury_quarters, lineups)):
         tips_rows = db.execute(
             f"{valid_tips_cte} SELECT game_id, tip_utc FROM valid_tips "
             f"WHERE season_end = 2027 AND tip_utc IS NOT NULL"
         ).fetchall()
         tips_27 = {str(g): t for g, t in tips_rows}
+    if snapshots is not None and snapshots.exists():
         parts.append(_load_snapshot_late_scratches_2027(db, repo_root, snapshots, tips_27))
+    if injury_quarters is not None and injury_quarters.exists():
+        parts.append(_load_injury_quarters_2027(db, repo_root, upstream, injury_quarters, tips_27))
 
-    return pd.concat(parts, ignore_index=True).drop_duplicates(["game", "team_id", "player_id"])
+    t0_status_df = pd.concat(parts, ignore_index=True).drop_duplicates(
+        ["game", "team_id", "player_id"], keep="last"
+    )
+    if lineups is not None and lineups.exists():
+        t0_lineups_df = _load_tipoff_lineups_2027(lineups, tips_27)
+    else:
+        t0_lineups_df = pd.DataFrame(columns=["game", "team_id", "player_id", "lu_role"])
+    return t0_status_df, t0_lineups_df
 
 
 def evaluate_rating_source(
@@ -464,6 +589,18 @@ def main() -> None:
         default=None,
         help="Optional availability-55 snapshots root for 2026-27 post-T-30 late scratches",
     )
+    parser.add_argument(
+        "--injury-quarters",
+        type=Path,
+        default=None,
+        help="Optional injury-quarters/reports root for 15-min post-T-30 official PDFs",
+    )
+    parser.add_argument(
+        "--lineups",
+        type=Path,
+        default=None,
+        help="Optional tipoff/lineups root for pre-tip confirmed starters and inactives",
+    )
     parser.add_argument("upstream", type=Path)
     parser.add_argument("run3", type=Path)
     parser.add_argument("forecasts", type=Path)
@@ -495,6 +632,15 @@ def main() -> None:
     """).df()
     cur_df, prior_df = build_causal_player_mpg_history(logs)
 
+    avail_min_cols = {
+        str(r[0])
+        for r in db.execute(
+            f"DESCRIBE SELECT * FROM '{a.upstream}/minutes_v2_2027.parquet'"
+        ).fetchall()
+    }
+    extra_sel = [c for c in EXTRA_T30_MINUTES_V3_FEATURES if c in avail_min_cols]
+    extra_sql = (", " + ", ".join(f"m.{c}" for c in extra_sel)) if extra_sel else ""
+
     mins = db.execute(f"""
         WITH tg AS (
             SELECT season_end, team_id::BIGINT AS team_id, game_id::BIGINT AS game,
@@ -508,7 +654,7 @@ def main() -> None:
                m.coach_top5, m.coach_top7, m.shared_min,
                m.p_play, m.cond_min, m.p_start, m.min_t30,
                m.actual_min, m.actual_played,
-               m.st_out, m.st_doubtful, m.st_questionable, m.has_report
+               m.st_out, m.st_doubtful, m.st_questionable, m.has_report{extra_sql}
         FROM '{a.upstream}/minutes_v2_2027.parquet' m
         JOIN tg ON tg.season_end = m.season_end AND tg.team_id = m.team_id AND tg.game = m.game_id
         WHERE m.season_end BETWEEN 2017 AND 2027
@@ -541,22 +687,41 @@ def main() -> None:
     pos_df = db.execute(" UNION ALL ".join(pos_parts)).df().drop_duplicates("player_id")
 
     panel = attach_minutes_v3_features(mins, cur_df, prior_df, apex_daily, pos_df=pos_df)
-    t0_late = load_incremental_t0_late_scratches(db, a.repo_root, a.upstream, a.snapshots)
+    t0_late, t0_lineups = load_incremental_t0_late_scratches(
+        db,
+        a.repo_root,
+        a.upstream,
+        a.snapshots,
+        a.injury_quarters,
+        a.lineups,
+    )
     scored_mins = fit_predict_minutes_v3(
-        panel, eval_seasons=range(2020, 2028), t0_late_scratches=t0_late
+        panel,
+        eval_seasons=range(2020, 2028),
+        t0_late_scratches=t0_late,
+        t0_lineups=t0_lineups,
     )
 
     min_metrics: dict[str, Any] = {
         "loaded_late_t0_status_rows": int(len(t0_late)),
+        "loaded_t0_lineup_rows": int(len(t0_lineups)),
         "newly_downgraded_t0_rows": int(scored_mins["t0_newly_downgraded"].sum()),
         "newly_upgraded_t0_rows": int(scored_mins["t0_newly_upgraded"].sum()),
+        "confirmed_t0_starters": int(scored_mins["t0_confirmed_starters"].sum()),
+        "confirmed_t0_inactives": int(scored_mins["t0_confirmed_inactives"].sum()),
     }
+    real_log_games = set(logs["game"].astype(np.int64).unique())
     for s in (2025, 2026, 2027):
-        z = scored_mins[(scored_mins["season_end"] == s) & scored_mins["actual_min"].notna()]
+        z = scored_mins[
+            (scored_mins["season_end"] == s)
+            & scored_mins["actual_min"].notna()
+            & scored_mins["game"].isin(real_log_games)
+        ]
         ze = z[z["team_gnum"] <= 5]
         min_metrics[str(s)] = {
             "v2_rmse": round(rmse(z["actual_min"].to_numpy(), z["min_t30"].to_numpy()), 4),
             "v3_rmse": round(rmse(z["actual_min"].to_numpy(), z["min_v3"].to_numpy()), 4),
+            "v3_t0_rmse": round(rmse(z["actual_min"].to_numpy(), z["min_v3_t0"].to_numpy()), 4),
             "v2_g1_5_rmse": round(rmse(ze["actual_min"].to_numpy(), ze["min_t30"].to_numpy()), 4),
             "v3_g1_5_rmse": round(rmse(ze["actual_min"].to_numpy(), ze["min_v3"].to_numpy()), 4),
         }

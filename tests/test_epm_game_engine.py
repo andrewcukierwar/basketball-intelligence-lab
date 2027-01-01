@@ -390,3 +390,79 @@ def test_compute_causal_hca_strictly_prior_days_and_neutral_zero() -> None:
     assert hca[2] == 0.0  # Neutral site gets 0
     # Day 3 sees two +20 clean home games from Day 1, ignoring neutral +50 on Day 2
     assert np.isclose(hca[3], (40.0 + 10.0 * 2.0) / 12.0)
+
+
+def test_t0_rescore_lineups_and_unchanged_game_parity() -> None:
+    """Verify T-0 re-scoring handles starters, inactives, OUT precedence, and unchanged games."""
+    from bil.models.epm_game_engine import (
+        EXTRA_T30_MINUTES_V3_FEATURES,
+        MINUTES_V3_FEATURES,
+        fit_predict_minutes_v3,
+    )
+
+    all_cols = list(MINUTES_V3_FEATURES) + list(EXTRA_T30_MINUTES_V3_FEATURES)
+    rows = []
+    for s_end in (2017, 2020):
+        for g in (1, 2):
+            for p in range(1, 9):
+                r = {c: 0.0 for c in all_cols}
+                r.update(
+                    {
+                        "season_end": s_end,
+                        "game": s_end * 10 + g,
+                        "team_id": 10,
+                        "player_id": p,
+                        "team_gnum": 10,
+                        "p_play": 0.0 if p == 8 else (0.4 if p == 6 else 0.92),
+                        "cond_min": 20.0 + float(p),
+                        "min_t30": 0.0 if p == 8 else 34.0,
+                        "clean_mpg": 20.0 + float(p),
+                        "st_out": 1 if p == 8 else 0,
+                        "st_questionable": 1 if p == 6 else 0,
+                        "actual_played": 0 if p in (6, 8) else 1,
+                        "actual_min": 0.0 if p in (6, 8) else (20.0 + float(p)),
+                    }
+                )
+                rows.append(r)
+    panel = pd.DataFrame(rows)
+    # Game 20201: player 1 late OUT (even if also listed starter -> OUT wins!), player 6 confirmed
+    # starter, player 7 confirmed inactive. Game 20202 has a REPEATED `available` T-0 status on a
+    # player already `st_available == 1` at T-30 (with low p_play <= 0.15) -> must NOT trigger
+    # re-scoring and must preserve exact T-30 parity!
+    panel.loc[(panel["game"] == 20202) & (panel["player_id"] == 5), "st_available"] = 1.0
+    panel.loc[(panel["game"] == 20202) & (panel["player_id"] == 5), "p_play"] = 0.08
+    t0_st = pd.DataFrame(
+        [
+            {"game": 20201, "team_id": 10, "player_id": 1, "t0_status": "out"},
+            {"game": 20202, "team_id": 10, "player_id": 5, "t0_status": "available"},
+        ]
+    )
+    t0_lu = pd.DataFrame(
+        [
+            {"game": 20201, "team_id": 10, "player_id": 1, "lu_role": "starter"},
+            {"game": 20201, "team_id": 10, "player_id": 6, "lu_role": "starter"},
+            {"game": 20201, "team_id": 10, "player_id": 7, "lu_role": "inactive"},
+        ]
+    )
+    scored = fit_predict_minutes_v3(
+        panel,
+        eval_seasons=(2020,),
+        t0_late_scratches=t0_st,
+        t0_lineups=t0_lu,
+        model_type="catboost",
+        seeds=(42, 7),
+    )
+    g1 = scored[scored["game"] == 20201].set_index("player_id")
+    g2 = scored[scored["game"] == 20202].set_index("player_id")
+    assert g1.loc[1, "p_play_v3_t0"] == 0.0
+    assert g1.loc[1, "min_v3_t0"] == 0.0
+    assert g1.loc[7, "p_play_v3_t0"] == 0.0
+    assert g1.loc[7, "min_v3_t0"] == 0.0
+    assert g1.loc[8, "min_v3_t0"] == 0.0
+    assert g1.loc[6, "p_play_v3_t0"] == 1.0
+    assert g1.loc[6, "min_v3_t0"] > 0.0
+    assert np.isclose(g1["min_v3_t0"].sum(), 240.0)
+    assert float(g1["min_v3_t0"].max()) <= 48.0 + 1e-6
+    # Unchanged game 20202 preserves exact T-30 parity
+    assert np.allclose(g2["min_v3_t0"].to_numpy(), g2["min_v3"].to_numpy())
+    assert np.allclose(g2["p_play_v3_t0"].to_numpy(), g2["p_play_v3"].to_numpy())
