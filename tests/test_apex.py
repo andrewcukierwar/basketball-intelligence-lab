@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import shutil
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -1043,6 +1044,8 @@ def test_tipoff_rescore_exact_closure_and_pretip_guards(tmp_path: Path) -> None:
 
 def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
+    # The day before the window: a freeze refuses once the first enrolled game has tipped off
+    freeze = partial(prereg.freeze, now_utc=dt.datetime(2026, 12, 31, 18, tzinfo=dt.UTC))
     pin_dir = tmp_path / "pin"
     pin_dir.mkdir()
     sched = pd.DataFrame(
@@ -1069,10 +1072,10 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
     freeze_dir = tmp_path / "freeze-out"
     # Non-dry freeze with --no-tsa must refuse
     with pytest.raises(ValueError, match="--no-tsa is forbidden"):
-        prereg.freeze(repo_root, pin_dir, freeze_dir, dry_run=False, no_tsa=True)
+        freeze(repo_root, pin_dir, freeze_dir, dry_run=False, no_tsa=True)
     # Invalid or in-window last_inspected_game_date must fail loudly
     with pytest.raises(ValueError, match="Invalid last_inspected_game_date"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1082,7 +1085,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
             last_inspected_game_date="banana",
         )
     with pytest.raises(ValueError, match="must precede window start"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1093,7 +1096,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         )
     # Short denominator (< MIN_PAIRED_GAMES) must fail when enforce_window_gates=True
     with pytest.raises(ValueError, match="MIN_PAIRED_GAMES"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1103,7 +1106,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         )
     # Passing baseline as its own re-pin must fail loudly
     with pytest.raises(ValueError, match="repin_dir must differ"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1128,7 +1131,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="Invalid enrollment-eve re-pin"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1139,7 +1142,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         )
     # Freeze at/after first enrolled tip must refuse
     with pytest.raises(ValueError, match="first enrolled tip"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             freeze_dir,
@@ -1150,7 +1153,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         )
     # Freeze inside repo_root must refuse
     with pytest.raises(ValueError, match="outside repo_root"):
-        prereg.freeze(
+        freeze(
             repo_root,
             pin_dir,
             repo_root / ".tmp-bad-freeze",
@@ -1166,7 +1169,7 @@ def test_preregistration_freeze_verify_and_tamper_detection(tmp_path: Path) -> N
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo_root / rel, dst)
 
-    rec = prereg.freeze(
+    rec = freeze(
         fake_repo, pin_dir, freeze_dir, dry_run=True, no_tsa=True, enforce_window_gates=False
     )
     assert rec["status"] == "dry_run_not_enrollable"

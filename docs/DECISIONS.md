@@ -2306,10 +2306,12 @@ V2 remains the event source of record.
 - **Date:** 2026-12-30
 - **Status:** Accepted (maintainer's request of 2026-12-30: "replicate the methodology exactly, and arrive at the exact player ratings in the exports"). **Evidence class:** Original (policy).
 - **Context.** ADR-0148 lets private EPM exports calibrate undocumented choices of structure. D&T does not publish its skill weights or SPM coefficients, so the exact ratings cannot be reached from our possessions alone.
-- **Decision.** One research model, the daily replica of #1047 (`scripts/m15_epm_daily.py`), may use the exports of 2019–20 to 2025–26 as regression labels for its skills and its prior.
+- **Decision.** One research model, the daily replica of #1047 (`scripts/m15_epm_daily.py`), may use the exports of 2019–20 to 2025–26 (from 2017–18 since the amendment below) as regression labels for its skills and its prior.
   1. It is for research on EPM's method. Neither its ratings nor its fitted weights may enter a live, trial or final game model, as a feature or a label, without a new decision by the maintainer. ADR-0148's ban on exports as labels for those models stands.
   2. 2026–27 teaches it nothing and is its test. Structure choices and defects found while looking at that season must be disclosed.
   3. Fitted weights, ratings and exports stay in private local storage. The repository holds code, input lists, settings and aggregates.
+- **Amended 2026-12-31** (maintainer: "You can use the new data to fit the data better"). The exports of 2017–18 and 2018–19, added that day, teach as well. The exports' `team` column says which team a player is with; it is a roster record, not a rating. For 2026–27 it is read from the same day's export, so the test sees EPM's rosters, never its ratings or skills. Its level of offense leans on the league averages in the exports of the two seasons before. Everything else stands.
+- **Amended 2027-01-01** (maintainer: "Can you see now if with these backfill ratings that you can get closer"). The exports of 1997–98 to 2005–06 may also guide the rules of the replica's possession regression: who holds a possession, and-ones, the penalty, the half-life and the context terms. Each rule was then checked on 2017–18 to 2025–26. They teach no weights. Everything else stands.
 - **Alternatives.** *Calibrate structure only* (#1056): total ratings stay about 0.67 per 100 from EPM's. *Copy the exports:* teaches nothing about the method and cannot rate a date we hold no export for.
 - **Links:** `ADR-0001`, `ADR-0148`, [report](research/m15-epm-daily-replica.md), [#1047](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/1047)
 

@@ -96,11 +96,26 @@ def plays(src: dict[str, Any], out: Path, workers: int) -> None:
             files += found[:1]
     with ProcessPoolExecutor(workers) as pool:
         parts = list(pool.map(archive, files))
-    late = duckdb.sql(f"""SELECT game_id::VARCHAR "gameId", action_type "actionType",
-        coalesce(sub_type, '') "subType", coalesce(person_id, 0)::VARCHAR "personId",
-        coalesce(description, '') description, x_legacy "xLegacy", y_legacy "yLegacy",
-        shot_distance "shotDistance" FROM '{src["late_plays"]}'""").df()
-    np.save(out / "plays.npy", np.vstack([*parts, count(late.to_dict("records"))]))
+    parts.append(count(later(src["late_plays"])))
+    if "more_plays" in src:  # play-in games and cup finals, which the archives leave out
+        folder, games = src["more_plays"]
+        chosen = ", ".join(map(str, json.loads(Path(games).read_text())))
+        parts.append(count(later(f"{folder}/*.parquet", f"WHERE game_id::BIGINT IN ({chosen})")))
+    np.save(out / "plays.npy", np.vstack(parts))
+
+
+def later(path: str, where: str = "") -> list[dict[str, Any]]:
+    """Play-by-play of the SportsDataverse release, with the names of the archives."""
+    found: list[dict[str, Any]] = (
+        duckdb.sql(f"""SELECT game_id::VARCHAR "gameId",
+        action_type "actionType", coalesce(sub_type, '') "subType",
+        coalesce(person_id, 0)::VARCHAR "personId", coalesce(description, '') description,
+        x_legacy "xLegacy", y_legacy "yLegacy", shot_distance "shotDistance"
+        FROM read_parquet('{path}', union_by_name=true) {where}""")
+        .df()
+        .to_dict("records")
+    )
+    return found
 
 
 def tracking(folder: Path, fields: Iterable[str] = TRACKED) -> tuple[np.ndarray, np.ndarray]:
@@ -183,9 +198,7 @@ def season_days(job: tuple[str, Path, int]) -> str:
     place[order] = np.arange(len(order))
     line = np.argsort(place[q["idx"]], kind="stable")
     c = q["ctx"][order]
-    margin = c[:, 1] / 10
-    late = (c[:, 4] + c[:, 5]) > 0
-    context = np.column_stack([c[:, 0], margin, margin * late, ~q["reg"][order]]).astype(float)
+    context = np.column_stack([c[:, 0], c[:, 1] / 10, ~q["reg"][order]]).astype(float)
     seats = np.concatenate([np.searchsorted(ids, q["off"]), len(ids) + np.searchsorted(ids, q["defn"])], 1)  # fmt: skip
     days = ed.day_pieces(q["day"][order].astype(np.int64) - EPOCH, context, q["Y"][order][:, :2].astype(float),
                          place[q["idx"]][line], q["base"][line], seats[line])  # fmt: skip
