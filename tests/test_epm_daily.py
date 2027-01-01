@@ -89,7 +89,7 @@ def equations():  # type: ignore[no-untyped-def]
 def test_pulls_reproduce_the_ratings() -> None:
     g, right = equations()
     prior = np.random.default_rng(3).normal(size=(14, 2))
-    pull = (300.0, 500.0)
+    pull = (0.3, 0.5)
     whole = ed.ratings(g, right, prior, pull)
     seen = np.array([1, 4, 11])
     share, data = ed.pulls(g, right, seen, pull)
@@ -97,17 +97,29 @@ def test_pulls_reproduce_the_ratings() -> None:
     np.testing.assert_allclose(got, np.r_[whole[seen, 0], whole[seen, 1]], atol=1e-9)
 
 
-def test_without_possessions_the_rating_is_the_prior() -> None:
+def test_players_nobody_has_seen_hold_their_prior() -> None:
     size = WIDE + 6
     prior = np.arange(6.0).reshape(3, 2)
-    got = ed.ratings(np.zeros((size, size)), np.zeros((size, 2)), prior, (300.0, 500.0))
-    np.testing.assert_allclose(got, prior)
+    g = np.zeros((size, size))
+    g[ed.CONTEXT, ed.CONTEXT] = 100  # others' possessions
+    np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
+    g[:] = 0  # nor anybody else
+    np.testing.assert_allclose(ed.ratings(g, np.zeros((size, 2)), prior, (0.3, 0.5)), prior)
+
+
+def test_the_pull_grows_with_all_possessions() -> None:
+    g, right = equations()
+    prior = np.random.default_rng(3).normal(size=(14, 2))
+    once = ed.ratings(g, right, prior, (0.3, 0.5))
+    # Twice the possessions with the same results say the same
+    np.testing.assert_allclose(ed.ratings(2 * g, 2 * right, prior, (0.3, 0.5)), once, atol=1e-4)
+    assert ed.penalty(g, (0.3, 0.5))[WIDE] == pytest.approx(0.3 * g[ed.CONTEXT, ed.CONTEXT])
 
 
 def test_the_priors_weights_are_recovered_from_ratings() -> None:
     g, right = equations()
     rng = np.random.default_rng(4)
-    pull = (300.0, 500.0)
+    pull = (0.3, 0.5)
     share, _ = ed.pulls(g, right, np.arange(14), pull)
     a, b = np.array([1.0, -2.0, 0.5]), np.array([0.3, 0.8, -1.0])
     parts = []
@@ -144,3 +156,23 @@ def test_padding_draws_to_the_league() -> None:
         np.array([[0.0], [50.0]]), np.array([[0.0], [100.0]]), np.array([0.3]), np.array([100.0])
     )
     np.testing.assert_allclose(got[:, 0], [0.0, 0.1])
+
+
+def test_steps_pair_each_player_with_the_date_before() -> None:
+    day = np.array([1.0, 1, 1, 2, 2, 8, 8, 9, 9])
+    player = np.array([7.0, 5, 6, 5, 9, 5, 7, 7, 5])
+    now, before = ed.steps(player, day)
+    assert now.tolist() == [3, 4, 7, 8]
+    assert before.tolist() == [1, -1, 6, 5]
+    with pytest.raises(ValueError, match="pairs"):
+        ed.steps(player[:3], day[:3])
+
+
+def test_what_the_common_weights_leave_can_be_fitted_after_them() -> None:
+    rng = np.random.default_rng(3)
+    own, other = rng.normal(size=(50, 2)), rng.normal(size=(50, 2))
+    a, b = np.array([1.0, 2.0]), np.array([0.5, 0.0])
+    e = ed.equations(ed.Side(own, other, own @ a + other @ b), np.ones(50))
+    np.testing.assert_allclose(e.after(a, b).left, 0, atol=1e-9)
+    np.testing.assert_allclose((e * 2.0).own, 2 * e.own)
+    assert (e * 2.0).weight == 100

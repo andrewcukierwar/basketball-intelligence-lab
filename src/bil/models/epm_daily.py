@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int64]
-CONTEXT = 4  # home, margin, margin late, playoffs; a level for each season follows
+CONTEXT = 3  # home, margin, playoffs; a level for each season follows
 SEASONS = 9  # the season of the date and the eight before it
 LIMIT = 400.0  # halvings one stretch of a running sum may span
 
@@ -165,9 +165,14 @@ def walk(
     return who, steps()
 
 
-def penalty(n: int, pull: tuple[float, float]) -> Floats:
-    """What holds each coefficient: next to nothing for the context, possessions for the players."""
-    held: Floats = np.repeat([1e-3, pull[0], pull[1]], [CONTEXT + SEASONS, n, n])
+def penalty(g: Floats, pull: tuple[float, float]) -> Floats:
+    """What holds each coefficient: next to nothing for the context; for the players ``pull``, a
+    share of all possessions in the fit at their present weight."""
+    wide = CONTEXT + SEASONS
+    n = (len(g) - wide) // 2
+    # Each possession has one season's level
+    weight = max(float(np.diag(g)[CONTEXT:wide].sum()), 1.0)
+    held: Floats = np.repeat([1e-3, pull[0] * weight, pull[1] * weight], [wide, n, n])
     return held
 
 
@@ -178,7 +183,7 @@ def ratings(g: Floats, right: Floats, prior: Floats, pull: tuple[float, float]) 
     """
     several = prior.reshape(len(prior), 2, -1)
     n, k = len(prior), several.shape[2]
-    r = penalty(n, pull)
+    r = penalty(g, pull)
     m = g.copy()
     m[np.diag_indices(len(m))] += r
     held = r[:, None] * np.vstack([np.zeros((CONTEXT + SEASONS, k)), several[:, 0], several[:, 1]])
@@ -192,7 +197,7 @@ def pulls(g: Floats, right: Floats, seen: Ints, pull: tuple[float, float]) -> tu
     """``pull`` and ``data`` of the players ``seen``, offence first: rating = pull @ prior + data."""
     wide = CONTEXT + SEASONS
     n = (len(g) - wide) // 2
-    r = penalty(n, pull)
+    r = penalty(g, pull)
     m = g.copy()
     m[np.diag_indices(len(m))] += r
     rows = np.r_[wide + seen, wide + n + seen]
@@ -230,10 +235,33 @@ class Equations:
         return Equations(self.own - other.own, self.cross - other.cross, self.left - other.left,
                          self.weight - other.weight)  # fmt: skip
 
+    def __mul__(self, by: float) -> Equations:
+        return Equations(self.own * by, self.cross * by, self.left * by, self.weight * by)
+
+    def after(self, own: Floats, other: Floats) -> Equations:
+        """What is left to explain once both sides have these weights."""
+        return Equations(self.own, self.cross, self.left - self.own @ own - self.cross @ other, self.weight)  # fmt: skip
+
 
 def equations(side: Side, w: Floats) -> Equations:
     x = side.own * w[:, None]
     return Equations(x.T @ side.own, x.T @ side.other, x.T @ side.left, float(w.sum()))
+
+
+def steps(player: Floats, day: Floats) -> tuple[Ints, Ints]:
+    """Rows of the later date of each pair of dates, and each player's row on the date before it.
+
+    ``day`` comes sorted in pairs: first, second, first, second. No row before is -1."""
+    days, at = np.unique(day, return_inverse=True)
+    if len(days) % 2:
+        raise ValueError("dates must come in pairs")
+    key = at * 10_000_000_000 + player.astype(np.int64)
+    order = np.argsort(key)
+    now = np.flatnonzero(at % 2 == 1)
+    want = key[now] - 10_000_000_000
+    i = np.minimum(np.searchsorted(key[order], want), len(key) - 1)
+    back = order[i]
+    return now, np.where(key[back] == want, back, -1)
 
 
 def fit_prior(
