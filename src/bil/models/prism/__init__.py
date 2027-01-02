@@ -19,11 +19,25 @@ from .config import (
     PrismConfig,
     require_admissible_season,
 )
+from .v3_eval import PrismV3EvalContext, prepare_eval_context, score_ratings_on_engine
+from .v3_inputs import PrismV3Config, PrismV3Sources, PrismV3Store, causal_unit_scale
+from .v3_skills import PrismV3SkillModel
+from .v3_solver import PrismV3PipelineResult, run_prism_v3
 
 __all__ = [
     "AUTHORIZED_FINAL_SEASON_END",
     "MAX_DEV_SEASON_END",
     "MAX_PREFINAL_SEASON_END",
     "PrismConfig",
+    "PrismV3Config",
+    "PrismV3EvalContext",
+    "PrismV3PipelineResult",
+    "PrismV3SkillModel",
+    "PrismV3Sources",
+    "PrismV3Store",
+    "causal_unit_scale",
+    "prepare_eval_context",
     "require_admissible_season",
+    "run_prism_v3",
+    "score_ratings_on_engine",
 ]
