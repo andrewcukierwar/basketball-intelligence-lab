@@ -100,7 +100,7 @@ def main() -> None:
     feat_sig = hashlib.sha256(
         json.dumps(
             {
-                "v": "v2_2",
+                "v": "v2_3",
                 "s": cfg.max_season_end,
                 "en": cfg.use_enrich,
                 "gt": cfg.use_game_tracking,
@@ -201,7 +201,7 @@ def main() -> None:
         phase="dev",
         use_minutes_v3=True,
         use_pressure=True,
-        use_prior_rapm_split=True,
+        use_prior_rapm_split=False,
         use_lineup_skills=True,
         use_extra_schedule=True,
         precomputed=precomp,

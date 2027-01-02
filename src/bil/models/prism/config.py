@@ -71,8 +71,8 @@ class PrismConfig:
     pull_b_skills_def_share: float = 0.25
     pull_b_enrich_off_share: float = 1.50
     pull_b_enrich_def_share: float = 2.00
-    pull_b_matchup_off_share: float = 1.20
-    pull_b_matchup_def_share: float = 1.00
+    pull_b_matchup_off_share: float = 5.00
+    pull_b_matchup_def_share: float = 0.80
     pull_b_rookie_off_share: float = 4.00
     pull_b_rookie_def_share: float = 5.00
     pull_b_company_off_share: float = 0.40
@@ -104,7 +104,8 @@ class PrismConfig:
     use_asymmetric_targets: bool = True
     offense_target_col: int = 0
     defense_target_col: int = 1
-    # Blend 50% shot-quality xPts (Y[:, 2]) into defense target; offense stays 100% raw points
+    # Y[:, 2] is already 50% actual + 50% shot-quality xPts; defense_xpts_blend=0.50 mixes
+    # 50% luck-adjusted (Y[:, 1]) + 25% actual + 25% xPts; offense stays 100% raw actual points.
     defense_xpts_blend: float = 0.50
     offense_xpts_blend: float = 0.0
 

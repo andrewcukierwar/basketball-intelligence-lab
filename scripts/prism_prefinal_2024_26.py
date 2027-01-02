@@ -161,7 +161,7 @@ def main() -> None:
         phase="prefinal",
         use_minutes_v3=True,
         use_pressure=True,
-        use_prior_rapm_split=True,
+        use_prior_rapm_split=False,
         use_lineup_skills=True,
         use_extra_schedule=True,
         precomputed=precomp,

@@ -332,35 +332,58 @@ def test_solver_decomposition_company_kept_and_no_future_leakage(tmp_path: Path)
 
 
 def test_build_causal_features_end_to_end_same_day_and_future_invariance(tmp_path: Path) -> None:
-    """End-to-end build_causal_features test: corrupting/dropping games >= d never alters day d."""
+    """End-to-end build_causal_features with ALL blocks: same-day/future invariance, era masks, full rank."""
     rng = np.random.default_rng(99)
     n_players = 20
     pids = np.arange(1001, 1001 + n_players, dtype=np.int64)
 
-    # Create minimal synthetic repo + upstream files
     up_a = tmp_path / "up_a"
     up_b = tmp_path / "up_b"
-    repo_root = tmp_path / "repo"
-    (up_a / "panels").mkdir(parents=True)
-    (up_b / "panels").mkdir(parents=True)
-    (repo_root / "data/processed/nba-enrich-v2").mkdir(parents=True)
-    (repo_root / "data/processed/player-age-v2-2026-11-29").mkdir(parents=True)
+    repo_a = tmp_path / "repo_a"
+    repo_b = tmp_path / "repo_b"
+    for up in (up_a, up_b):
+        (up / "panels").mkdir(parents=True)
+    heights = rng.uniform(73.0, 85.0, size=n_players)
+    for rp in (repo_a, repo_b):
+        (rp / "data/processed/nba-enrich-v2").mkdir(parents=True)
+        (rp / "data/processed/player-age-v2-2026-11-29").mkdir(parents=True)
+        (rp / "data/processed/boxscore-tracking-672/mirror-v3").mkdir(parents=True)
+        (rp / "data/processed/matchups-v2-reviewed").mkdir(parents=True)
+        pd.DataFrame(
+            {
+                "player_id": pids,
+                "height_in": heights,
+                "position": ["G", "F", "C", "G", "F"] * 4,
+            }
+        ).to_parquet(rp / "data/processed/nba-enrich-v2/player_index.parquet", index=False)
+        pd.DataFrame({"player_id": pids, "birth_date": ["1996-05-01"] * n_players}).to_parquet(
+            rp / "data/processed/player-age-v2-2026-11-29/player_age.parquet", index=False
+        )
 
-    pd.DataFrame(
-        {"player_id": pids, "height_in": np.full(n_players, 79.0), "position": ["G"] * n_players}
-    ).to_parquet(repo_root / "data/processed/nba-enrich-v2/player_index.parquet", index=False)
-    pd.DataFrame({"player_id": pids, "birth_date": ["1996-05-01"] * n_players}).to_parquet(
-        repo_root / "data/processed/player-age-v2-2026-11-29/player_age.parquet", index=False
-    )
+    # Two seasons: 2016-17 (season_end=2017, late hustle NULL!) and 2017-18 (season_end=2018, all active)
+    dates_17 = [dt.date(2016, 11, 1) + dt.timedelta(days=2 * i) for i in range(18)]
+    dates_18 = [dt.date(2017, 11, 1) + dt.timedelta(days=2 * i) for i in range(25)]
+    all_dates = [(2017, d) for d in dates_17] + [(2018, d) for d in dates_18]
 
-    dates = [dt.date(2022, 11, 1) + dt.timedelta(days=2 * i) for i in range(25)]
-    rows = []
-    gid = 22200001
-    for d in dates:
+    log_rows = []
+    trk_rows = []
+    mu_rows = []
+    enr_rows = []
+    gid = 21600001
+    for s_end, d in all_dates:
         for p in pids:
-            rows.append(
+            pp = float(rng.uniform(20.0, 70.0))
+            pos_g = float(rng.uniform(0.1, 0.7))
+            pos_c = float(rng.uniform(0.05, 0.9 - pos_g))
+            pos_f = max(1.0 - pos_g - pos_c, 0.0)
+            two_a = float(rng.integers(2, 10))
+            three_a = float(rng.integers(1, 7))
+            fga_m = two_a + three_a
+            two_m = float(rng.integers(0, int(two_a) + 1))
+            three_m = float(rng.integers(0, int(three_a) + 1))
+            log_rows.append(
                 {
-                    "season_end": 2023,
+                    "season_end": s_end,
                     "game_date": d,
                     "game_id": gid,
                     "team_id": 1610612738,
@@ -384,36 +407,178 @@ def test_build_causal_features_end_to_end_same_day_and_future_invariance(tmp_pat
                     "pf": float(rng.integers(0, 5)),
                 }
             )
+            rim_a = float(rng.integers(1, 8))
+            cont_a = float(rng.integers(1, 8))
+            uncont_a = float(rng.integers(1, 8))
+            trk_rows.append(
+                {
+                    "person_id": int(p),
+                    "game_date": d,
+                    "trk_touches": float(rng.uniform(20.0, 80.0)),
+                    "trk_passes": float(rng.uniform(10.0, 60.0)),
+                    "trk_secondary_assists": float(rng.integers(0, 4)),
+                    "trk_free_throw_assists": float(rng.integers(0, 4)),
+                    "trk_rebound_chances_offensive": float(rng.integers(0, 7)),
+                    "trk_rebound_chances_defensive": float(rng.integers(1, 14)),
+                    "trk_contested_field_goals_made": float(rng.integers(0, int(cont_a) + 1)),
+                    "trk_contested_field_goals_attempted": cont_a,
+                    "trk_uncontested_field_goals_made": float(rng.integers(0, int(uncont_a) + 1)),
+                    "trk_uncontested_field_goals_attempted": uncont_a,
+                    "trk_defended_at_rim_field_goals_made": float(rng.integers(0, int(rim_a) + 1)),
+                    "trk_defended_at_rim_field_goals_attempted": rim_a,
+                    "trk_distance": float(rng.uniform(1.2, 2.8)),
+                    "hus_contested_shots_2pt": float(rng.integers(0, 9)),
+                    "hus_contested_shots_3pt": float(rng.integers(0, 6)),
+                    "hus_deflections": float(rng.integers(0, 6)),
+                    "hus_charges_drawn": float(rng.integers(0, 2)),
+                    "hus_screen_assists": float(rng.integers(0, 5)),
+                    # Late hustle NULL in 2016-17, recorded starting 2017-18 (NBA-scale counts)
+                    "hus_loose_balls_recovered_offensive": (
+                        np.nan if s_end < 2018 else float(rng.poisson(0.45))
+                    ),
+                    "hus_loose_balls_recovered_defensive": (
+                        np.nan if s_end < 2018 else float(rng.poisson(0.45))
+                    ),
+                    "hus_offensive_box_outs": (
+                        np.nan if s_end < 2018 else float(rng.poisson(0.35))
+                    ),
+                    "hus_defensive_box_outs": (np.nan if s_end < 2018 else float(rng.poisson(1.1))),
+                }
+            )
+            if s_end == 2018:
+                mu_rows.append(
+                    {
+                        "player_id": int(p),
+                        "game_date": d,
+                        "partial_possessions": pp,
+                        "rating_weighted": pp * float(rng.uniform(104.0, 120.0)),
+                        "rating_pp": pp * float(rng.uniform(0.85, 1.0)),
+                        "usage_weighted": pp * float(rng.uniform(0.14, 0.28)),
+                        "usage_pp": pp * float(rng.uniform(0.85, 1.0)),
+                        "creation_weighted": pp * float(rng.uniform(15.0, 35.0)),
+                        "creation_pp": pp * float(rng.uniform(0.85, 1.0)),
+                        "star_pp": pp * float(rng.uniform(0.05, 0.45)),
+                        "position_pp": pp,
+                        "guard_pp": pp * pos_g,
+                        "forward_pp": pp * pos_f,
+                        "center_pp": pp * pos_c,
+                        "two_fga": two_a,
+                        "two_fgm": two_m,
+                        "two_fga_pp": pp,
+                        "three_fga": three_a,
+                        "three_fgm": three_m,
+                        "three_fga_pp": pp,
+                        "fga": fga_m,
+                        "fgm": two_m + three_m,
+                        "assists": float(rng.integers(0, 6)),
+                        "assists_pp": pp,
+                        "fouls": float(rng.integers(0, 4)),
+                        "fouls_pp": pp,
+                        "fta": float(rng.integers(0, 5)),
+                        "fta_pp": pp,
+                        "tov": float(rng.integers(0, 4)),
+                        "tov_pp": pp,
+                    }
+                )
+            enr_rows.append(
+                {
+                    "season_end": s_end,
+                    "player_id": int(p),
+                    "game_date": d,
+                    "prior_seasons": 2.0,
+                    "tracked_games": 50.0,
+                    "hustle_games": 50.0,
+                    "xpts_games": 50.0,
+                    "combine_flag": 1.0,
+                    "eu_min": 0.0,
+                    "gl_min": 0.0,
+                    "college_min": 800.0,
+                    "draft_strength": float(rng.uniform(0.0, 1.0)),
+                    "drives_creation": float(rng.uniform(2.0, 15.0)),
+                }
+            )
         gid += 1
-    logs_a = pd.DataFrame(rows)
-    logs_a.to_parquet(up_a / "logs_2027.parquet", index=False)
 
-    # Scenario B: drop half of players on cutoff_date AND heavily corrupt all games >= cutoff_date
-    cutoff_date = dates[20]
-    logs_b = logs_a.copy()
-    drop_mask = (logs_b["game_date"] == cutoff_date) & (logs_b["player_id"].isin(pids[:10]))
-    logs_b = logs_b[~drop_mask].copy()
+    logs_a = pd.DataFrame(log_rows)
+    trk_a = pd.DataFrame(trk_rows)
+    mu_a = pd.DataFrame(mu_rows)
+    # Fill remaining enrich_v2 columns cleanly
+    from bil.models.prism.features import ROOKIE_ENRICH_COLS, TRACKING_ENRICH_COLS
+
+    enr_a = pd.DataFrame(enr_rows)
+    for col in (*TRACKING_ENRICH_COLS, *ROOKIE_ENRICH_COLS):
+        if col not in enr_a.columns:
+            enr_a[col] = rng.normal(0.5, 0.2, size=len(enr_a))
+
+    logs_a.to_parquet(up_a / "logs_2027.parquet", index=False)
+    enr_a.to_parquet(up_a / "enrich_v2_2027.parquet", index=False)
+    trk_a.to_parquet(
+        repo_a / "data/processed/boxscore-tracking-672/mirror-v3/player_game.parquet", index=False
+    )
+    mu_a.to_parquet(repo_a / "data/processed/matchups-v2-reviewed/2017.parquet", index=False)
+
+    # Scenario B: drop half of players on cutoff_date AND corrupt all games/tracking/matchups >= cutoff_date
+    cutoff_date = dates_18[20]
+    logs_b = logs_a[
+        ~((logs_a["game_date"] == cutoff_date) & (logs_a["player_id"].isin(pids[:10])))
+    ].copy()
     logs_b.loc[logs_b["game_date"] >= cutoff_date, "pts"] = 999.0
+    trk_b = trk_a.copy()
+    trk_b.loc[trk_b["game_date"] >= cutoff_date, "trk_touches"] = 9999.0
+    trk_b.loc[trk_b["game_date"] >= cutoff_date, "hus_defensive_box_outs"] = 999.0
+    mu_b = mu_a.copy()
+    mu_b.loc[mu_b["game_date"] >= cutoff_date, "rating_weighted"] = 99999.0
+    enr_b = enr_a.copy()
+    enr_b.loc[enr_b["game_date"] > cutoff_date, "drives_creation"] = 999.0
+
     logs_b.to_parquet(up_b / "logs_2027.parquet", index=False)
+    enr_b.to_parquet(up_b / "enrich_v2_2027.parquet", index=False)
+    trk_b.to_parquet(
+        repo_b / "data/processed/boxscore-tracking-672/mirror-v3/player_game.parquet", index=False
+    )
+    mu_b.to_parquet(repo_b / "data/processed/matchups-v2-reviewed/2017.parquet", index=False)
 
     cfg = PrismConfig(
         phase="dev",
-        first_season_end=2023,
-        max_season_end=2023,
-        use_enrich=False,
-        use_game_tracking=False,
-        use_matchups=False,
-        use_rookie=False,
+        first_season_end=2017,
+        max_season_end=2018,
+        use_enrich=True,
+        use_game_tracking=True,
+        use_matchups=True,
+        use_rookie=True,
     )
-    fa = build_causal_features(up_a, repo_root, cfg)
-    fb = build_causal_features(up_b, repo_root, cfg)
+    fa = build_causal_features(up_a, repo_a, cfg)
+    fb = build_causal_features(up_b, repo_b, cfg)
 
     cutoff_ord = cutoff_date.toordinal()
     za = fa.lookup_at_day(pids, cutoff_ord)
     zb = fb.lookup_at_day(pids, cutoff_ord)
     # Every player — including the 10 dropped on cutoff_date — must have identical features!
     np.testing.assert_array_equal(za, zb)
+    np.testing.assert_array_equal(
+        fa.lookup_lineup_skills_at_day(pids, np.full(len(pids), cutoff_ord, dtype=np.int64)),
+        fb.lookup_lineup_skills_at_day(pids, np.full(len(pids), cutoff_ord, dtype=np.int64)),
+    )
     # Later day MUST differ so corruption took effect
     za_later = fa.lookup_at_day(pids, cutoff_ord + 2)
     zb_later = fb.lookup_at_day(pids, cutoff_ord + 2)
     assert not np.allclose(za_later, zb_later)
+
+    # Pre-2018 late-hustle columns must stay identically 0.0 in 2017 and stay centered near 0 in 2018
+    s17_mask = fa.game_season == 2017
+    s18_late = (fa.game_season == 2018) & (fa.game_day >= dates_18[15].toordinal())
+    for col_name in ("gh_loose_def_4k", "gh_boxout_def_4k", "gh_loose_off_4k", "gh_boxout_off_4k"):
+        idx_c = fa.skills_names.index(col_name)
+        np.testing.assert_array_equal(fa.z_skills[s17_mask, idx_c], 0.0)
+        assert abs(float(fa.z_skills[s18_late, idx_c].mean())) < 0.60
+
+    # Matchup block must have full numerical rank and zero identical column pairs
+    mu_idx = [i for i, nm in enumerate(fa.skills_names) if nm.startswith("mu_")]
+    assert len(mu_idx) == 28
+    mu_mat = fa.z_skills[s18_late][:, mu_idx].astype(np.float64)
+    assert np.linalg.matrix_rank(mu_mat) == len(mu_idx)
+    for a_i in range(len(mu_idx)):
+        for b_i in range(a_i + 1, len(mu_idx)):
+            assert not np.allclose(mu_mat[:, a_i], mu_mat[:, b_i], atol=1e-4), (
+                f"Duplicate matchup features: {fa.skills_names[mu_idx[a_i]]} == {fa.skills_names[mu_idx[b_i]]}"
+            )

@@ -1,17 +1,18 @@
 """Two-Horizon Incremental Daily Joint piRAPM Solver for PRISM v2 (#1067).
 
-Combines the structural strengths of VORP.app and EPM v4 without EPM labels:
-- **Stage A (Slow Multi-Decade Joint Solve, ``half_life_slow_days = 1800d``):**
+Combines the structural strengths of VORP.app and EPM v4 with zero EPM labels or features:
+- **Stage A (Slow Multi-Season Joint Solve, ``half_life_slow_days = 900d``):**
   Simultaneously estimates structural prior weights ``(b_off, b_def)`` and slow player
   random effects directly on millions of multi-season possessions (zero noisy two-stage
-  intermediate RAPM labels). Re-solved every ``slow_stride_days`` (default 21d).
-- **Stage B (Fast Daily Pulled-Prior RAPM, ``half_life_fast_days = 220d``):**
+  intermediate RAPM labels). Re-solved every ``slow_stride_days`` (default 7d).
+- **Stage B (Fast Daily Pulled-Prior RAPM, ``half_life_fast_days = 300d``):**
   On every game day ``d`` (strictly pre-game), evaluates today's causal Stage-A prior
-  ``p(d) = Z(d) @ b(d)`` (centered on active players) and solves EPM's pulled-prior
-  daily possession system ``(G_fast + Lambda) theta = rhs_fast + Lambda @ p(d)`` via a
-  single Cholesky factorization for both raw-offense and luck-adjusted-defense targets.
+  ``p(d) = Z(d) @ b(d)`` (centered on active players), solves the pulled-prior daily
+  possession system ``(G_fast + Lambda) theta = rhs_fast + Lambda @ p(d)`` via a single
+  Cholesky factorization for both raw-offense and blended luck/xPts-defense targets, and
+  blends slow/fast horizons via ``dual_horizon_weight_fast`` (default 0.50).
 - **Exact Interpretability:**
-  ``off = off_prior + off_rapm`` and ``off_prior = off_skills + off_enrich + off_matchups
+  ``off = off_prior + off_rapm`` and ``off_prior = off_skills + off_enrich + off_matchup
   + off_company + off_rookie - off_center`` (and identically for defense).
 """
 
@@ -523,17 +524,39 @@ def solve_daily_prism(
                     assert p_off_cur is not None and p_def_cur is not None
 
                     if compute_oos_poss_mse:
-                        pred_raw = x_u @ theta_raw_cur
-                        pred_luck = x_u @ theta_luck_cur
+                        wf_m = float(cfg.dual_horizon_weight_fast)
+                        ws_m = 1.0 - wf_m
+                        pred_fast_raw = x_u @ theta_raw_cur
+                        pred_fast_luck = x_u @ theta_luck_cur
+                        if ws_m > 0.0:
+                            pred_slow_raw = x_u @ u_slow_raw[:n_u] + x_zb @ u_slow_raw[n_u:]
+                            pred_slow_luck = x_u @ u_slow_luck[:n_u] + x_zb @ u_slow_luck[n_u:]
+                            pred_raw = ws_m * pred_slow_raw + wf_m * pred_fast_raw
+                            pred_luck = ws_m * pred_slow_luck + wf_m * pred_fast_luck
+                        else:
+                            pred_raw = pred_fast_raw
+                            pred_luck = pred_fast_luck
                         h_idx = 1 + n_seasons_total
-                        base_raw = (
+                        base_fast_raw = (
                             theta_raw_cur[0] + theta_raw_cur[1 + s_col] + h_d * theta_raw_cur[h_idx]
                         )
-                        base_luck = (
+                        base_fast_luck = (
                             theta_luck_cur[0]
                             + theta_luck_cur[1 + s_col]
                             + h_d * theta_luck_cur[h_idx]
                         )
+                        if ws_m > 0.0:
+                            base_slow_raw = (
+                                u_slow_raw[0] + u_slow_raw[1 + s_col] + h_d * u_slow_raw[h_idx]
+                            )
+                            base_slow_luck = (
+                                u_slow_luck[0] + u_slow_luck[1 + s_col] + h_d * u_slow_luck[h_idx]
+                            )
+                            base_raw = ws_m * base_slow_raw + wf_m * base_fast_raw
+                            base_luck = ws_m * base_slow_luck + wf_m * base_fast_luck
+                        else:
+                            base_raw = base_fast_raw
+                            base_luck = base_fast_luck
                         acc = oos_accum[s]
                         acc[0] += float(w_d.sum())
                         acc[1] += float(np.sum(w_d * (y_raw_d - pred_raw) ** 2))

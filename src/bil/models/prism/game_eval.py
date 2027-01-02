@@ -428,7 +428,7 @@ def evaluate_walk_forward_margins(
     phase: EvalPhase = "dev",
     use_minutes_v3: bool = True,
     use_pressure: bool = True,
-    use_prior_rapm_split: bool = True,
+    use_prior_rapm_split: bool = False,
     use_lineup_skills: bool = True,
     use_extra_schedule: bool = True,
     extra_ridge: float = 1500.0,
