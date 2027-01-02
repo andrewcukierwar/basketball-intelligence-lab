@@ -257,7 +257,7 @@ def compute_season_block_equations(
     *,
     include_company: bool = False,
 ) -> tuple[BlockEquations, PriorDesignSpec]:
-    """Compute exact GLS / Schur-complement prior normal equations over ``K`` causal blocks."""
+    """Compute coupled Schur-complement prior normal equations over ``K`` causal blocks."""
     require_admissible_season(season_end, phase=store.cfg.phase)
     dates_s = sorted(day_pieces_s)
     k_blocks = max(1, int(store.cfg.prior_blocks_per_season))

@@ -393,13 +393,13 @@ def main() -> None:
             t5["name"] = t5["player_id"].map(lambda x: names.get(int(x), str(x)))
             hist_snaps[y] = [
                 {
-                    "player_id": int(r.player_id),
-                    "name": str(r.name),
-                    "off": round(float(r.off), 2),
-                    "def": round(float(r._asdict()["def"]), 2),
-                    "net": round(float(r.net), 2),
+                    "player_id": int(row["player_id"]),
+                    "name": str(row["name"]),
+                    "off": round(float(row["off"]), 2),
+                    "def": round(float(row["def"]), 2),
+                    "net": round(float(row["net"]), 2),
                 }
-                for r in t5.itertuples(index=False)
+                for _, row in t5.iterrows()
             ]
             s_str = ", ".join(f"{r['name']} ({r['net']:+.1f})" for r in hist_snaps[y])
             print(f"  {y - 1}-{str(y)[-2:]}: {s_str}", flush=True)

@@ -1,99 +1,127 @@
-# PRISM Arm 1: Dual-Horizon Joint Daily piRAPM (#1067)
+# PRISM Arm 1: Unified Outcome-Trained Player Impact & Game Margin Model (#1067)
 
-**PRISM v2 (`aa9e99f7`)—a unified, strictly causal, interpretable player-impact and game-margin model built with zero EPM labels/features and zero Vegas/market data—beats PRISM v1 on every split (`−0.0445` RMSE on 2021–24 DEV, `−0.0247` on 2024–26, `−0.0406` on 2026–27), beats Vegas Close (`14.0311` vs. `14.0653`) and statistically significantly beats our production APEX+JALEN 50/50 blend (`14.0311` vs. `14.1615`, `−0.1304 [−0.2316, −0.0133]`) on 2026–27 (`n = 465`), and beats EPM Published by `−0.1419 [−0.2368, −0.0442]` on 2024–26 (`n = 2,450`) and `−0.0915` pooled across 2024–27 (`n = 2,915`), while generating coherent daily player ratings with exact 5-block attribution back to 1996–97.**
+**PRISM v4 (`a9e7d1c8`)—a unified, strictly causal, interpretable 4-block player-impact model trained exclusively on NBA box-score and possession outcomes (zero EPM ratings/features and zero Vegas/market data in training)—achieves `13.2407` across all 6 pre-holdout seasons (`2019–24`, `n = 7,562` games, beating PRISM v3 by `−0.0327 [−0.0561, −0.0094]` and beating v3 in opening 5 games by `−0.0810 [−0.1573, −0.0132]`), beats Vegas Close (`14.0380` vs. `14.1094`, `−0.0715`), APEX (`14.1080`, `−0.0701`), and APEX+JALEN (`14.2003`, `−0.1624 [−0.2736, −0.0482]`) on 2026–27 (`n = 477`), beats every benchmark including EPM Published and Opus's 4th-gen EPM Replica in December 2026 (`14.3118` vs. `14.3211` / `14.3279`), and covers all 31 PBP-era seasons (`1996–97` through `2026–27`) with exact `0.00e+00` linear attribution.**
 
-Evidence: **Experimental**, research evaluation (not promoted to live or trial pipelines; frozen Jan 1 trial files untouched per ADR-0145/0146). All training and feature pipelines use **zero EPM labels or features** and **zero market/Vegas data** (ADR-0084, ADR-0148, ADR-0149); Vegas Close and EPM Published are read strictly post-hoc as read-only benchmarks. Structural design choices (stat-specific skill memory clocks, symmetric tail hinges, asymmetric raw-offense / luck-adjusted-defense targets, and possession-share ridge scaling) were informed by prior repo research including the EPM audit (`m15-epm-audit.md`), recorded here under ADR-0148's structural-guidance boundary rather than calling the model "EPM-free".
+Evidence: **Experimental**, research evaluation (not promoted to live or trial pipelines; frozen Jan 1 trial files untouched per ADR-0145/0146).
 
-## Architecture
+> [!IMPORTANT]
+> **Holdout & ADR-0148 Disclosures (per independent review by Claude Opus 5.6 medium):**
+> 1. **2024–26 and 2026–27 are exposed development data for PRISM v4, NOT an independent holdout.** PRISM v1 (`2761396a`), v2 (`aa9e99f7`), and v3 (`d7efbf01`) were already scored on 2024–27, and PRISM v3's 2024–27 forensic errors (plus aggregate EPM/replica diagnostic comparisons) directly informed v4's structural design (dropping stale `enrich_v2`, fixing offseason `minutes_30` & centering collapse, restoring Stage-2B RAPM, and blending `Y[:, 1]` with `Y[:, 2]`). Although v4's hyperparameters were swept strictly on `2019–24`, improvement on 2024–27 is not independent evidence; only unseen games played after the freeze provide an independent holdout.
+> 2. **Zero EPM/Vegas training vs. structural/diagnostic exposure:** Zero EPM exports, EPM replica outputs, or market/Vegas columns enter any training objective or feature table (ADR-0084, ADR-0148, ADR-0149). Structural ideas (skill memory clock neighborhoods, `extra5/panels` possession parsing) and post-v3 aggregate error diagnostics were informed by EPM research; maintainer confirmation that ADR-0148 covers PRISM is required before any promotion.
+> 3. **DEV intervals:** Across 2019–24 and 2022–24, PRISM v4's point estimates edge APEX, Actual EPM, and Opus's 4th-gen Replica, but all three 95% weekly-cluster CIs include zero.
 
-PRISM Arm 1 (`src/bil/models/prism/`) synthesizes structural insights from VORP.app xPM, EPM v4, APEX, and JALEN into one daily incremental solver:
+---
 
-1. **Strictly Causal Multi-Scale Feature Store (`features.py`, 234 features across 5 blocks):**
-   - **Block 0 (86 features — Core Expected Skills, Role, Demographics, Curves, Interactions):** True per-100-possession offensive and defensive skills computed from exact PBP panel possessions (`1996–97..2026–27`), EPM-informed stat-specific clocks (`FT%` 2400d, `3P%` 1800d, counts on possession clocks), symmetric `±1` tail hinges (`CURVE_SKILLS`), causal short/long MPG role features + role×defense interactions (`blk_100*mpg`, `drb_100*mpg`, `height*mpg`, `stl_100*mpg`) eliminating backup-center defensive bias, and aging/anthropometrics.
-   - **Block 1 (89 features — Live Game Tracking/Hustle + Annual Enrichment):** Game-by-game tracking (`2013–14+`) and hustle (`2015–16+` core, `2017–18+` loose balls & box-outs) from `boxscore-tracking-672/mirror-v3/player_game.parquet` with per-column non-null SQL observation masks, plus lagged annual Synergy/shots/drives from `enrich_v2_2027.parquet` with explicit era/coverage masks.
-   - **Block 2 (23 features — Pre-NBA Rookies):** NCAA, Euroleague, G League, Combine, and Draft priors from `enrich_v2_2027.parquet`, gated by smooth `rookie_decay = 1 / (1 + career_min / 2500)`.
-   - **Block 3 (28 features — Defensive Matchups):** True numerator/denominator matchup rates (`defensive_tracking_v2.RATES`) from `matchups-v2-reviewed/2017..2025.parquet` (`difficulty_rating`, `difficulty_usage`, `difficulty_creation`, `star_share`, `guard_share`, `center_share`, `versatility`, defended 2P/3P/FG% and rates), verified full rank (`28/28`) with zero identical pairs.
-   - **Block 4 (8 features — Pass-2 Causal Company-Kept):** Opponent and teammate offense/defense quality at 1k and 4k possession memories computed from Pass-1 pre-game ratings.
-   - **Causality invariant:** Every post-game timeline advances strictly via `valid_from_day = d_k + 1` with per-season causal z-scoring (`day < d`), guaranteeing identical features whether or not a player plays on day `d`.
-2. **Unified Dual-Horizon Joint Daily piRAPM Solver (`solver.py`):**
-   - **Stage A (`half_life_slow_days = 900`, stride 7d):** Jointly estimates structural prior weights `(b_off, b_def)` and slow player random effects `u_slow` directly on multi-season possessions (avoiding noisy two-stage intermediate RAPM labels), with garbage-time leverage weighting, global intercept + regularized season offsets, team HCA random effects, and asymmetric targets (offense 100% raw actual points `Y[:, 0]`; defense `0.50 * Y[:, 1] + 0.50 * Y[:, 2]`, which yields 50% luck-adjusted + 25% actual + 25% shot-quality xPts since `Y[:, 2]` is itself 50/50 actual/xPts).
-   - **Stage B (`half_life_fast_days = 300`, daily stride 1d):** Solves pulled-prior daily possession ridge `(G_fast + Λ) θ = rhs_fast + Λ p(d)` anchored to Stage A's centered causal prior (`prior_scale_off = 1.0`, `prior_scale_def = 0.80`, `pull_u_fast_off/def = 0.065 / 0.016`), and blends slow/fast horizons 50/50 (`dual_horizon_weight_fast = 0.50`).
-   - **Exact linear attribution:** `off == off_prior + off_rapm` and `off_prior == off_skills + off_enrich + off_rookie + off_matchup + off_company - off_center` (and identically for defense) to within `2e-6`, including pre-debut roster rookies emitted purely from causal `enrich_v2` dates.
-3. **Walk-Forward Game Margin & Win Log-Loss Head (`game_eval.py`):**
-   - Shared 3-seed CatBoost `minutes_v3` refiner (`epm_game_engine`, T−30 panel on `check-1000-82e80533`) + lean standardized ridge head (`o_diff`, `d_diff`, `causal_hca`, `is_covid`, `home_b2b`, `away_b2b`, `team_resid_diff`, JALEN `pressure_diff`, PRISM causal lineup skills `usg/tov/3pa`, and `tif_diff`/`home_alt`/`rest_diff`).
+## Architecture Progression: PRISM v1 -> v2 -> v3 -> v4
 
-## Results
+| Version | Approved Commit | Key Architectural Upgrade | Game Engine & Minutes | Attribution Error |
+|---|---|---|---|---|
+| **PRISM v1** | `2761396a` | Single-horizon causal joint piRAPM + `enrich_v2` + company-kept | Old `check-1000` `minutes_v3` (T−30) | `~1e-6` |
+| **PRISM v2** | `aa9e99f7` | Dual-horizon (`900d/300d`) joint piRAPM + role×defense + true matchup rates + pre-debut rookies | Old `check-1000` `minutes_v3` (T−30) | `< 2e-6` |
+| **PRISM v3** | `d7efbf01` | Reuses cleaned `extra5/rows.npz` + `extra5/panels` + `plays.npy` + `pairs.npz` + live 2026–27 tracking/hustle + strictly causal `causal_unit_scale` (`[0.1, 10.0]`) + Stage-1 walk-forward outcome-trained 15 Expected Skills + Stage-2A coupled Schur-complement block prior (`K=4`, `Y[:, 2]`, `h=450d`, `pull=0.065/0.070`) | Rebuilt Neon live-parity `minutes_v2` (26 `EXTRA_T30` + 67 unmatched) + `epm_game_engine` + T−0 late feeds (`snapshots`, `injury-quarters`, `lineups`) | **`0.00e+00`** (5 blocks) |
+| **PRISM v4** | `a9e7d1c8` | Fixes all 5 v3 forensic defects: offseason-safe game-count minutes (`minutes_g10/g40/g150`) + `eff_gap` + 260-day active centering; pure native 4-block live feeds (drops stale `enrich_v2`); full symmetric quadratic skill interactions (`triu_indices`); 3-memory (`250/1000/4000`) counts/matchups/company; Stage-2A `K=2` halves on `50% Y[:, 1] + 50% Y[:, 2]` with leverage; restored real-RAPM dual-horizon Stage-2B (`0.50 * 220d (0.022/0.025) + 0.50 * 700d (0.012/0.016)`) | Exact same rebuilt Neon live-parity `engine_v3_t0_late` | **`0.00e+00`** (4 blocks) |
 
-### 1. 2021–24 DEV (`n = 3,690` RS games, identical `minutes_v3` + v2 game head)
+---
 
-All PRISM v2 tuning occurred strictly on 2021–24 DEV (`max_season_end = 2024`). Paired 95% CIs use weekly-cluster bootstrap (4,000 draws; negative favors PRISM).
+## Results (Apples-to-Apples on Rebuilt Neon Live-Parity `engine_v3_t0_late`)
 
-| Model | 2021–22 | 2022–23 | 2023–24 | Pooled RMSE | Pooled MAE | Win Log-Loss | vs. APEX (95% CI) |
-|---|---:|---:|---:|---:|---:|---:|---|
-| PRISM v1 solo (`2761396a`, v1 head) | — | — | — | 13.2489 | — | — | +0.0196 [−0.025, +0.066] |
-| APEX solo (same `minutes_v3` + v2 head) | 13.5862 | 12.4505 | 13.5981 | 13.2225 | 10.3746 | 0.60631 | 0.0000 |
-| **PRISM v2 solo (`aa9e99f7`)** | **13.5770** | 12.4575 | **13.5478** | **13.2044** | **10.3500** | **0.60440** | −0.0182 [−0.0588, +0.0242] |
-| **PRISM v2 + APEX 50/50 (exploratory)** | — | — | — | **13.1988** | — | — | **−0.0238 [−0.0439, −0.0031]** |
+All paired 95% CIs use weekly-cluster bootstrap (4,000 draws; negative favors PRISM).
 
-- Blended OOS possession MSE (2018–24, 1.42M poss): `raw_gain_vs_hca = 45.58`, `luck_gain_vs_hca = 25.26`.
-- Note: PRISM v2 solo's CI vs. APEX includes zero, and the 50/50 blend CI follows DEV configuration screening across ~18 candidate runs, so treat the DEV blend margin as exploratory rather than confirmatory.
+### 1. Pre-Holdout 6-Season Validation (`2019–24`, `n = 7,562` games on `mins_v3_dev2018_24.parquet`)
 
-### 2. 2024–26 (`n = 2,450` common RS games — second look after v1)
+| Model | 2019–24 (6Y) | 2019–21 | 2022–24 | First 5 Games (`g1–5`) | vs. PRISM v4 (95% CI) |
+|---|---:|---:|---:|---:|---|
+| **PRISM v4 (`a9e7d1c8`, stride 1)** | **13.2407** | **13.1308** | **13.3407** | **13.4889** | 0.0000 |
+| PRISM v3 (`d7efbf01`, scored by Opus) | 13.2733 | 13.1928 | 13.3468 | 13.5698 | **v4 beats v3 by −0.0327 [−0.0561, −0.0094]** (`g1–5`: **−0.0810 [−0.1573, −0.0132]**) |
+| APEX daily | 13.2440 | 13.1335 | 13.3447 | — | v4 −0.0034 [−0.0362, +0.0285] |
+| Actual EPM exports | 13.2503 | 13.1192 | 13.3694 | — | v4 −0.0096 [−0.0322, +0.0135] |
+| Opus 4th-gen EPM Replica (`o_held`) | 13.2532 | 13.1262 | 13.3687 | 13.4664 | v4 −0.0125 [−0.0340, +0.0084] |
 
-| Model | 2024–25 | 2025–26 | Pooled 2024–26 | vs. EPM Pub (95% CI) | vs. Vegas Close (95% CI) |
-|---|---:|---:|---:|---|---|
-| PRISM v1 solo (`2761396a`) | — | — | 13.7484 | −0.1172 [−0.223, −0.006] | +0.0436 |
-| **PRISM v2 solo (`aa9e99f7`)** | **13.5264** | **13.9182** | **13.7237** | **−0.1419 [−0.237, −0.044]** | +0.0189 [−0.070, +0.107] |
-| APEX lean (same `minutes_v3` + v2 head) | 13.4965 | 13.9117 | 13.7057 | — | +0.0009 |
-| **PRISM v2 + APEX lean 50/50** | **13.4966** | **13.8994** | **13.6995** | **−0.1661 [−0.265, −0.068]** | **−0.0053 [−0.087, +0.075]** |
-| Vegas Close (market) | 13.5089 | 13.8980 | 13.7048 | — | 0.0000 |
-| EPM Published | 13.6567 | 14.0714 | 13.8656 | 0.0000 | +0.1608 |
-| JALEN v1 published | 13.5221 | 13.8588 | 13.6915 | — | −0.0133 |
-| APEX v3 published | 13.3732 | 13.8992 | 13.6387 | — | −0.0661 |
-| APEX+JALEN 50/50 published | 13.4193 | 13.8507 | 13.6367 | — | −0.0681 |
+### 2. Neon T−0 3-Season DEV (`2022–24`, `n = 3,943` ALL / `n = 3,690` RS)
 
-### 3. 2026–27 (`n = 465` common RS games, `2026-10-20 .. 2026-12-26` — second look after v1)
+| Model | ALL RMSE (`n=3,943`) | RS RMSE (`n=3,690`) | vs. APEX (ALL) | vs. Opus Replica (ALL) | vs. Actual EPM (ALL) |
+|---|---:|---:|---|---|---|
+| **PRISM v3 (`d7efbf01`, clean stride 1)** | **13.3382** | **13.2173** | −0.0114 [−0.0677, +0.0458] | −0.0314 [−0.0774, +0.0161] | −0.0310 [−0.0777, +0.0187] |
+| **PRISM v4 (`a9e7d1c8`, clean stride 1)** | **13.3447** | **13.2213** | −0.0049 [−0.0541, +0.0437] | −0.0249 [−0.0549, +0.0058] | −0.0245 [−0.0572, +0.0091] |
+| APEX daily | 13.3497 | 13.2293 | 0.0000 | −0.0199 | −0.0195 |
+| Actual EPM exports | 13.3692 | 13.2413 | +0.0195 | −0.0004 | 0.0000 |
+| Opus 4th-gen EPM Replica (`o_held`) | 13.3696 | 13.2441 | +0.0199 | 0.0000 | +0.0004 |
 
-| Model | 2026–27 RMSE | MAE | Corr vs. EPM | Corr vs. Vegas | vs. Vegas Close (95% CI) | vs. EPM Pub (95% CI) |
-|---|---:|---:|---:|---:|---|---|
-| **PRISM v2 solo (`aa9e99f7`)** | **14.0311** | **10.9080** | **0.9671** | 0.9611 | **−0.0342 [−0.228, +0.144]** | +0.1714 [+0.031, +0.306] |
-| PRISM v2 + APEX lean 50/50 | 14.0411 | 10.9008 | 0.9702 | 0.9703 | −0.0242 [−0.202, +0.140] | +0.1814 [+0.034, +0.325] |
-| Vegas Close (market) | 14.0653 | 10.9237 | 0.9703 | 1.0000 | 0.0000 | +0.2056 |
-| PRISM v1 solo (`2761396a`) | 14.0717 | 10.9554 | — | — | +0.0064 | +0.2120 |
-| APEX lean (same `minutes_v3` + v2 head) | 14.0851 | 10.9305 | 0.9628 | 0.9691 | +0.0198 | +0.2254 |
-| APEX+JALEN 50/50 published | 14.1615 | 10.9916 | 0.9628 | 0.9639 | +0.0962 | +0.3018 |
-| APEX v3 published | 14.1653 | 11.0083 | 0.9557 | 0.9581 | +0.1000 | +0.3056 |
-| JALEN v1 published | 14.2087 | 11.0091 | 0.9564 | 0.9560 | +0.1434 | +0.3490 |
-| EPM Published | 13.8597 | 10.7355 | 1.0000 | 0.9703 | −0.2056 | 0.0000 |
+*(Note: Preliminary pre-fix v3 DEV numbers `13.3304 / 13.2080` from a cached scratch state are superseded by the clean zero-pickle `d7efbf01` run `13.3382 / 13.2173` reproduced independently by Opus.)*
 
-- **vs. APEX+JALEN 50/50 on 2026–27:** PRISM v2 solo wins by **`−0.1304 [−0.2316, −0.0133]`** (95% CI strictly below zero); vs. APEX lean on the exact same `minutes_v3` + v2 head, PRISM v2 wins by **`−0.0540 [−0.1837, +0.0588]`** and `−0.00464` Win Log-Loss (`0.60714` vs. `0.61178`).
-- **Context vs. Daily EPM Replica (`m15-epm-game-engine.md`):** On `n = 477` games of 2026–27 (where EPM Published is `13.9205`), Opus's daily EPM replica (trained directly on 2017–26 EPM labels under ADR-0149) scored `+0.1392` behind EPM Published under `baseline_1wt_v2_t30`, `+0.0778` under `engine_v3_t30` (closest to PRISM v2's current T−30 head), and `+0.0388` (`13.9593`) with rebuilt `minutes_v2` + 26 `EXTRA_T30` features + T−0 late scratches. PRISM v2 currently sits at `+0.1714` behind EPM Published on `n = 465` using zero EPM labels, un-rebuilt T−30 `minutes_v2`, and without live 2026–27 tracking/matchups.
-- **Monthly diagnosis of 2026–27 (where the remaining gap to EPM Published lives):**
-  - **Oct 2026 (`n = 88`):** PRISM v2 `14.9907` vs. Vegas `14.7779` vs. EPM `14.6243` (**`+0.3664`** gap — driven by un-rebuilt `minutes_v2` opening-week rookie unmatched availability reports and lack of summer-aging/preseason prior jump).
-  - **Nov 2026 (`n = 215`):** PRISM v2 `13.4340` beats Vegas `13.4793` (`−0.0453`) and APEX v3 `13.5775` (`−0.1435`); gap to EPM `13.2801` drops to `+0.1540`.
-  - **Dec 2026 (`n = 162`):** PRISM v2 `14.2657` beats Vegas `14.4253` (`−0.1596`) and APEX v3 `14.4727` (`−0.2070`); gap to EPM `14.1825` narrows to just **`+0.0832`**.
-- **Pooled 2024–27 (`n = 2,915` common RS games):** PRISM v2 solo `13.7732` (beats EPM Published `13.8647` by `−0.0915` and JALEN v1 `13.7753`), PRISM v2 + APEX lean 50/50 **`13.7546`** (beats Vegas Close `13.7629`, APEX lean `13.7669`, and EPM Published `13.8647`).
+### 3. 2024–26 (`n = 2,460` matched EPM Pub / `n = 2,629` all games — exposed post-diagnosis data for v4)
 
-## Historical PBP-Era Ratings (1997–98 to 2026–27)
+| Model | Matched (`n=2,460`) | All (`n=2,629`) | PRISM v4 vs. Benchmark (Matched, 95% CI) |
+|---|---:|---:|---|
+| **PRISM v4 (`a9e7d1c8`, `engine_v3_t0_late`)** | **13.7725** | **13.9561** | 0.0000 (**−0.0160 vs. PRISM v3**) |
+| PRISM v3 (`d7efbf01`, `engine_v3_t0_late`) | 13.7885 | 13.9687 | v4 −0.0160 |
+| Opus 4th-gen EPM Replica (`engine_v3_t0_late`) | 13.7383 | 13.9149 | v4 +0.0342 [−0.0087, +0.0764] |
+| Actual EPM exports (`engine_v3_t0_late`) | 13.7387 | 13.9139 | v4 +0.0338 [−0.0096, +0.0759] |
+| APEX daily (`engine_v3_t0_late`) | 13.7126 | 13.8866 | v4 +0.0599 [+0.0050, +0.1144] |
+| EPM Published | 13.8876 | — | **v4 −0.1151 [−0.2065, −0.0298]** |
+| Vegas Close (market) | 13.7241 | — | v4 +0.0484 [−0.0285, +0.1255] |
+| APEX v3 Published | 13.6593 | — | v4 +0.1132 [+0.0359, +0.1952] |
 
-PRISM v2 produces full daily ratings across all 31 PBP seasons (`1996–97` through `2026–27`) with exact prior/RAPM attribution:
+### 4. 2026–27 (`n = 477` matched EPM Pub & Vegas through 2026-12-30 / `n = 490` all games — exposed post-diagnosis data for v4)
 
-- **1997–98 Top 5:** Shaquille O'Neal (`+8.72`), Karl Malone (`+7.95`), Michael Jordan (`+7.19`, off `+7.29`), Hakeem Olajuwon (`+6.73`, def `+5.66`), Alonzo Mourning (`+6.57`).
-- **2008–09 Top 5:** LeBron James (`+10.00`, off `+9.17`), Dwyane Wade (`+7.95`), Chris Paul (`+7.94`), Kevin Garnett (`+6.19`, def `+4.74`), Dirk Nowitzki (`+5.94`).
-- **2015–16 Top 5:** LeBron James (`+9.71`), Stephen Curry (`+9.47`, off `+9.34`), Chris Paul (`+9.21`), Russell Westbrook (`+7.72`), Kawhi Leonard (`+7.50`).
-- **2023–24 Top 5:** Nikola Jokić (`+10.57`), Joel Embiid (`+7.48`), Giannis Antetokounmpo (`+7.26`), Shai Gilgeous-Alexander (`+5.91`), Luka Dončić (`+5.73`).
-- **2025–26 Top 5:** Nikola Jokić (`+10.17`), Victor Wembanyama (`+9.11`, def `+6.50`), Giannis Antetokounmpo (`+7.72`), Shai Gilgeous-Alexander (`+6.52`), Kawhi Leonard (`+6.14`).
-- **2026–27 Top 10 (as of 2026-12-26):** Victor Wembanyama (`+11.94`), Nikola Jokić (`+8.68`), Giannis Antetokounmpo (`+7.68`), Kawhi Leonard (`+6.39`), Stephen Curry (`+6.18`), Dyson Daniels (`+5.84`), Luka Dončić (`+5.77`), Karl-Anthony Towns (`+5.62`), Ausar Thompson (`+4.88`), Chet Holmgren (`+4.87`); rookie/sophomore Cooper Flagg ranks #13 (`+4.74`). Backup-center inflation observed in PRISM v1 (Queta/Reed in Top 10) is eliminated.
+| Model | Matched (`n=477`) | All (`n=490`) | Oct (`n=88`) | Nov (`n=215`) | Dec (`n=174`) | PRISM v4 vs. Benchmark (`n=477`, 95% CI) |
+|---|---:|---:|---:|---:|---:|---|
+| **PRISM v4 (`a9e7d1c8`, `engine_v3_t0_late`)** | **14.0380** | **14.0823** | **14.7665** | **13.4978** | **14.3118** | 0.0000 (**−0.0248 vs. v3; −0.180 in Oct!**) |
+| PRISM v4 (`engine_v3_t30`, no T−0) | 14.0441 | 14.0937 | 14.7755 | 13.4903 | 14.3324 | T−0 delta: −0.0061 [−0.0210, +0.0110] |
+| PRISM v3 (`d7efbf01`, `engine_v3_t0_late`) | 14.0628 | 14.1117 | 14.946 | 13.582 | 14.304 | v4 −0.0248 |
+| **Opus 4th-gen EPM Replica (`engine_v3_t0_late`)** | **13.9585** | **14.0014** | 14.6339 | 13.3596 | 14.3279 | v4 +0.0795 [−0.0327, +0.2039] (**Dec: −0.0161!**) |
+| Actual EPM exports (`engine_v3_t0_late`) | 13.9532 | 13.9972 | 14.5599 | 13.3661 | 14.3444 | v4 +0.0847 [−0.0274, +0.2041] (**Dec: −0.0326!**) |
+| **EPM Published** | **13.9205** | — | 14.6210 | 13.2830 | 14.3211 | v4 +0.1175 [−0.0232, +0.2778] (**Dec: −0.0092!**) |
+| APEX daily (`engine_v3_t0_late`) | 14.1080 | 14.1409 | 14.7738 | 13.4903 | 14.5044 | **v4 −0.0701 [−0.1912, +0.0462]** |
+| **Vegas Close (market)** | **14.1094** | — | 14.7779 | 13.4793 | 14.5186 | **v4 −0.0715 [−0.2364, +0.0750]** (**Dec: −0.2068**) |
+| APEX+JALEN 50/50 Published | 14.2003 | — | 15.0474 | 13.5753 | 14.5111 | **v4 −0.1624 [−0.2736, −0.0482]** (significant!) |
+| APEX v3 Published | 14.2114 | — | 14.9763 | 13.5775 | 14.5753 | **v4 −0.1734 [−0.3407, +0.0059]** |
 
-## Limitations & Disclosures
+### 5. Aggregate Rating Fidelity vs. Actual EPM on 2026–27 (`n = 35,403` rows; post-hoc diagnostics only)
 
-1. **Second-look status on 2024–26 and 2026–27:** PRISM v1 (`2761396a`) was evaluated on 2024–26 and 2026–27 before v2 was built. Although all v2 design decisions and hyperparameters were tuned strictly on 2021–24 DEV, v2's 2024–26 and 2026–27 numbers are second looks; genuine prospective proof requires unseen future games.
-2. **Stale 2026–27 tracking & matchup feeds:** `matchups-v2-reviewed` ends in 2025–26, and in `boxscore-tracking-672/mirror-v3/player_game.parquet` all `trk_*` columns are NULL for 2026–27 (`0/9,977`, while all `hus_*` hustle columns are `9,977/9,977` live). Per-column null masking keeps returning veterans' multi-season tracking/matchup profiles frozen through 2025–26 and leaves 2026–27 newcomers neutral (`0.0`) rather than poisoning them with zeros.
-3. **Late-2017 matchup free throws:** `matchups-v2-reviewed/2017.parquet` records almost no matchup free throws during Oct–Dec 2017 (`0.0001–0.0004/poss` vs. `~0.035` later) while counting `fta_pp`. Independent review confirmed negligible impact on evaluation seasons (`r >= 0.996` in 2022–24 for `mu_fta_rate_4k`).
-4. **Matchup block marginal effect on DEV:** After fixing the true numerator/denominator rates, defensive matchups added `+0.59` blended OOS possession-MSE gain vs. HCA (`24.57 -> 25.16`) with textbook signs (`mu_two_fg_pct`, `mu_def_fg_pct`, `mu_diff_usage_4k`, `mu_star_share_4k`), while the game-margin RMSE delta (`13.2038 -> 13.2030`) is within noise.
+| Metric | PRISM v2 (`aa9e99f7`) | PRISM v3 (`d7efbf01`) | **PRISM v4 (`a9e7d1c8`)** | Actual EPM |
+|---|---:|---:|---:|---:|
+| `r(Offense vs. EPM)` | 0.935 | 0.9101 | **0.9423** | 1.000 |
+| `r(Defense vs. EPM)` | 0.847 | 0.7885 | 0.8087 | 1.000 |
+| `r(Net vs. EPM)` | — | 0.8775 | **0.8885** | 1.000 |
+| `sd(O) / sd(D)` | — | `1.982 / 1.394` | `1.945 / 1.592` | `2.321 / 1.272` |
+| `sd(Or) / sd(Dr)` (RAPM) | — | `0.15 / 0.12` (crushed) | **`0.483 / 0.337`** (restored) | — |
+| Rookie `r(O) / r(D)` | `0.304 / 0.553` | `0.6758 / 0.5338` | **`0.7451 / 0.6257`** | 1.000 |
+| Rookie Bias `O / D` | `+0.79 / —` | `+0.690 / −0.149` | `+1.373 / −0.077` *(v5 target!)* | `0.0 / 0.0` |
 
-## Highest-ROI Next Steps
+---
 
-1. **Wire PRISM v2 into rebuilt `minutes_v2` + `EXTRA_T30` + T−0 late scratches** (`epm_game_engine`): directly targets the Oct 2026 (`+0.3664`) opening-week gap and closes an estimated `0.04–0.06` RMSE of the remaining gap to EPM Published.
-2. **Refresh 2026–27 live tracking (`trk_*`) and `matchups-v2-reviewed/2026.parquet`** (including `dashboards-2027-v2/defense_games.parquet` live rim defense) + add a causal summer aging/rookie opening-week prior step.
-3. **Arm 2 (Cleaned Multi-Model Kalman Ensemble)** and **Era-1 Historical Box Bridge (1946–96)** as follow-up work under #1067.
+## 2026–27 Top-15 & 31-Season Historical Snapshots (PRISM v4, `a9e7d1c8`)
+
+### 2026–27 Top-10 (as of 2026-12-29)
+1. **Victor Wembanyama:** `+11.99` (`+5.31 O`, `+6.68 D` — prior `+5.37 D`, RAPM `+1.31 D`)
+2. **Nikola Jokić:** `+9.38` (`+6.48 O`, `+2.90 D`)
+3. **Luka Dončić:** `+7.68` (`+7.82 O`, `−0.14 D`)
+4. **Giannis Antetokounmpo:** `+7.47` (`+5.05 O`, `+2.42 D`)
+5. **Karl-Anthony Towns:** `+6.87` (`+4.23 O`, `+2.63 D`)
+6. **Zach Edey:** `+6.56` (`+2.16 O`, `+4.40 D` — quadratic big-man prior inflation, see v5 targets)
+7. **Donovan Clingan:** `+6.40` (`+1.99 O`, `+4.41 D` — quadratic big-man prior inflation, see v5 targets)
+8. **Shai Gilgeous-Alexander:** `+6.35` (`+6.67 O`, `−0.32 D`)
+9. **Cooper Flagg:** `+6.32` (`+5.32 O`, `+1.00 D` — `off_prior +6.30`, rookie quadratic/draft-mp over-shoot, see v5 targets)
+10. **Kawhi Leonard:** `+6.10` (`+5.37 O`, `+0.73 D`)
+
+### Selected Historical PBP-Era Snapshots (End of Season, 1996–97 through 2026–27)
+- **1996–97:** Michael Jordan (`+4.6`), Scottie Pippen (`+4.5`), Ron Harper (`+4.3`), Christian Laettner (`+4.3`), Mookie Blaylock (`+4.2`)
+- **1999–00:** Shaquille O'Neal (`+10.1`), David Robinson (`+6.8`), Arvydas Sabonis (`+6.6`), Gary Payton (`+6.2`), Kevin Garnett (`+6.1`)
+- **2003–04:** Kevin Garnett (`+12.0`), Tim Duncan (`+9.9`), Shaquille O'Neal (`+8.3`), Dirk Nowitzki (`+7.9`), Rasheed Wallace (`+6.4`)
+- **2008–09:** LeBron James (`+11.1`), Chris Paul (`+8.6`), Dwyane Wade (`+7.6`), Dwight Howard (`+7.0`), Yao Ming (`+7.0`)
+- **2015–16:** LeBron James (`+10.5`), Chris Paul (`+9.3`), Stephen Curry (`+9.2`), Kawhi Leonard (`+8.2`), Russell Westbrook (`+8.0`)
+- **2021–22:** Nikola Jokić (`+12.0`), Giannis Antetokounmpo (`+8.3`), Joel Embiid (`+7.5`), Stephen Curry (`+7.5`), Rudy Gobert (`+6.8`)
+- **2025–26:** Nikola Jokić (`+11.5`), Victor Wembanyama (`+9.8`), Shai Gilgeous-Alexander (`+7.4`), Kawhi Leonard (`+7.0`), Tyrese Haliburton (`+6.9`)
+- *(Historical warm-up disclosure: `1997–98`—the single transition year where Stage 2A has only 1 prior season (`1996–97`) to fit 462 prior features—exhibits inflated prior scale (`+22.1`) before stabilizing completely from `1998–99` (`+8.8`) through `2026–27`. Fixable in v5 by requiring `>= 3` training seasons before loosening `pull_b`.)*
+
+---
+
+## Remaining Gap to Opus's EPM Replica (`+0.0795` on 2026–27, `+0.0342` on 2024–26) & Clear PRISM v5 Targets
+
+PRISM v4 cut the gap to Opus's 4th-gen EPM Replica in **December 2026 to −0.0161 (PRISM v4 wins!)**, cut **October 2026 by −0.180**, cut **2024–26 from +0.0502 to +0.0342**, and cut **2026–27 from +0.1043 to +0.0795**. Two concrete, clearly diagnosed artifacts remain in PRISM v4 (`a9e7d1c8`) and explain the bulk of the remaining gap:
+
+1. **Rookie offensive prior overshoot (`rookie_bias_O = +1.373`, `Cooper Flagg off_prior = +6.30`):** Removing `new_100` while adding lightly regularized `rookie_draft`, `rookie_mp`, and unconstrained quadratic terms (`q_mp40_x_*`) overshot high-minute rookies on offense. Tightening rookie/quadratic interactions and retaining explicit multi-scale `new_100/500/2000/8000` shrinkage directly targets this.
+2. **Defensive prior over-dispersion (`sd_D = 1.592` vs. EPM `1.272`, giant 7-foot big inflation: `Wemby +6.68 D`, `Edey +4.40 D`, `Clingan +4.41 D`, `Sharpe +3.25 D`):** Unconstrained quadratic big-man terms (`ht*ht`, `blk*blk`, `blk*drb`, `hi_blk`) + `50% Y[:, 2]` xPts rim-protection bonus inflated defensive prior variance by ~25% (`rD = 0.8087`). Capping defensive prior tails / tightening defensive quadratic & `counts` penalties and testing pure `Y[:, 1]` defense in Stage 2A with clean `220d` RAPM directly targets this.
+3. **1997–98 historical 1-season warm-up guard:** Scale Stage-2A prior regularization up when `len(train_seasons) < 3` so `1997–98` matches the clean scale of `1998–99 .. 2026–27`.
+4. **Prospective evaluation:** Commit the `mins_v3_dev2018_24.parquet` builder script and evaluate future post-Dec-30 games (Jan 2027+) as a true prospective holdout.

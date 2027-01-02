@@ -17,8 +17,10 @@ or Vegas/market lines used as labels or features per ADR-0084, ADR-0148, ADR-014
    paired with **restored real-RAPM Stage 2B** (fast EPM-clock ``220d..300d`` + optional slow
    ``700d`` anchor, producing realistic ``Or_sd ~ 0.5–0.8``, ``Dr_sd ~ 0.4–0.6`` instead of v3's
    crushed ``0.15 / 0.12``).
-4. **High-power 7-season pre-holdout selection (``2018-24``, ~8,600 games + ``2015-24`` OOS
-   possession MSE)** strictly ``<= 2024`` before independent Opus review and 2024-27 scoring.
+4. **High-power 6-season pre-holdout parameter sweep (``2019-24``, ``n = 7,562`` games)**
+   strictly ``<= 2024`` before independent Opus review and 2024-27 evaluation (note: v3's 2024-27
+   diagnostics informed v4's structural design, so 2024-27 is disclosed as exposed development
+   data rather than an independent holdout).
 """
 
 from __future__ import annotations
