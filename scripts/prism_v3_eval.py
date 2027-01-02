@@ -41,7 +41,7 @@ from bil.models.prism.v3_solver import (
 CACHE_DIR = Path(
     "/Users/andrewcukierwar/.gemini/antigravity-cli/brain/413b8df0-afcc-4629-ba4c-bdffd6e11678/scratch/prism_v3_cache"
 )
-FORECASTS_CSV = REPO_ROOT / "data/benchmarks/live_forecasts_2025_2027_with_epm_and_vegas.csv"
+FORECASTS_CSV = REPO_ROOT / "data/processed/epm_vs_vegas_2024_27.csv"
 OPUS_REPLICA_PARQUET = Path("/Volumes/Mini SSD/bil-epm2-out/final/daily.parquet")
 ACTUAL_EPM_PARQUET = Path("/Volumes/Mini SSD/bil-epm2-out/final/exports.parquet")
 
@@ -54,12 +54,13 @@ def _load_player_names(repo_root: Path) -> dict[int, str]:
             f"WHERE player_id IS NOT NULL"
         ).fetchall()
         names = {int(pid): str(nm).strip() for pid, nm in rows if str(nm).strip()}
-        nc = repo_root / "data/processed/m15-newcomers-2027-v1/players.parquet"
-        if nc.exists():
-            for pid, fn, ln in db.execute(
-                f"SELECT CAST(player_id AS BIGINT), first_name, last_name FROM '{nc}' WHERE player_id IS NOT NULL"
+        pb = repo_root / "data/processed/preseason-nba-stats-938-v2/box.parquet"
+        if pb.exists():
+            for pid, pl in db.execute(
+                f"SELECT DISTINCT CAST(player_id AS BIGINT), player FROM '{pb}' "
+                "WHERE player_id IS NOT NULL AND player IS NOT NULL"
             ).fetchall():
-                nm = f"{fn or ''} {ln or ''}".strip()
+                nm = str(pl).strip()
                 if nm and int(pid) not in names:
                     names[int(pid)] = nm
     return names

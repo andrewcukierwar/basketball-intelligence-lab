@@ -23,6 +23,7 @@ from .v3_eval import PrismV3EvalContext, prepare_eval_context, score_ratings_on_
 from .v3_inputs import PrismV3Config, PrismV3Sources, PrismV3Store, causal_unit_scale
 from .v3_skills import PrismV3SkillModel
 from .v3_solver import PrismV3PipelineResult, run_prism_v3
+from .v4_model import PrismV4Config, PrismV4PipelineResult, PrismV4SkillModel, run_prism_v4
 
 __all__ = [
     "AUTHORIZED_FINAL_SEASON_END",
@@ -35,9 +36,13 @@ __all__ = [
     "PrismV3SkillModel",
     "PrismV3Sources",
     "PrismV3Store",
+    "PrismV4Config",
+    "PrismV4PipelineResult",
+    "PrismV4SkillModel",
     "causal_unit_scale",
     "prepare_eval_context",
     "require_admissible_season",
     "run_prism_v3",
+    "run_prism_v4",
     "score_ratings_on_engine",
 ]

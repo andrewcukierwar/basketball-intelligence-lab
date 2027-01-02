@@ -393,6 +393,7 @@ class PrismV3Store:
         self.dfn = np.nan_to_num(self.r["d_steals"]).astype(np.float64)
         self.avg_poss = 0.5 * (self.off + self.dfn)
         self.g = ed.Games(self.player, self.day, self.avg_poss)
+        self.g_games = ed.Games(self.player, self.day, np.ones(len(self.player), dtype=np.float64))
         self.gid_pid = self.game * GAME_MUL + self.player
 
         # Exact 15 core skills (including team-play usage and pts/ts)
@@ -801,6 +802,10 @@ class PrismV3Store:
         time_m = np.column_stack([self.mins, np.ones(len(self.player), dtype=np.float64)])
         self._sums["minutes-30"] = self.g.running(time_m, 30.0, True).astype(np.float32)
         self._sums["minutes-400"] = self.g.running(time_m, 400.0, True).astype(np.float32)
+        for hg in (10.0, 40.0, 150.0):
+            self._sums[f"minutes-g{int(hg)}"] = self.g_games.running(time_m, hg, False).astype(
+                np.float32
+            )
         self._sums["seen"] = self.g.running(self.off[:, None], 1e12, False).astype(np.float32)
 
     def _build_hidden_counts(self) -> tuple[list[str], Floats, NDArray[np.int8]]:
@@ -1097,9 +1102,9 @@ class PrismV3Store:
         return names, mat, groups
 
     def _build_hidden_running_sums(self) -> None:
-        """Compute post-game running sums (1000 & 4000 poss) + causal daily league rates."""
+        """Compute post-game running sums (250, 1000 & 4000 poss) + causal daily league rates."""
         x = self.hidden_counts
-        for half in (1000.0, 4000.0):
+        for half in (250.0, 1000.0, 4000.0):
             self._sums[f"hidden-{int(half)}"] = self.g.running(x, half, False).astype(np.float32)
 
         # Causal league rate on every day up to max_day + 30
@@ -1369,7 +1374,7 @@ class PrismV3Store:
             "ck_guarded_pts",
             "ck_guarded_by_def",
         ]
-        for half in (1000.0, 4000.0):
+        for half in (250.0, 1000.0, 4000.0):
             self._sums[f"company-{int(half)}"] = self.g.running(comp, half, False).astype(
                 np.float32
             )
