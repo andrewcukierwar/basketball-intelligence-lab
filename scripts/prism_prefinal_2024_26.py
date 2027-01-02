@@ -23,9 +23,15 @@ from scripts.prism_dev import _paired_weekly_ci
 
 
 def _top_players_snapshot(
-    ratings: pd.DataFrame, names_map: dict[int, str], season_end: int, top_n: int = 5
+    ratings: pd.DataFrame,
+    names_map: dict[int, str],
+    season_end: int,
+    active_season_pids: set[int] | None = None,
+    top_n: int = 5,
 ) -> list[dict[str, object]]:
     sub = ratings[ratings["season_end"] == season_end]
+    if active_season_pids is not None:
+        sub = sub[sub["player_id"].isin(active_season_pids)]
     if sub.empty:
         return []
     last_day = int(sub["day_ord"].max())
@@ -117,10 +123,25 @@ def main() -> None:
         else ("full_name" if "full_name" in pidx.columns else pidx.columns[1])
     )
     names_map = dict(zip(pidx["player_id"].astype(int), pidx[name_col].astype(str), strict=False))
+    with duckdb.connect(config={"threads": 4}) as db:
+        season_active_df = db.execute(
+            """
+            SELECT DISTINCT season_end::INT AS season_end, player_id::BIGINT AS player_id
+            FROM read_parquet(?)
+            WHERE season_end IN (1998, 2009, 2016, 2024, 2026) AND m > 0
+            """,
+            [str(upstream / "logs_2027.parquet")],
+        ).df()
+    active_by_yr = {
+        int(yr): set(grp["player_id"].astype(int).tolist())
+        for yr, grp in season_active_df.groupby("season_end")
+    }
     hist_snaps: dict[str, list[dict[str, object]]] = {}
     for yr in (1998, 2009, 2016, 2024, 2026):
         src_r = res_p2.ratings if yr >= 2018 else res_p1.ratings
-        hist_snaps[str(yr)] = _top_players_snapshot(src_r, names_map, yr, top_n=5)
+        hist_snaps[str(yr)] = _top_players_snapshot(
+            src_r, names_map, yr, active_season_pids=active_by_yr.get(yr), top_n=5
+        )
 
     t4 = time.perf_counter()
     print("[4/5] Running locked 2024-26 walk-forward game margin evaluation (PRISM vs APEX)...")
@@ -134,11 +155,15 @@ def main() -> None:
     prism_eval = evaluate_walk_forward_margins(
         upstream,
         res_p2.ratings,
+        features=feats_ck,
         eval_seasons=(2025, 2026),
         min_train_season=2018,
         phase="prefinal",
         use_minutes_v3=True,
         use_pressure=True,
+        use_prior_rapm_split=True,
+        use_lineup_skills=True,
+        use_extra_schedule=True,
         precomputed=precomp,
     )
     with duckdb.connect(config={"threads": 4}) as db:
@@ -153,11 +178,15 @@ def main() -> None:
     apex_eval = evaluate_walk_forward_margins(
         upstream,
         apex_r,
+        features=feats_ck,
         eval_seasons=(2025, 2026),
         min_train_season=2018,
         phase="prefinal",
         use_minutes_v3=True,
         use_pressure=True,
+        use_prior_rapm_split=False,
+        use_lineup_skills=True,
+        use_extra_schedule=True,
         precomputed=precomp,
     )
     ci_vs_apex = _paired_weekly_ci(prism_eval["predictions"], apex_eval["predictions"])
@@ -181,11 +210,21 @@ def main() -> None:
         "[5/5] Post-hoc read-only benchmark on 2024-26 common games (strictly excluding 2026-27)..."
     )
     ref_csv = repo_root / "data/processed/epm_vs_vegas_2024_27.csv"
-    ref = pd.read_csv(ref_csv)
-    ref = ref[
-        ref["season"].isin(["2024-25", "2025-26"]) & (ref["game_type"] == "regular_season")
-    ].copy()
-    ref["game_id"] = ref["game_id"].astype(np.int64)
+    with duckdb.connect(config={"threads": 4}) as db:
+        ref = db.execute(
+            """
+            SELECT game_id::BIGINT AS game_id,
+                   season,
+                   vegas_close_pred_home_margin::DOUBLE AS vegas_close_pred_home_margin,
+                   epm_pred_home_margin::DOUBLE AS epm_pred_home_margin,
+                   jalen_v1_pred_home_margin::DOUBLE AS jalen_v1_pred_home_margin,
+                   apex_v3_pred_home_margin::DOUBLE AS apex_v3_pred_home_margin,
+                   apex_jalen_blend_pred_home_margin::DOUBLE AS apex_jalen_blend_pred_home_margin
+            FROM read_csv_auto(?)
+            WHERE season IN ('2024-25', '2025-26') AND game_type = 'regular_season'
+            """,
+            [str(ref_csv)],
+        ).df()
 
     joined = (
         blend_df.rename(

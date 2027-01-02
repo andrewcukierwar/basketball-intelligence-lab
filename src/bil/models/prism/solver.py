@@ -1,15 +1,18 @@
-"""Incremental daily single-stage joint piRAPM solver for PRISM (#1067).
+"""Two-Horizon Incremental Daily Joint piRAPM Solver for PRISM v2 (#1067).
 
-Combines:
-- VORP.app's single-stage joint estimation of feature prior weights (b_off, b_def) and
-  player random effects (u_off, u_def) directly on multi-season possessions (no noisy
-  intermediate two-stage RAPM labels).
-- EPM v4's daily incremental normal equations, exponential time decay (default 900-day
-  half-life selected on 2021-24 DEV), scale-invariant possession-share penalties, and
-  asymmetric targets (raw points for offense, luck-adjusted points for defense) solved
-  simultaneously via a single Cholesky factorization.
-- Linear interpretability: ``off = off_prior + off_rapm`` and ``off_prior = off_skills +
-  off_enrich + off_rookie - off_center`` (and identically for defense).
+Combines the structural strengths of VORP.app and EPM v4 without EPM labels:
+- **Stage A (Slow Multi-Decade Joint Solve, ``half_life_slow_days = 1800d``):**
+  Simultaneously estimates structural prior weights ``(b_off, b_def)`` and slow player
+  random effects directly on millions of multi-season possessions (zero noisy two-stage
+  intermediate RAPM labels). Re-solved every ``slow_stride_days`` (default 21d).
+- **Stage B (Fast Daily Pulled-Prior RAPM, ``half_life_fast_days = 220d``):**
+  On every game day ``d`` (strictly pre-game), evaluates today's causal Stage-A prior
+  ``p(d) = Z(d) @ b(d)`` (centered on active players) and solves EPM's pulled-prior
+  daily possession system ``(G_fast + Lambda) theta = rhs_fast + Lambda @ p(d)`` via a
+  single Cholesky factorization for both raw-offense and luck-adjusted-defense targets.
+- **Exact Interpretability:**
+  ``off = off_prior + off_rapm`` and ``off_prior = off_skills + off_enrich + off_matchups
+  + off_company + off_rookie - off_center`` (and identically for defense).
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ from .features import CausalFeatureTable
 
 @dataclass
 class PrismDailyResult:
-    """Output of a daily PRISM run: daily player ratings, OOS possession metrics, and final weights."""
+    """Output of a daily PRISM v2 run: daily ratings, OOS possession metrics, and final weights."""
 
     ratings: pd.DataFrame
     possession_metrics: dict[str, dict[str, float]]
@@ -79,6 +82,64 @@ def _season_players(panels_dir: Path, first_season: int, max_season: int) -> dic
     return out
 
 
+def _migrate_gram(
+    g_old: np.ndarray,
+    rhs_old: np.ndarray,
+    p_poss_old: np.ndarray,
+    n_fixed: int,
+    k_old: int,
+    k_new: int,
+    ko: np.ndarray,
+    kn: np.ndarray,
+    g_uz_old: np.ndarray | None = None,
+    nz: int = 0,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    """Migrate running normal equations across a season-boundary player-universe compaction."""
+    n_new_u = n_fixed + 2 * k_new
+    g_new = np.zeros((n_new_u, n_new_u), dtype=np.float64)
+    rhs_new = np.zeros((n_new_u, 2), dtype=np.float64)
+    p_poss_new = np.zeros(k_new, dtype=np.float64)
+    g_uz_new = np.zeros((n_new_u, nz), dtype=np.float64) if g_uz_old is not None else None
+
+    g_new[:n_fixed, :n_fixed] = g_old[:n_fixed, :n_fixed]
+    rhs_new[:n_fixed, :] = rhs_old[:n_fixed, :]
+    if g_uz_old is not None and g_uz_new is not None:
+        g_uz_new[:n_fixed, :] = g_uz_old[:n_fixed, :]
+
+    if len(ko) > 0:
+        old_idx = np.concatenate([n_fixed + ko, n_fixed + k_old + ko])
+        new_idx = np.concatenate([n_fixed + kn, n_fixed + k_new + kn])
+        g_new[:n_fixed, new_idx] = g_old[:n_fixed, old_idx]
+        g_new[new_idx, :n_fixed] = g_old[old_idx, :n_fixed]
+        g_new[np.ix_(new_idx, new_idx)] = g_old[np.ix_(old_idx, old_idx)]
+        rhs_new[new_idx, :] = rhs_old[old_idx, :]
+        p_poss_new[kn] = p_poss_old[ko]
+        if g_uz_old is not None and g_uz_new is not None:
+            g_uz_new[new_idx, :] = g_uz_old[old_idx, :]
+    return g_new, rhs_new, p_poss_new, g_uz_new
+
+
+def _group_penalty_shares(grp: np.ndarray, cfg: PrismConfig) -> np.ndarray:
+    """Map feature group_id (0=skills, 1=enrich, 2=rookie, 3=matchups, 4=company) to ridge shares."""
+    off_map = {
+        0: cfg.pull_b_skills_off_share,
+        1: cfg.pull_b_enrich_off_share,
+        2: cfg.pull_b_rookie_off_share,
+        3: cfg.pull_b_matchup_off_share,
+        4: cfg.pull_b_company_off_share,
+    }
+    def_map = {
+        0: cfg.pull_b_skills_def_share,
+        1: cfg.pull_b_enrich_def_share,
+        2: cfg.pull_b_rookie_def_share,
+        3: cfg.pull_b_matchup_def_share,
+        4: cfg.pull_b_company_def_share,
+    }
+    b_off = np.array([off_map[int(g)] for g in grp.tolist()], dtype=np.float64)
+    b_def = np.array([def_map[int(g)] for g in grp.tolist()], dtype=np.float64)
+    return np.concatenate([b_off, b_def])
+
+
 def solve_daily_prism(
     panels_dir: Path,
     features: CausalFeatureTable,
@@ -90,14 +151,12 @@ def solve_daily_prism(
 ) -> PrismDailyResult:
     """Stream possessions from ``first_season_end`` to ``max_season_end`` and emit pre-game ratings.
 
-    On every game day ``d``:
-    1. Decay running normal equations by ``2^(-(d - prev_d) / half_life_days)``.
-    2. BEFORE accumulating day ``d``'s possessions (strictly causal):
-       - If ``season_end`` is in ``emit_seasons`` and ``d`` is a solve day, solve the joint
-         system with one Cholesky factorization for both raw and luck-adjusted targets.
-       - Score day ``d``'s possessions out-of-sample (optional) using the pre-game solution.
-       - Emit pre-game player ratings + decomposition for day ``d``.
-    3. Accumulate day ``d``'s possessions into the running normal equations.
+    In ``two_horizon=True`` mode (default):
+    - Stage A maintains slow-decay joint normal equations (``half_life_slow_days``) and re-solves
+      ``(b_off, b_def)`` every ``slow_stride_days``.
+    - Stage B maintains fast-decay player+context normal equations (``half_life_fast_days``) and
+      solves EPM's pulled-prior daily RAPM ``(G_fast + Lambda) theta = rhs_fast + Lambda @ p(d)``
+      strictly before accumulating day ``d``'s possessions.
     """
     require_admissible_season(cfg.max_season_end, phase=cfg.phase)
     if emit_seasons is None:
@@ -110,61 +169,69 @@ def solve_daily_prism(
     n_seasons_total = cfg.max_season_end - cfg.first_season_end + 1
     team_vocab = _build_team_vocab(panels_dir, cfg.first_season_end, cfg.max_season_end)
     n_teams = len(team_vocab) if cfg.use_team_hca else 0
-    # 1 global intercept + n_seasons_total regularized season offsets + scalar ctx + team HCA
     n_ctx_scalar = 1 + (2 if cfg.use_playoffs_ctx else 0) + (1 if cfg.use_margin_ctx else 0)
     n_fixed = 1 + n_seasons_total + n_ctx_scalar + n_teams
 
     p_feat = features.n_features
     nz = 2 * p_feat
     grp = features.group_id
-
-    # Precompute per-feature penalty shares (offense & defense)
-    b_off_share = np.where(
-        grp == 0,
-        cfg.pull_b_skills_off_share,
-        np.where(grp == 1, cfg.pull_b_enrich_off_share, cfg.pull_b_rookie_off_share),
-    )
-    b_def_share = np.where(
-        grp == 0,
-        cfg.pull_b_skills_def_share,
-        np.where(grp == 1, cfg.pull_b_enrich_def_share, cfg.pull_b_rookie_def_share),
-    )
-    b_share = np.concatenate([b_off_share, b_def_share])
-
+    b_share = _group_penalty_shares(grp, cfg)
     season_pids = _season_players(panels_dir, cfg.first_season_end, cfg.max_season_end)
 
-    # Running state
+    # Pre-index enrich_v2 roster dates by day for strictly causal pre-debut rookie emission
+    e_day_order = (
+        np.argsort(features.enrich_day, kind="stable")
+        if len(features.enrich_day)
+        else np.empty(0, dtype=np.int64)
+    )
+    e_days_sorted = (
+        features.enrich_day[e_day_order] if len(e_day_order) else np.empty(0, dtype=np.int32)
+    )
+    e_pids_sorted = (
+        features.enrich_pid[e_day_order] if len(e_day_order) else np.empty(0, dtype=np.int64)
+    )
+
+    # Running Stage-A (slow joint) state
     active_pids = np.empty(0, dtype=np.int64)
     pid_to_col: dict[int, int] = {}
-    g_uu = np.zeros((n_fixed, n_fixed), dtype=np.float64)
-    g_uz = np.zeros((n_fixed, nz), dtype=np.float64)
-    g_zz = np.zeros((nz, nz), dtype=np.float64)
-    rhs_u = np.zeros((n_fixed, 2), dtype=np.float64)
-    rhs_z = np.zeros((nz, 2), dtype=np.float64)
-    player_poss = np.zeros(0, dtype=np.float64)
-    total_poss = 0.0
-    prev_day: int | None = None
+    g_uu_s = np.zeros((n_fixed, n_fixed), dtype=np.float64)
+    g_uz_s = np.zeros((n_fixed, nz), dtype=np.float64)
+    g_zz_s = np.zeros((nz, nz), dtype=np.float64)
+    rhs_u_s = np.zeros((n_fixed, 2), dtype=np.float64)
+    rhs_z_s = np.zeros((nz, 2), dtype=np.float64)
+    p_poss_s = np.zeros(0, dtype=np.float64)
+    tot_poss_s = 0.0
 
-    # Cached last solution for stride > 1
-    last_solve_day: int | None = None
-    cached_beta_raw: np.ndarray | None = None
-    cached_beta_luck: np.ndarray | None = None
+    # Running Stage-B (fast daily pulled-prior RAPM) state
+    g_uu_f = np.zeros((n_fixed, n_fixed), dtype=np.float64)
+    rhs_u_f = np.zeros((n_fixed, 2), dtype=np.float64)
+    p_poss_f = np.zeros(0, dtype=np.float64)
+    tot_poss_f = 0.0
+
+    prev_day: int | None = None
+    last_slow_day: int | None = None
+    last_fast_day: int | None = None
+    b_off_cur: np.ndarray | None = None
+    b_def_cur: np.ndarray | None = None
+    u_slow_raw: np.ndarray | None = None
+    u_slow_luck: np.ndarray | None = None
+    theta_raw_cur: np.ndarray | None = None
+    theta_luck_cur: np.ndarray | None = None
+    p_off_cur: np.ndarray | None = None
+    p_def_cur: np.ndarray | None = None
 
     rating_chunks: list[pd.DataFrame] = []
-    oos_accum: dict[
-        int, list[float]
-    ] = {}  # season -> [w_sum, sq_raw, sq_luck, sq_raw_base, sq_luck_base]
+    oos_accum: dict[int, list[float]] = {}
 
-    # Map team IDs via vectorized lookup array
     max_tid = max(team_vocab.keys(), default=0)
     team_lut = np.full(max_tid + 1, -1, dtype=np.int32)
     for tid, idx in team_vocab.items():
         team_lut[tid] = idx
 
-    inv_half = 1.0 / cfg.half_life_days
+    inv_h_slow = 1.0 / cfg.half_life_slow_days
+    inv_h_fast = 1.0 / cfg.half_life_fast_days
 
     for s in range(cfg.first_season_end, cfg.max_season_end + 1):
-        # Compact active player universe at season boundary to rolling window [s - W + 1, s]
         win_start = max(cfg.first_season_end, s - cfg.active_window_seasons + 1)
         new_pids = np.unique(
             np.concatenate([season_pids[y] for y in range(win_start, s + 1) if len(season_pids[y])])
@@ -173,77 +240,78 @@ def solve_daily_prism(
         k_new = len(new_pids)
         new_pid_to_col = {int(p): i for i, p in enumerate(new_pids.tolist())}
 
-        # Migrate running normal equations to new active player ordering
-        n_new_u = n_fixed + 2 * k_new
-        new_g_uu = np.zeros((n_new_u, n_new_u), dtype=np.float64)
-        new_g_uz = np.zeros((n_new_u, nz), dtype=np.float64)
-        new_rhs_u = np.zeros((n_new_u, 2), dtype=np.float64)
-        new_p_poss = np.zeros(k_new, dtype=np.float64)
-
-        # Copy fixed block
-        new_g_uu[:n_fixed, :n_fixed] = g_uu[:n_fixed, :n_fixed]
-        new_g_uz[:n_fixed, :] = g_uz[:n_fixed, :]
-        new_rhs_u[:n_fixed, :] = rhs_u[:n_fixed, :]
-
+        keep_old: list[int] = []
+        keep_new: list[int] = []
         if k_old > 0:
-            keep_old: list[int] = []
-            keep_new: list[int] = []
             for oi, p in enumerate(active_pids.tolist()):
                 ni = new_pid_to_col.get(p)
                 if ni is not None:
                     keep_old.append(oi)
                     keep_new.append(ni)
-            if keep_old:
-                ko = np.array(keep_old, dtype=np.int64)
-                kn = np.array(keep_new, dtype=np.int64)
-                old_idx = np.concatenate([n_fixed + ko, n_fixed + k_old + ko])
-                new_idx = np.concatenate([n_fixed + kn, n_fixed + k_new + kn])
-                # Fixed <-> players
-                new_g_uu[:n_fixed, new_idx] = g_uu[:n_fixed, old_idx]
-                new_g_uu[new_idx, :n_fixed] = g_uu[old_idx, :n_fixed]
-                # Players <-> players
-                new_g_uu[np.ix_(new_idx, new_idx)] = g_uu[np.ix_(old_idx, old_idx)]
-                # Players <-> Z and RHS
-                new_g_uz[new_idx, :] = g_uz[old_idx, :]
-                new_rhs_u[new_idx, :] = rhs_u[old_idx, :]
-                new_p_poss[kn] = player_poss[ko]
+        ko = np.array(keep_old, dtype=np.int64)
+        kn = np.array(keep_new, dtype=np.int64)
+
+        g_uu_s, rhs_u_s, p_poss_s, new_g_uz = _migrate_gram(
+            g_uu_s, rhs_u_s, p_poss_s, n_fixed, k_old, k_new, ko, kn, g_uz_s, nz
+        )
+        assert new_g_uz is not None
+        g_uz_s = new_g_uz
+        if cfg.two_horizon:
+            g_uu_f, rhs_u_f, p_poss_f, _ = _migrate_gram(
+                g_uu_f, rhs_u_f, p_poss_f, n_fixed, k_old, k_new, ko, kn
+            )
 
         active_pids = new_pids
         pid_to_col = new_pid_to_col
-        g_uu = new_g_uu
-        g_uz = new_g_uz
-        rhs_u = new_rhs_u
-        player_poss = new_p_poss
         k = k_new
-        cached_beta_raw = None
-        cached_beta_luck = None
-        last_solve_day = None
+        last_slow_day = None
+        last_fast_day = None
+        theta_raw_cur = None
+        theta_luck_cur = None
+        u_slow_raw = None
+        u_slow_luck = None
 
-        # Apply optional extra summer fade at season boundary
         if prev_day is not None and cfg.summer_fade_days > 0.0:
-            s_fade = float(np.exp2(-cfg.summer_fade_days * inv_half))
-            g_uu *= s_fade
-            g_uz *= s_fade
-            g_zz *= s_fade
-            rhs_u *= s_fade
-            rhs_z *= s_fade
-            player_poss *= s_fade
-            total_poss *= s_fade
+            sf_s = float(np.exp2(-cfg.summer_fade_days * inv_h_slow))
+            g_uu_s *= sf_s
+            g_uz_s *= sf_s
+            g_zz_s *= sf_s
+            rhs_u_s *= sf_s
+            rhs_z_s *= sf_s
+            p_poss_s *= sf_s
+            tot_poss_s *= sf_s
+            if cfg.two_horizon:
+                sf_f = float(np.exp2(-cfg.summer_fade_days * inv_h_fast))
+                g_uu_f *= sf_f
+                rhs_u_f *= sf_f
+                p_poss_f *= sf_f
+                tot_poss_f *= sf_f
 
-        # Load this season's possession panel
         panel = _load_season_panel(panels_dir, s)
         p_idx = panel["idx"]
         days = panel["day"][p_idx]
         w_all = panel["ft"].astype(np.float64)
-        y_raw_all = panel["Y"][p_idx, cfg.offense_target_col].astype(np.float64)
-        y_luck_all = panel["Y"][p_idx, cfg.defense_target_col].astype(np.float64)
         ctx_all = panel["ctx"][p_idx]
+        if cfg.use_leverage:
+            margin_abs = np.abs(ctx_all[:, 1].astype(np.float64))
+            late_q4 = ctx_all[:, 4] > 0.5
+            is_ot = ctx_all[:, 5] > 0.5
+            lev = 1.0 / (1.0 + (margin_abs / np.where(late_q4, 14.0, 22.0)) ** 2)
+            w_all = w_all * np.where(is_ot, 1.0, lev)
+        y0 = panel["Y"][p_idx, cfg.offense_target_col].astype(np.float64)
+        y1 = panel["Y"][p_idx, cfg.defense_target_col].astype(np.float64)
+        if cfg.offense_xpts_blend > 0.0 or cfg.defense_xpts_blend > 0.0:
+            y2_xpts = panel["Y"][p_idx, 2].astype(np.float64)
+            y_raw_all = (1.0 - cfg.offense_xpts_blend) * y0 + cfg.offense_xpts_blend * y2_xpts
+            y_luck_all = (1.0 - cfg.defense_xpts_blend) * y1 + cfg.defense_xpts_blend * y2_xpts
+        else:
+            y_raw_all = y0
+            y_luck_all = y1
         ot_all = panel["ot"][p_idx]
         dt_all = panel["dt"][p_idx]
         off_all = panel["off"].astype(np.int64)
         def_all = panel["defn"].astype(np.int64)
 
-        # Sort by day to ensure strictly chronological streaming
         order = np.argsort(days, kind="stable")
         days = days[order]
         w_all = w_all[order]
@@ -255,7 +323,6 @@ def solve_daily_prism(
         off_all = off_all[order]
         def_all = def_all[order]
 
-        # Vectorized player ID -> active column index mapping for this season
         max_off = int(np.max(off_all)) if off_all.size > 0 else 0
         max_def = int(np.max(def_all)) if def_all.size > 0 else 0
         season_max_pid = max(max_off, max_def)
@@ -274,20 +341,25 @@ def solve_daily_prism(
         for d_val, a, b in zip(
             uniq_days.tolist(), day_starts.tolist(), day_ends.tolist(), strict=True
         ):
-            # 1. Time decay from previous game day
+            # 1. Exponential time decay from previous game day
             if prev_day is not None:
                 dt_days = d_val - prev_day
                 if dt_days > 0:
-                    fade = float(np.exp2(-dt_days * inv_half))
-                    g_uu *= fade
-                    g_uz *= fade
-                    g_zz *= fade
-                    rhs_u *= fade
-                    rhs_z *= fade
-                    player_poss *= fade
-                    total_poss *= fade
+                    f_s = float(np.exp2(-dt_days * inv_h_slow))
+                    g_uu_s *= f_s
+                    g_uz_s *= f_s
+                    g_zz_s *= f_s
+                    rhs_u_s *= f_s
+                    rhs_z_s *= f_s
+                    p_poss_s *= f_s
+                    tot_poss_s *= f_s
+                    if cfg.two_horizon:
+                        f_f = float(np.exp2(-dt_days * inv_h_fast))
+                        g_uu_f *= f_f
+                        rhs_u_f *= f_f
+                        p_poss_f *= f_f
+                        tot_poss_f *= f_f
 
-            # Slice today's possessions
             w_d = w_all[a:b]
             y_raw_d = y_raw_all[a:b]
             y_luck_d = y_luck_all[a:b]
@@ -296,18 +368,16 @@ def solve_daily_prism(
             def_d = def_all[a:b]
             m = b - a
 
-            # Build strictly causal pre-game Z for today's players
+            # Build strictly causal pre-game Z for today's possessions
             day_pids = np.unique(np.concatenate([off_d.ravel(), def_d.ravel()]))
             day_pids = day_pids[day_pids > 0]
-            z_day_map_vals = features.lookup_at_day(day_pids, d_val)
-            # Fast lookup from pid -> row in z_day_map_vals
+            z_day_vals = features.lookup_at_day(day_pids, d_val)
             day_pos_off = np.searchsorted(day_pids, off_d)
             day_pos_def = np.searchsorted(day_pids, def_d)
-            z_off_sum = z_day_map_vals[day_pos_off].sum(axis=1)  # (m, P)
-            z_def_sum = z_day_map_vals[day_pos_def].sum(axis=1)  # (m, P)
-            x_zb = np.hstack([z_off_sum, -z_def_sum])  # (m, 2*P)
+            z_off_sum = z_day_vals[day_pos_off].sum(axis=1)
+            z_def_sum = z_day_vals[day_pos_def].sum(axis=1)
+            x_zb = np.hstack([z_off_sum, -z_def_sum])
 
-            # Build sparse X_u for today's possessions
             off_cols = pid_lut[off_d]
             def_cols = pid_lut[def_d]
             h_d = ctx_d[:, 0].astype(np.float64)
@@ -352,150 +422,293 @@ def solve_daily_prism(
                 format="csr",
             )
 
-            # 2. BEFORE accumulating day d, emit pre-game ratings & score OOS possessions
-            if s in emit_set and total_poss >= cfg.min_total_poss:
-                need_solve = (
-                    cached_beta_raw is None
-                    or last_solve_day is None
-                    or (d_val - last_solve_day) >= solve_stride_days
+            # 2. BEFORE accumulating day d, solve & emit pre-game ratings
+            if s in emit_set and tot_poss_s >= cfg.min_total_poss:
+                n_u = n_fixed + 2 * k
+                slow_stride = cfg.slow_stride_days if cfg.two_horizon else solve_stride_days
+                need_slow = (
+                    b_off_cur is None
+                    or last_slow_day is None
+                    or (d_val - last_slow_day) >= slow_stride
                 )
-                if need_solve:
-                    n_u = g_uu.shape[0]
+                if need_slow:
                     full_g = np.empty((n_u + nz, n_u + nz), dtype=np.float64)
-                    full_g[:n_u, :n_u] = g_uu
-                    full_g[:n_u, n_u:] = g_uz
-                    full_g[n_u:, :n_u] = g_uz.T
-                    full_g[n_u:, n_u:] = g_zz
+                    full_g[:n_u, :n_u] = g_uu_s
+                    full_g[:n_u, n_u:] = g_uz_s
+                    full_g[n_u:, :n_u] = g_uz_s.T
+                    full_g[n_u:, n_u:] = g_zz_s
 
-                    # Scale-invariant possession-share diagonal penalty
-                    # Global intercept unpenalized; season offsets regularized so Day 2 of a new
-                    # season smoothly shrinks toward the recent global mean instead of oscillating.
                     reg_g0 = np.array([1e-4], dtype=np.float64)
-                    reg_s = np.full(n_seasons_total, max(0.005 * total_poss, 5000.0))
-                    reg_ctx = np.full(n_ctx_scalar, max(cfg.pull_ctx_share * total_poss, 1.0))
-                    reg_thca = np.full(n_teams, max(cfg.pull_team_hca_share * total_poss, 10.0))
-                    reg_u_off = np.full(k, max(cfg.pull_u_off_share * total_poss, 10.0))
-                    reg_u_def = np.full(k, max(cfg.pull_u_def_share * total_poss, 10.0))
-                    reg_b = np.maximum(b_share * total_poss, 10.0)
+                    reg_s = np.full(n_seasons_total, max(0.005 * tot_poss_s, 5000.0))
+                    reg_ctx = np.full(n_ctx_scalar, max(cfg.pull_ctx_share * tot_poss_s, 1.0))
+                    reg_thca = np.full(n_teams, max(cfg.pull_team_hca_share * tot_poss_s, 10.0))
+                    reg_u_o = np.full(k, max(cfg.pull_u_slow_off_share * tot_poss_s, 10.0))
+                    reg_u_d = np.full(k, max(cfg.pull_u_slow_def_share * tot_poss_s, 10.0))
+                    reg_b = np.maximum(b_share * tot_poss_s, 10.0)
                     reg = np.concatenate(
-                        [reg_g0, reg_s, reg_ctx, reg_thca, reg_u_off, reg_u_def, reg_b]
+                        [reg_g0, reg_s, reg_ctx, reg_thca, reg_u_o, reg_u_d, reg_b]
                     )
                     full_g[np.diag_indices_from(full_g)] += reg
 
-                    rhs_full = np.vstack([rhs_u, rhs_z])
+                    rhs_full = np.vstack([rhs_u_s, rhs_z_s])
                     c_fac, low = cho_factor(full_g, overwrite_a=True, check_finite=False)
-                    sol = cho_solve((c_fac, low), rhs_full, check_finite=False)
-                    cached_beta_raw = sol[:, 0]
-                    cached_beta_luck = sol[:, 1] if cfg.use_asymmetric_targets else sol[:, 0]
-                    last_solve_day = d_val
+                    sol_s = cho_solve((c_fac, low), rhs_full, check_finite=False)
+                    u_slow_raw = sol_s[:, 0]
+                    u_slow_luck = sol_s[:, 1] if cfg.use_asymmetric_targets else sol_s[:, 0]
+                    b_off_cur = u_slow_raw[n_u : n_u + p_feat]
+                    b_def_cur = u_slow_luck[n_u + p_feat :]
+                    last_slow_day = d_val
 
-                assert cached_beta_raw is not None and cached_beta_luck is not None
-                n_u = n_fixed + 2 * k
-                u_off = cached_beta_raw[n_fixed : n_fixed + k]
-                u_def = cached_beta_luck[n_fixed + k : n_u]
-                b_off = cached_beta_raw[n_u : n_u + p_feat]
-                b_def = cached_beta_luck[n_u + p_feat :]
+                assert b_off_cur is not None and b_def_cur is not None
+                assert u_slow_raw is not None and u_slow_luck is not None
 
-                # Out-of-sample possession MSE on today's possessions (strictly pre-game,
-                # including fitted playoff and team HCA terms)
-                if compute_oos_poss_mse:
-                    pred_raw = x_u @ cached_beta_raw[:n_u] + x_zb @ cached_beta_raw[n_u:]
-                    pred_luck = x_u @ cached_beta_luck[:n_u] + x_zb @ cached_beta_luck[n_u:]
-                    h_idx = 1 + n_seasons_total
-                    base_raw = (
-                        cached_beta_raw[0]
-                        + cached_beta_raw[1 + s_col]
-                        + h_d * cached_beta_raw[h_idx]
+                if cfg.two_horizon:
+                    need_fast = (
+                        theta_raw_cur is None
+                        or last_fast_day is None
+                        or (d_val - last_fast_day) >= solve_stride_days
                     )
-                    base_luck = (
-                        cached_beta_luck[0]
-                        + cached_beta_luck[1 + s_col]
-                        + h_d * cached_beta_luck[h_idx]
-                    )
-                    acc = oos_accum[s]
-                    acc[0] += float(w_d.sum())
-                    acc[1] += float(np.sum(w_d * (y_raw_d - pred_raw) ** 2))
-                    acc[2] += float(np.sum(w_d * (y_luck_d - pred_luck) ** 2))
-                    acc[3] += float(np.sum(w_d * (y_raw_d - base_raw) ** 2))
-                    acc[4] += float(np.sum(w_d * (y_luck_d - base_luck) ** 2))
+                    if need_fast:
+                        # Compute today's strictly causal Stage-A prior for all active players
+                        z_act = features.lookup_at_day(active_pids, d_val)
+                        p_o_raw = cfg.prior_scale_off * (z_act @ b_off_cur)
+                        p_d_raw = cfg.prior_scale_def * (z_act @ b_def_cur)
 
-                # Emit pre-game ratings ONLY for active players already seen strictly BEFORE day d_val
-                # (never using future season_pids[s] knowledge)
-                seen_mask = player_poss > 0.0
-                emit_cols = np.flatnonzero(seen_mask)
-                emit_pids = active_pids[emit_cols]
-                if len(emit_pids) > 0:
-                    z_emit = features.lookup_at_day(emit_pids, d_val)
+                        # Center prior across active players (fast poss >= threshold) before pull
+                        act_mask = p_poss_f >= cfg.center_min_fast_poss
+                        if not act_mask.any():
+                            act_mask = p_poss_f > 0.0
+                        if act_mask.any():
+                            pw_a = p_poss_f[act_mask]
+                            po_m = float(np.average(p_o_raw[act_mask], weights=pw_a))
+                            pd_m = float(np.average(p_d_raw[act_mask], weights=pw_a))
+                        else:
+                            po_m, pd_m = 0.0, 0.0
+                        p_off_cur = p_o_raw - po_m
+                        p_def_cur = p_d_raw - pd_m
 
-                    off_prior = z_emit @ b_off
-                    def_prior = z_emit @ b_def
-                    off_rapm = u_off[emit_cols]
-                    def_rapm = u_def[emit_cols]
-                    off_tot = off_prior + off_rapm
-                    def_tot = def_prior + def_rapm
-
-                    pw = np.maximum(player_poss[emit_cols], 0.0)
-                    off_mean = float(np.average(off_tot, weights=pw))
-                    def_mean = float(np.average(def_tot, weights=pw))
-
-                    m_sk = grp == 0
-                    m_en = grp == 1
-                    m_rk = grp == 2
-                    rating_chunks.append(
-                        pd.DataFrame(
-                            {
-                                "season_end": np.full(len(emit_pids), s, dtype=np.int32),
-                                "day_ord": np.full(len(emit_pids), d_val, dtype=np.int32),
-                                "player_id": emit_pids,
-                                "off": (off_tot - off_mean).astype(np.float32),
-                                "def": (def_tot - def_mean).astype(np.float32),
-                                "off_prior": (off_prior - off_mean).astype(np.float32),
-                                "def_prior": (def_prior - def_mean).astype(np.float32),
-                                "off_rapm": off_rapm.astype(np.float32),
-                                "def_rapm": def_rapm.astype(np.float32),
-                                "off_skills": (z_emit[:, m_sk] @ b_off[m_sk]).astype(np.float32),
-                                "def_skills": (z_emit[:, m_sk] @ b_def[m_sk]).astype(np.float32),
-                                "off_enrich": (
-                                    (z_emit[:, m_en] @ b_off[m_en]).astype(np.float32)
-                                    if m_en.any()
-                                    else np.zeros(len(emit_pids), dtype=np.float32)
-                                ),
-                                "def_enrich": (
-                                    (z_emit[:, m_en] @ b_def[m_en]).astype(np.float32)
-                                    if m_en.any()
-                                    else np.zeros(len(emit_pids), dtype=np.float32)
-                                ),
-                                "off_rookie": (
-                                    (z_emit[:, m_rk] @ b_off[m_rk]).astype(np.float32)
-                                    if m_rk.any()
-                                    else np.zeros(len(emit_pids), dtype=np.float32)
-                                ),
-                                "def_rookie": (
-                                    (z_emit[:, m_rk] @ b_def[m_rk]).astype(np.float32)
-                                    if m_rk.any()
-                                    else np.zeros(len(emit_pids), dtype=np.float32)
-                                ),
-                                "off_center": np.full(len(emit_pids), off_mean, dtype=np.float32),
-                                "def_center": np.full(len(emit_pids), def_mean, dtype=np.float32),
-                            }
+                        # Stage B: EPM-style fast daily pulled-prior RAPM (half_life_fast_days)
+                        g_b = g_uu_f.copy()
+                        reg_g0_f = np.array([1e-4], dtype=np.float64)
+                        reg_s_f = np.full(n_seasons_total, max(0.005 * tot_poss_f, 3000.0))
+                        reg_ctx_f = np.full(n_ctx_scalar, max(cfg.pull_ctx_share * tot_poss_f, 1.0))
+                        reg_thca_f = np.full(
+                            n_teams, max(cfg.pull_team_hca_share * tot_poss_f, 10.0)
                         )
-                    )
+                        lam_o = max(cfg.pull_u_fast_off_share * tot_poss_f, 10.0)
+                        lam_d = max(cfg.pull_u_fast_def_share * tot_poss_f, 10.0)
+                        reg_f = np.concatenate(
+                            [
+                                reg_g0_f,
+                                reg_s_f,
+                                reg_ctx_f,
+                                reg_thca_f,
+                                np.full(k, lam_o),
+                                np.full(k, lam_d),
+                            ]
+                        )
+                        g_b[np.diag_indices_from(g_b)] += reg_f
+
+                        pull_vec = np.concatenate(
+                            [np.zeros(n_fixed), lam_o * p_off_cur, lam_d * p_def_cur]
+                        )
+                        rhs_b = rhs_u_f + pull_vec[:, None]
+                        c_f, low_f = cho_factor(g_b, overwrite_a=True, check_finite=False)
+                        sol_f = cho_solve((c_f, low_f), rhs_b, check_finite=False)
+                        theta_raw_cur = sol_f[:, 0]
+                        theta_luck_cur = sol_f[:, 1] if cfg.use_asymmetric_targets else sol_f[:, 0]
+                        last_fast_day = d_val
+
+                    assert theta_raw_cur is not None and theta_luck_cur is not None
+                    assert p_off_cur is not None and p_def_cur is not None
+
+                    if compute_oos_poss_mse:
+                        pred_raw = x_u @ theta_raw_cur
+                        pred_luck = x_u @ theta_luck_cur
+                        h_idx = 1 + n_seasons_total
+                        base_raw = (
+                            theta_raw_cur[0] + theta_raw_cur[1 + s_col] + h_d * theta_raw_cur[h_idx]
+                        )
+                        base_luck = (
+                            theta_luck_cur[0]
+                            + theta_luck_cur[1 + s_col]
+                            + h_d * theta_luck_cur[h_idx]
+                        )
+                        acc = oos_accum[s]
+                        acc[0] += float(w_d.sum())
+                        acc[1] += float(np.sum(w_d * (y_raw_d - pred_raw) ** 2))
+                        acc[2] += float(np.sum(w_d * (y_luck_d - pred_luck) ** 2))
+                        acc[3] += float(np.sum(w_d * (y_raw_d - base_raw) ** 2))
+                        acc[4] += float(np.sum(w_d * (y_luck_d - base_luck) ** 2))
+
+                    # Emit ratings ONLY for players seen strictly BEFORE day d_val
+                    # (active NBA players with p_poss_s > 0 plus causal pre-debut roster players)
+                    seen_cols = np.flatnonzero(p_poss_s > 0.0)
+                    emit_pids = active_pids[seen_cols]
+                    # Also include pre-debut rookies appearing on enrich_v2 rosters in [d_val-45, d_val]
+                    predebut_pids = np.empty(0, dtype=np.int64)
+                    if len(e_days_sorted) > 0:
+                        lo_e = int(np.searchsorted(e_days_sorted, d_val - 45, side="left"))
+                        hi_e = int(np.searchsorted(e_days_sorted, d_val, side="right"))
+                        if hi_e > lo_e:
+                            cand_e = np.unique(e_pids_sorted[lo_e:hi_e])
+                            predebut_pids = np.setdiff1d(cand_e, emit_pids, assume_unique=True)
+
+                    if len(emit_pids) > 0 or len(predebut_pids) > 0:
+                        all_emit_pids = np.concatenate([emit_pids, predebut_pids])
+                        z_emit = features.lookup_at_day(all_emit_pids, d_val)
+                        n_seen = len(emit_pids)
+
+                        wf = float(cfg.dual_horizon_weight_fast)
+                        ws = 1.0 - wf
+                        eff_off_scale = ws * 1.0 + wf * cfg.prior_scale_off
+                        eff_def_scale = ws * 1.0 + wf * cfg.prior_scale_def
+
+                        off_prior_raw = eff_off_scale * (z_emit @ b_off_cur)
+                        def_prior_raw = eff_def_scale * (z_emit @ b_def_cur)
+
+                        off_rapm = np.zeros(len(all_emit_pids), dtype=np.float64)
+                        def_rapm = np.zeros(len(all_emit_pids), dtype=np.float64)
+                        if n_seen > 0:
+                            u_f_o = theta_raw_cur[n_fixed + seen_cols] - p_off_cur[seen_cols]
+                            u_f_d = theta_luck_cur[n_fixed + k + seen_cols] - p_def_cur[seen_cols]
+                            u_s_o = u_slow_raw[n_fixed + seen_cols]
+                            u_s_d = u_slow_luck[n_fixed + k + seen_cols]
+                            off_rapm[:n_seen] = ws * u_s_o + wf * u_f_o
+                            def_rapm[:n_seen] = ws * u_s_d + wf * u_f_d
+
+                        off_tot = off_prior_raw + off_rapm
+                        def_tot = def_prior_raw + def_rapm
+
+                        # Active-player-only centering (strictly players with recent fast exposure)
+                        act_emit = np.zeros(len(all_emit_pids), dtype=bool)
+                        if n_seen > 0:
+                            act_emit[:n_seen] = p_poss_f[seen_cols] >= cfg.center_min_fast_poss
+                            if not act_emit[:n_seen].any():
+                                act_emit[:n_seen] = p_poss_f[seen_cols] > 0.0
+                        if act_emit.any():
+                            pw = p_poss_f[seen_cols[act_emit[:n_seen]]]
+                            off_mean = float(np.average(off_tot[act_emit], weights=pw))
+                            def_mean = float(np.average(def_tot[act_emit], weights=pw))
+                        else:
+                            off_mean = float(off_tot.mean())
+                            def_mean = float(def_tot.mean())
+
+                        def _blk(g_code: int, side_b: np.ndarray, scale: float) -> np.ndarray:
+                            msk = grp == g_code
+                            if not msk.any():
+                                return np.zeros(len(all_emit_pids), dtype=np.float32)
+                            val: np.ndarray = (scale * (z_emit[:, msk] @ side_b[msk])).astype(
+                                np.float32
+                            )
+                            return val
+
+                        rating_chunks.append(
+                            pd.DataFrame(
+                                {
+                                    "season_end": np.full(len(all_emit_pids), s, dtype=np.int32),
+                                    "day_ord": np.full(len(all_emit_pids), d_val, dtype=np.int32),
+                                    "player_id": all_emit_pids,
+                                    "off": (off_tot - off_mean).astype(np.float32),
+                                    "def": (def_tot - def_mean).astype(np.float32),
+                                    "off_prior": (off_prior_raw - off_mean).astype(np.float32),
+                                    "def_prior": (def_prior_raw - def_mean).astype(np.float32),
+                                    "off_rapm": off_rapm.astype(np.float32),
+                                    "def_rapm": def_rapm.astype(np.float32),
+                                    "off_skills": _blk(0, b_off_cur, eff_off_scale),
+                                    "def_skills": _blk(0, b_def_cur, eff_def_scale),
+                                    "off_enrich": _blk(1, b_off_cur, eff_off_scale),
+                                    "def_enrich": _blk(1, b_def_cur, eff_def_scale),
+                                    "off_rookie": _blk(2, b_off_cur, eff_off_scale),
+                                    "def_rookie": _blk(2, b_def_cur, eff_def_scale),
+                                    "off_matchup": _blk(3, b_off_cur, eff_off_scale),
+                                    "def_matchup": _blk(3, b_def_cur, eff_def_scale),
+                                    "off_company": _blk(4, b_off_cur, eff_off_scale),
+                                    "def_company": _blk(4, b_def_cur, eff_def_scale),
+                                    "off_center": np.full(
+                                        len(all_emit_pids), off_mean, dtype=np.float32
+                                    ),
+                                    "def_center": np.full(
+                                        len(all_emit_pids), def_mean, dtype=np.float32
+                                    ),
+                                }
+                            )
+                        )
+                else:
+                    # Single-horizon fallback mode (for DEV ablation comparisons)
+                    if compute_oos_poss_mse:
+                        pred_raw = x_u @ u_slow_raw[:n_u] + x_zb @ u_slow_raw[n_u:]
+                        pred_luck = x_u @ u_slow_luck[:n_u] + x_zb @ u_slow_luck[n_u:]
+                        h_idx = 1 + n_seasons_total
+                        base_raw = u_slow_raw[0] + u_slow_raw[1 + s_col] + h_d * u_slow_raw[h_idx]
+                        base_luck = (
+                            u_slow_luck[0] + u_slow_luck[1 + s_col] + h_d * u_slow_luck[h_idx]
+                        )
+                        acc = oos_accum[s]
+                        acc[0] += float(w_d.sum())
+                        acc[1] += float(np.sum(w_d * (y_raw_d - pred_raw) ** 2))
+                        acc[2] += float(np.sum(w_d * (y_luck_d - pred_luck) ** 2))
+                        acc[3] += float(np.sum(w_d * (y_raw_d - base_raw) ** 2))
+                        acc[4] += float(np.sum(w_d * (y_luck_d - base_luck) ** 2))
+
+                    seen_cols = np.flatnonzero(p_poss_s > 0.0)
+                    emit_pids = active_pids[seen_cols]
+                    if len(emit_pids) > 0:
+                        z_emit = features.lookup_at_day(emit_pids, d_val)
+                        off_prior_raw = z_emit @ b_off_cur
+                        def_prior_raw = z_emit @ b_def_cur
+                        off_rapm = u_slow_raw[n_fixed + seen_cols]
+                        def_rapm = u_slow_luck[n_fixed + k + seen_cols]
+                        off_tot = off_prior_raw + off_rapm
+                        def_tot = def_prior_raw + def_rapm
+                        pw = np.maximum(p_poss_s[seen_cols], 0.0)
+                        off_mean = float(np.average(off_tot, weights=pw))
+                        def_mean = float(np.average(def_tot, weights=pw))
+                        rating_chunks.append(
+                            pd.DataFrame(
+                                {
+                                    "season_end": np.full(len(emit_pids), s, dtype=np.int32),
+                                    "day_ord": np.full(len(emit_pids), d_val, dtype=np.int32),
+                                    "player_id": emit_pids,
+                                    "off": (off_tot - off_mean).astype(np.float32),
+                                    "def": (def_tot - def_mean).astype(np.float32),
+                                    "off_prior": (off_prior_raw - off_mean).astype(np.float32),
+                                    "def_prior": (def_prior_raw - def_mean).astype(np.float32),
+                                    "off_rapm": off_rapm.astype(np.float32),
+                                    "def_rapm": def_rapm.astype(np.float32),
+                                    "off_center": np.full(
+                                        len(emit_pids), off_mean, dtype=np.float32
+                                    ),
+                                    "def_center": np.full(
+                                        len(emit_pids), def_mean, dtype=np.float32
+                                    ),
+                                }
+                            )
+                        )
 
             # 3. Accumulate day d's possessions into running normal equations
             w_xu = x_u.multiply(w_d[:, None]).tocsr()
-            g_uu += (x_u.T @ w_xu).toarray()
-            g_uz += w_xu.T @ x_zb
-            g_zz += x_zb.T @ (w_d[:, None] * x_zb)
-
+            day_gram_u = (x_u.T @ w_xu).toarray()
             y2 = np.column_stack([y_raw_d, y_luck_d])
             wy2 = w_d[:, None] * y2
-            rhs_u += x_u.T @ wy2
-            rhs_z += x_zb.T @ wy2
+            day_rhs_u = x_u.T @ wy2
 
-            # Track decayed player possession exposure for centering
-            np.add.at(player_poss, off_cols, w_d[:, None])
-            np.add.at(player_poss, def_cols, w_d[:, None])
-            total_poss += float(w_d.sum())
+            g_uu_s += day_gram_u
+            g_uz_s += w_xu.T @ x_zb
+            g_zz_s += x_zb.T @ (w_d[:, None] * x_zb)
+            rhs_u_s += day_rhs_u
+            rhs_z_s += x_zb.T @ wy2
+            np.add.at(p_poss_s, off_cols, w_d[:, None])
+            np.add.at(p_poss_s, def_cols, w_d[:, None])
+            tot_poss_s += float(w_d.sum())
+
+            if cfg.two_horizon:
+                g_uu_f += day_gram_u
+                rhs_u_f += day_rhs_u
+                np.add.at(p_poss_f, off_cols, w_d[:, None])
+                np.add.at(p_poss_f, def_cols, w_d[:, None])
+                tot_poss_f += float(w_d.sum())
+
             prev_day = d_val
 
     ratings_df = (
@@ -534,15 +747,13 @@ def solve_daily_prism(
             "luck_gain_vs_hca": (tot_bl - tot_sl) / tot_w,
         }
 
-    # Final feature weights for interpretability inspection
-    if cached_beta_raw is not None and cached_beta_luck is not None:
-        n_u_fin = n_fixed + 2 * len(active_pids)
+    if b_off_cur is not None and b_def_cur is not None:
         weights_df = pd.DataFrame(
             {
                 "feature": list(features.feature_names),
                 "group": grp.astype(int),
-                "b_off": cached_beta_raw[n_u_fin : n_u_fin + p_feat],
-                "b_def": cached_beta_luck[n_u_fin + p_feat :],
+                "b_off": b_off_cur,
+                "b_def": b_def_cur,
             }
         )
     else:

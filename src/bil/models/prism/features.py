@@ -1,13 +1,19 @@
-"""Strictly causal multi-scale Expected Skills and era-aware enrichment for PRISM (#1067).
+"""Strictly causal multi-scale Expected Skills, tracking, matchups, and company-kept for PRISM v2 (#1067).
 
-Causality design (zero same-day participation leak):
-- Box/skill/demographic/company-kept state transitions strictly AFTER each completed game day
-  ``d_k`` and is indexed by ``valid_from_day = d_k + 1`` (with an initial pre-debut state at
-  ``valid_from_day = 0``). Querying ``lookup_at_day(pids, d)`` returns the exact same state
-  through the last completed game ``< d`` whether or not the player plays on day ``d``.
-- Upstream enrichment (``enrich_v2_2027.parquet``) is stored on its own roster-day index with
-  explicit era & coverage masks (so upstream ``coalesce(k, 0)`` never pollutes pre-tracking
-  eras) and standardized causally per season (shrunk toward the completed prior season).
+Causality invariant (zero same-day participation leak):
+- Every per-game cumulative timeline (box/skills, role/minutes, game-by-game tracking/hustle,
+  game-by-game matchups, and Pass-2 company-kept) transitions strictly AFTER completed game
+  day ``d_k`` via ``valid_from_day = d_k + 1``. Querying ``lookup_at_day(pids, d)`` returns
+  the exact same feature vector whether or not the player plays on day ``d``.
+- Annual/pre-NBA enrichment (``enrich_v2_2027.parquet``) is stored on its own pre-game
+  roster-date timeline with explicit era & coverage masks and causal per-season z-scoring.
+
+Feature group IDs (for group-specific ridge penalties in Stage A):
+- ``0``: Core Expected Skills (per-100-poss), role/minutes, demographics, aging, curves, interactions
+- ``1``: Game-by-game tracking/hustle (2013-14..2026-27) + annual enrich_v2 (Synergy/shots/drives)
+- ``2``: Pre-NBA rookies (NCAA, Euroleague, G League, Combine, Draft), gated by rookie decay
+- ``3``: Game-by-game defensive matchups (2017-18..2026-27: guarded stars/pos/rating/shots/switches)
+- ``4``: Pass-2 causal company-kept opponent/teammate quality (1996-97..2026-27)
 """
 
 from __future__ import annotations
@@ -23,26 +29,43 @@ from .config import PrismConfig, require_admissible_season
 
 EPOCH_ORD = 719163  # date(1970, 1, 1).toordinal()
 
+# Stat-specific memory hierarchy informed by EPM audit (m15-epm-audit.md):
+# (long_half, pad, short_half, is_days)
+# Percentages use slow day-clocks (especially 3P% and FT%); per-100 counts use possession clocks.
 SKILL_CLOCKS: dict[str, tuple[float, float, float, bool]] = {
-    "ft_pct": (1200.0, 20.0, 200.0, True),
-    "fg3_pct": (900.0, 75.0, 240.0, True),
-    "fg2_pct": (360.0, 75.0, 75.0, True),
-    "ts_pct": (500.0, 120.0, 90.0, True),
-    "fg2a_36": (1200.0, 180.0, 300.0, False),
-    "fg3a_36": (1200.0, 180.0, 260.0, False),
-    "fta_36": (2000.0, 240.0, 400.0, False),
-    "pts_36": (1600.0, 240.0, 350.0, False),
-    "usg_36": (900.0, 180.0, 220.0, False),
-    "orb_36": (3000.0, 260.0, 400.0, False),
-    "drb_36": (4500.0, 260.0, 500.0, False),
-    "ast_36": (3200.0, 240.0, 350.0, False),
-    "tov_36": (2400.0, 260.0, 450.0, False),
-    "stl_36": (4500.0, 320.0, 600.0, False),
-    "blk_36": (3200.0, 240.0, 450.0, False),
-    "pf_36": (2400.0, 240.0, 450.0, False),
+    "ft_pct": (2400.0, 20.0, 240.0, True),
+    "fg3_pct": (1800.0, 100.0, 360.0, True),
+    "fg2_pct": (420.0, 75.0, 80.0, True),
+    "ts_pct": (600.0, 140.0, 100.0, True),
+    "fg2a_100": (1400.0, 140.0, 320.0, False),
+    "fg3a_100": (1200.0, 120.0, 280.0, False),
+    "fta_100": (2200.0, 240.0, 450.0, False),
+    "pts_100": (1800.0, 260.0, 400.0, False),
+    "usg": (1000.0, 180.0, 240.0, False),
+    "orb_100": (3500.0, 260.0, 450.0, False),
+    "drb_100": (4500.0, 260.0, 500.0, False),
+    "ast_100": (3200.0, 220.0, 380.0, False),
+    "tov_100": (2800.0, 300.0, 500.0, False),
+    "stl_100": (6000.0, 450.0, 750.0, False),
+    "blk_100": (3200.0, 320.0, 450.0, False),
+    "pf_100": (2600.0, 280.0, 480.0, False),
 }
 
-# Era & coverage rules for enrich_v2 columns (restoring true missingness before standardization)
+# Core skills that get symmetric tail hinges max(z - 1, 0) and max(-1 - z, 0)
+CURVE_SKILLS: tuple[str, ...] = (
+    "pts_100",
+    "ts_pct",
+    "ast_100",
+    "tov_100",
+    "orb_100",
+    "drb_100",
+    "stl_100",
+    "blk_100",
+    "fg3a_100",
+    "fg3_pct",
+)
+
+# Era & coverage rules for enrich_v2 annual/rookie columns
 SHOT_LOC_COLS: tuple[str, ...] = (
     "rim_freq",
     "mid_freq",
@@ -92,21 +115,6 @@ SYNERGY_COLS: tuple[str, ...] = (
     "transition_share",
     "offscreen_share",
 )
-ROLLING_TRACKING_COLS: tuple[str, ...] = (
-    "touches36",
-    "passes36",
-    "dist36",
-    "rim_contests36",
-    "tracked_rim",
-    "tracking_speed",
-    "uncontested_share",
-)
-ROLLING_HUSTLE_COLS: tuple[str, ...] = (
-    "deflections",
-    "charges36",
-    "box_out36",
-    "contests36",
-)
 ROLLING_XPTS_COLS: tuple[str, ...] = (
     "live_tov36",
     "dead_tov36",
@@ -119,8 +127,6 @@ TRACKING_ENRICH_COLS: tuple[str, ...] = (
     *ANNUAL_TRACKING_COLS,
     *SHOT_LOC_COLS,
     *SYNERGY_COLS,
-    *ROLLING_HUSTLE_COLS,
-    *ROLLING_TRACKING_COLS,
     *ROLLING_XPTS_COLS,
 )
 
@@ -164,15 +170,15 @@ COVERAGE_AUX_COLS: tuple[str, ...] = (
 class CausalFeatureTable:
     """Strictly causal as-of player feature store indexed by ``valid_from_day``.
 
-    - ``z_skills`` is indexed by ``key = player_id * 1_000_000 + valid_from_day``, where
-      ``valid_from_day = 0`` holds pre-debut state and ``valid_from_day = d_k + 1`` holds state
-      strictly AFTER completed game day ``d_k``.
-    - ``z_enrich`` (enrichment + rookie blocks) is indexed separately by ``enrich_key``
-      (roster game dates from ``enrich_v2_2027.parquet``, already strictly pre-game).
-    - ``rookie_decay`` on the skills timeline gates rookie features smoothly on lookup.
+    - ``z_skills`` is indexed by ``key = player_id * 1_000_000 + valid_from_day``
+      (``valid_from_day = d_k + 1`` after completed game ``d_k``).
+    - ``z_enrich`` (annual enrichment + Pre-NBA rookie blocks) is indexed separately on
+      ``enrich_v2_2027.parquet``'s pre-game roster-date timeline.
+    - ``raw_lineup_skills`` stores causal unstandardized ``(usg, tov_100, fg3a_100)`` aligned
+      with ``key`` for the downstream game margin head.
     """
 
-    # Skills/demographics/company-kept timeline (valid_from_day = 0 or d_k + 1)
+    # Primary post-game timeline (skills, role/minutes, game tracking, matchups, company-kept)
     player_id: np.ndarray  # int64
     valid_from_day: np.ndarray  # int32
     key: np.ndarray  # int64: player_id * 1_000_000 + valid_from_day
@@ -181,7 +187,7 @@ class CausalFeatureTable:
     skills_names: tuple[str, ...]
     skills_group_id: np.ndarray  # int8
 
-    # Enrichment + rookie timeline (pre-game roster dates from enrich_v2)
+    # Annual enrichment + rookie timeline (pre-game roster dates from enrich_v2)
     enrich_pid: np.ndarray  # int64
     enrich_day: np.ndarray  # int32
     enrich_key: np.ndarray  # int64
@@ -190,10 +196,13 @@ class CausalFeatureTable:
     enrich_group_id: np.ndarray  # int8 (1=enrich, 2=rookie)
 
     # Game-day index for attaching company-kept features cleanly
-    game_pid: np.ndarray  # int64, sorted by (player_id, day_ord)
+    game_pid: np.ndarray  # int64
     game_day: np.ndarray  # int32
     game_season: np.ndarray  # int32
     game_key: np.ndarray  # int64
+
+    # Causal unstandardized (usg, tov_100, fg3a_100) aligned with key for game head
+    raw_lineup_skills: np.ndarray | None = None  # float32, shape (N_s, 3)
 
     @property
     def n_features(self) -> int:
@@ -217,7 +226,6 @@ class CausalFeatureTable:
         if n == 0:
             return out
 
-        # 1. Skills/demo/company-kept state from last completed game < day (valid_from_day <= day)
         want = p_arr * 1_000_000 + int(day)
         at_s = np.searchsorted(self.key, want, side="right") - 1
         valid_s = (at_s >= 0) & (self.player_id[np.maximum(at_s, 0)] == p_arr)
@@ -225,7 +233,6 @@ class CausalFeatureTable:
             out[valid_s, :p_s] = self.z_skills[at_s[valid_s]]
         r_dec = np.where(valid_s, self.rookie_decay[np.maximum(at_s, 0)], 1.0)
 
-        # 2. Pre-game enrichment/rookie state (enrich_day <= day)
         if p_e > 0 and len(self.enrich_key) > 0:
             at_e = np.searchsorted(self.enrich_key, want, side="right") - 1
             valid_e = (at_e >= 0) & (self.enrich_pid[np.maximum(at_e, 0)] == p_arr)
@@ -235,6 +242,19 @@ class CausalFeatureTable:
                 if rk_mask.any():
                     blk[:, rk_mask] *= r_dec[valid_e, None]
                 out[valid_e, p_s:] = blk
+        return out
+
+    def lookup_lineup_skills_at_day(self, pids: np.ndarray, days: np.ndarray) -> np.ndarray:
+        """Vectorized lookup of causal unstandardized ``(usg, tov_100, fg3a_100)``."""
+        fallbacks = np.array([0.18, 2.5, 5.5], dtype=np.float64)
+        out = np.broadcast_to(fallbacks, (len(pids), 3)).copy()
+        if self.raw_lineup_skills is None or len(pids) == 0:
+            return out
+        want = pids.astype(np.int64) * 1_000_000 + days.astype(np.int64)
+        at = np.searchsorted(self.key, want, side="right") - 1
+        valid = (at >= 0) & (self.player_id[np.maximum(at, 0)] == pids.astype(np.int64))
+        if valid.any():
+            out[valid] = self.raw_lineup_skills[at[valid]]
         return out
 
     def lookup_game_rows(self, pids: np.ndarray, days: np.ndarray) -> np.ndarray:
@@ -256,12 +276,7 @@ def _ewma_post_game(
     is_days: bool,
     day_ord: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Cumulative decayed (num, den) strictly AFTER each completed game date ``d_k``.
-
-    Inputs must be sorted by (player_id, day_ord). Output at row ``i`` reflects all games
-    of that player through ``day_ord[i]`` inclusive, so pairing it with ``valid_from_day =
-    day_ord[i] + 1`` makes it strictly causal for every query date ``d > day_ord[i]``.
-    """
+    """Cumulative decayed (num, den) strictly AFTER each completed game date ``d_k``."""
     n = len(player_id)
     out_num = np.zeros(n, dtype=np.float64)
     out_den = np.zeros(n, dtype=np.float64)
@@ -336,16 +351,7 @@ def _causal_standardize_per_season(
     min_obs: int = 200,
     prior_n: float = 500.0,
 ) -> np.ndarray:
-    """Strictly causal per-season z-score using ONLY rows with ``day < d``.
-
-    For each season ``s`` and day ``d``:
-    - Accumulates valid (finite) observations in season ``s`` strictly BEFORE day ``d``.
-    - Shrinks toward the completed prior season's mean/variance (with weight ``prior_n``)
-      so tracking/hustle feed scale shifts across seasons are normalized causally without
-      early-season instability.
-    - Non-finite (masked missing-era / uncovered) values map strictly to ``0.0`` (neutral)
-      and never enter any mean or variance calculation.
-    """
+    """Strictly causal per-season z-score using ONLY rows with ``day < d``."""
     n, p = values.shape
     out = np.zeros((n, p), dtype=np.float32)
     if p == 0 or n == 0:
@@ -363,8 +369,7 @@ def _causal_standardize_per_season(
         has_prev = False
 
         for s in seasons_u.tolist():
-            s_mask = season_end == s
-            s_idx = np.flatnonzero(s_mask)
+            s_idx = np.flatnonzero(season_end == s)
             if len(s_idx) == 0:
                 continue
             d_s = day_ord[s_idx]
@@ -384,7 +389,6 @@ def _causal_standardize_per_season(
             day_sum = np.add.reduceat(v_ord, first_d)
             day_sum2 = np.add.reduceat(v2_ord, first_d)
 
-            # Strictly BEFORE each calendar day d in season s
             cum_cnt = np.r_[0.0, np.cumsum(day_cnt)[:-1]]
             cum_sum = np.r_[0.0, np.cumsum(day_sum)[:-1]]
             cum_sum2 = np.r_[0.0, np.cumsum(day_sum2)[:-1]]
@@ -408,13 +412,544 @@ def _causal_standardize_per_season(
                 z_s = np.where(ok, np.clip((c_s - mean_d[pos]) / sd_d[pos], -clip, clip), 0.0)
                 out[s_idx, j] = z_s.astype(np.float32)
 
-            # Update completed-season anchor for season s + 1
             tot_cnt = float(day_cnt.sum())
             if tot_cnt >= min_obs:
                 s_mean = float(day_sum.sum()) / tot_cnt
                 s_var = max(float(day_sum2.sum()) / tot_cnt - s_mean * s_mean, 1e-6)
                 prev_mean, prev_var, has_prev = s_mean, s_var, True
     return out
+
+
+def _compute_panel_player_possessions(
+    panels_dir: Path,
+    game_key: np.ndarray,
+    first_season: int,
+    max_season: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract exact per-(player, day) offensive and defensive possessions from PBP panels."""
+    n = len(game_key)
+    off_p = np.zeros(n, dtype=np.float64)
+    def_p = np.zeros(n, dtype=np.float64)
+    for s in range(first_season, max_season + 1):
+        p = panels_dir / f"{s - 1}.npz"
+        if not p.exists():
+            continue
+        with np.load(p) as z:
+            p_idx = z["idx"]
+            days = z["day"][p_idx].astype(np.int64)
+            w = z["ft"].astype(np.float64)
+            off = z["off"].astype(np.int64)
+            defn = z["defn"].astype(np.int64)
+        for arr, target in ((off, off_p), (defn, def_p)):
+            keys = (arr * 1_000_000 + days[:, None]).ravel()
+            ws = np.repeat(w, 5)
+            at = np.searchsorted(game_key, keys)
+            hit = (at < n) & (game_key[np.minimum(at, n - 1)] == keys)
+            if hit.any():
+                np.add.at(target, at[hit], ws[hit])
+    return off_p, def_p
+
+
+def _build_game_tracking_hustle_block(
+    repo_root: Path,
+    pids: np.ndarray,
+    days: np.ndarray,
+    seasons: np.ndarray,
+    valid_from: np.ndarray,
+    off_poss: np.ndarray,
+    def_poss: np.ndarray,
+    game_key: np.ndarray,
+    cfg: PrismConfig,
+) -> tuple[np.ndarray, list[str], np.ndarray]:
+    """Build strictly causal game-by-game tracking & hustle EWMAs (2013-14 .. 2026-27)."""
+    trk_path = repo_root / "data/processed/boxscore-tracking-672/mirror-v3/player_game.parquet"
+    if not trk_path.exists():
+        return np.empty((len(pids), 0), dtype=np.float32), [], np.empty(0, dtype=np.int8)
+
+    trk_cols = [
+        "trk_touches",
+        "trk_passes",
+        "trk_secondary_assists",
+        "trk_free_throw_assists",
+        "trk_rebound_chances_offensive",
+        "trk_rebound_chances_defensive",
+        "trk_contested_field_goals_made",
+        "trk_contested_field_goals_attempted",
+        "trk_uncontested_field_goals_made",
+        "trk_uncontested_field_goals_attempted",
+        "trk_defended_at_rim_field_goals_made",
+        "trk_defended_at_rim_field_goals_attempted",
+        "trk_distance",
+    ]
+    hus_cols = [
+        "hus_contested_shots",
+        "hus_contested_shots_2pt",
+        "hus_contested_shots_3pt",
+        "hus_deflections",
+        "hus_charges_drawn",
+        "hus_screen_assists",
+        "hus_loose_balls_recovered_offensive",
+        "hus_loose_balls_recovered_defensive",
+        "hus_offensive_box_outs",
+        "hus_defensive_box_outs",
+    ]
+    all_cols = trk_cols + hus_cols
+    sel_sql = ", ".join(f'coalesce("{c}"::DOUBLE, 0.0) AS "{c}"' for c in all_cols)
+    with duckdb.connect(config={"threads": 4}) as db:
+        tdf = db.execute(
+            f"""
+            SELECT person_id::BIGINT AS player_id,
+                   (date_diff('day', DATE '1970-01-01', game_date::DATE) + {EPOCH_ORD})::INT AS day_ord,
+                   {sel_sql}
+            FROM read_parquet(?)
+            WHERE game_date IS NOT NULL AND game_date <= make_date(?, 10, 12)
+            """,
+            [str(trk_path), cfg.max_season_end],
+        ).df()
+
+    # Collapse per (player_id, day_ord)
+    tdf = tdf.groupby(["player_id", "day_ord"], as_index=False)[all_cols].sum()
+    t_key = tdf["player_id"].to_numpy(np.int64) * 1_000_000 + tdf["day_ord"].to_numpy(np.int64)
+    ord_t = np.argsort(t_key, kind="stable")
+    t_key_s = t_key[ord_t]
+    n = len(pids)
+    at = np.searchsorted(t_key_s, game_key)
+    hit = (at < len(t_key_s)) & (t_key_s[np.minimum(at, len(t_key_s) - 1)] == game_key)
+    src_idx = np.where(hit, ord_t[np.minimum(at, len(t_key_s) - 1)], -1)
+
+    mat = np.zeros((n, len(all_cols)), dtype=np.float64)
+    if hit.any():
+        mat[hit] = tdf[all_cols].to_numpy(np.float64)[src_idx[hit]]
+    col_map = {c: mat[:, i] for i, c in enumerate(all_cols)}
+
+    # Per-game presence masks: tracking recorded if trk_touches > 0, hustle if hus_contested_shots > 0
+    # (aggregate by day to avoid dropping a player who legitimately had 0 contests in a tracked game)
+    day_trk_sum = np.bincount(days - days.min(), weights=col_map["trk_touches"])
+    day_hus_sum = np.bincount(days - days.min(), weights=col_map["hus_contested_shots"])
+    has_trk = hit & (day_trk_sum[days - days.min()] > 0.0) & (seasons >= 2014)
+    has_hus = hit & (day_hus_sum[days - days.min()] > 0.0) & (seasons >= 2016)
+
+    avg_poss = 0.5 * (off_poss + def_poss)
+    trk_den = np.where(has_trk, avg_poss, 0.0)
+    trk_def_den = np.where(has_trk, def_poss, 0.0)
+    trk_off_den = np.where(has_trk, off_poss, 0.0)
+    hus_def_den = np.where(has_hus, def_poss, 0.0)
+    hus_off_den = np.where(has_hus, off_poss, 0.0)
+
+    # Pairs: (name, num, den, prior_rate, pad_short, pad_long, era_start)
+    specs: list[tuple[str, np.ndarray, np.ndarray, float, float, float, int]] = [
+        # Defensive tracking (high signal!)
+        (
+            "gt_rim_fga_def",
+            np.where(has_trk, col_map["trk_defended_at_rim_field_goals_attempted"], 0.0),
+            trk_def_den,
+            0.035,
+            600.0,
+            1200.0,
+            2014,
+        ),
+        (
+            "gt_rim_fg_pct_def",
+            np.where(has_trk, col_map["trk_defended_at_rim_field_goals_made"], 0.0),
+            np.where(has_trk, col_map["trk_defended_at_rim_field_goals_attempted"], 0.0),
+            0.62,
+            40.0,
+            100.0,
+            2014,
+        ),
+        (
+            "gt_drb_chances",
+            np.where(has_trk, col_map["trk_rebound_chances_defensive"], 0.0),
+            trk_def_den,
+            0.14,
+            500.0,
+            1000.0,
+            2014,
+        ),
+        # Offensive tracking
+        (
+            "gt_touches",
+            np.where(has_trk, col_map["trk_touches"], 0.0),
+            trk_off_den,
+            0.90,
+            400.0,
+            1000.0,
+            2014,
+        ),
+        (
+            "gt_passes",
+            np.where(has_trk, col_map["trk_passes"], 0.0),
+            trk_off_den,
+            0.60,
+            400.0,
+            1000.0,
+            2014,
+        ),
+        (
+            "gt_sec_ast",
+            np.where(has_trk, col_map["trk_secondary_assists"], 0.0),
+            trk_off_den,
+            0.015,
+            600.0,
+            1200.0,
+            2014,
+        ),
+        (
+            "gt_ft_ast",
+            np.where(has_trk, col_map["trk_free_throw_assists"], 0.0),
+            trk_off_den,
+            0.015,
+            600.0,
+            1200.0,
+            2014,
+        ),
+        (
+            "gt_orb_chances",
+            np.where(has_trk, col_map["trk_rebound_chances_offensive"], 0.0),
+            trk_off_den,
+            0.06,
+            500.0,
+            1000.0,
+            2014,
+        ),
+        (
+            "gt_cont_fg_pct",
+            np.where(has_trk, col_map["trk_contested_field_goals_made"], 0.0),
+            np.where(has_trk, col_map["trk_contested_field_goals_attempted"], 0.0),
+            0.41,
+            50.0,
+            120.0,
+            2014,
+        ),
+        (
+            "gt_uncont_fg_pct",
+            np.where(has_trk, col_map["trk_uncontested_field_goals_made"], 0.0),
+            np.where(has_trk, col_map["trk_uncontested_field_goals_attempted"], 0.0),
+            0.50,
+            50.0,
+            120.0,
+            2014,
+        ),
+        (
+            "gt_dist",
+            np.where(has_trk, col_map["trk_distance"], 0.0),
+            trk_den,
+            0.036,
+            400.0,
+            1000.0,
+            2014,
+        ),
+        # Hustle (defensive + offensive)
+        (
+            "gh_deflections",
+            np.where(has_hus, col_map["hus_deflections"], 0.0),
+            hus_def_den,
+            0.030,
+            500.0,
+            1200.0,
+            2016,
+        ),
+        (
+            "gh_contest_2pt",
+            np.where(has_hus, col_map["hus_contested_shots_2pt"], 0.0),
+            hus_def_den,
+            0.075,
+            500.0,
+            1200.0,
+            2016,
+        ),
+        (
+            "gh_contest_3pt",
+            np.where(has_hus, col_map["hus_contested_shots_3pt"], 0.0),
+            hus_def_den,
+            0.040,
+            500.0,
+            1200.0,
+            2016,
+        ),
+        (
+            "gh_charges",
+            np.where(has_hus, col_map["hus_charges_drawn"], 0.0),
+            hus_def_den,
+            0.002,
+            800.0,
+            2000.0,
+            2016,
+        ),
+        (
+            "gh_screen_ast",
+            np.where(has_hus, col_map["hus_screen_assists"], 0.0),
+            hus_off_den,
+            0.020,
+            500.0,
+            1200.0,
+            2016,
+        ),
+        (
+            "gh_loose_off",
+            np.where(has_hus, col_map["hus_loose_balls_recovered_offensive"], 0.0),
+            hus_off_den,
+            0.008,
+            600.0,
+            1500.0,
+            2016,
+        ),
+        (
+            "gh_loose_def",
+            np.where(has_hus, col_map["hus_loose_balls_recovered_defensive"], 0.0),
+            hus_def_den,
+            0.008,
+            600.0,
+            1500.0,
+            2016,
+        ),
+        (
+            "gh_boxout_off",
+            np.where(has_hus, col_map["hus_offensive_box_outs"], 0.0),
+            hus_off_den,
+            0.006,
+            600.0,
+            1500.0,
+            2016,
+        ),
+        (
+            "gh_boxout_def",
+            np.where(has_hus, col_map["hus_defensive_box_outs"], 0.0),
+            hus_def_den,
+            0.020,
+            600.0,
+            1500.0,
+            2016,
+        ),
+    ]
+
+    raw_cols: list[np.ndarray] = []
+    names: list[str] = []
+    for cname, num_a, den_a, prior_r, pad_s, pad_l, era_y in specs:
+        lg = _causal_expanding_league_rate(days, num_a, den_a, prior_r, prior_den=20_000.0)
+        sn, sd = _ewma_post_game(pids, den_a, num_a, den_a, half=800.0, is_days=False, day_ord=days)
+        ln, ld = _ewma_post_game(
+            pids, den_a, num_a, den_a, half=4000.0, is_days=False, day_ord=days
+        )
+        s_val = (sn + pad_s * lg) / (sd + pad_s)
+        l_val = (ln + pad_l * lg) / (ld + pad_l)
+        # Mask pre-era AND players with zero cumulative tracked exposure
+        s_val = np.where((seasons >= era_y) & (sd > 0.0), s_val, np.nan)
+        l_val = np.where((seasons >= era_y) & (ld > 0.0), l_val, np.nan)
+        raw_cols.append(l_val)
+        names.append(f"{cname}_4k")
+        raw_cols.append(s_val - l_val)
+        names.append(f"{cname}_d800")
+
+    z = _causal_standardize_per_season(
+        np.column_stack(raw_cols), valid_from, seasons, clip=cfg.feature_clip, min_obs=200
+    )
+    return z, names, np.ones(len(names), dtype=np.int8)
+
+
+def _build_game_matchups_block(
+    repo_root: Path,
+    logs_path: Path,
+    pids: np.ndarray,
+    days: np.ndarray,
+    seasons: np.ndarray,
+    valid_from: np.ndarray,
+    game_key: np.ndarray,
+    cfg: PrismConfig,
+) -> tuple[np.ndarray, list[str], np.ndarray]:
+    """Build strictly causal game-by-game defensive matchup EWMAs (2017-18 .. 2026-27).
+
+    Combines:
+    - ``matchups-v2-reviewed/2017..2025.parquet`` (guarded stars, position mix, guarded
+      offense rating/usage/creation, switches, help blocks, shots/assists/tov allowed).
+    - ``stats-mirror-936-v3/defense.parquet`` (2017-18 through 2026-27 points/FGA/FG%/AST/TOV/switches).
+    """
+    m_dir = repo_root / "data/processed/matchups-v2-reviewed"
+    d_path = repo_root / "data/raw/stats-mirror-936-v3/defense.parquet"
+    n = len(pids)
+    raw_cols: list[np.ndarray] = []
+    names: list[str] = []
+
+    # Part 1: matchups-v2-reviewed (2018..2026 — rich guarded-opponent profile!)
+    m_files = (
+        sorted(p for p in m_dir.glob("20*.parquet") if int(p.stem) <= cfg.max_season_end - 1)
+        if m_dir.exists()
+        else []
+    )
+    if m_files:
+        m_rate_cols = [
+            "star_pp",
+            "guard_pp",
+            "forward_pp",
+            "center_pp",
+            "rating_pp",
+            "usage_pp",
+            "creation_pp",
+            "switches_pp",
+            "help_blocks_pp",
+            "help_fga_pp",
+            "fga_pp",
+            "three_fga_pp",
+            "fta_pp",
+            "assists_pp",
+            "tov_pp",
+            "fouls_pp",
+        ]
+        # Weighted sums: col * partial_possessions
+        w_sql = ", ".join(
+            f'sum(coalesce("{c}"::DOUBLE, 0.0) * coalesce(partial_possessions::DOUBLE, 0.0)) AS "{c}_w"'
+            for c in m_rate_cols
+        )
+        file_list = [str(p) for p in m_files]
+        with duckdb.connect(config={"threads": 4}) as db:
+            mdf = db.execute(
+                f"""
+                SELECT player_id::BIGINT AS player_id,
+                       (date_diff('day', DATE '1970-01-01', game_date::DATE) + {EPOCH_ORD})::INT AS day_ord,
+                       sum(coalesce(partial_possessions::DOUBLE, 0.0)) AS pp,
+                       sum(coalesce(fgm::DOUBLE, 0.0)) AS fgm_s,
+                       sum(coalesce(fga::DOUBLE, 0.0)) AS fga_s,
+                       {w_sql}
+                FROM read_parquet(?)
+                WHERE game_date IS NOT NULL AND partial_possessions > 0
+                GROUP BY 1, 2
+                """,
+                [file_list],
+            ).df()
+
+        mk = mdf["player_id"].to_numpy(np.int64) * 1_000_000 + mdf["day_ord"].to_numpy(np.int64)
+        ord_m = np.argsort(mk, kind="stable")
+        mk_s = mk[ord_m]
+        at = np.searchsorted(mk_s, game_key)
+        hit = (at < len(mk_s)) & (mk_s[np.minimum(at, len(mk_s) - 1)] == game_key)
+        src = np.where(hit, ord_m[np.minimum(at, len(mk_s) - 1)], -1)
+
+        pp = np.zeros(n, dtype=np.float64)
+        if hit.any():
+            pp[hit] = mdf["pp"].to_numpy(np.float64)[src[hit]]
+        has_m = hit & (pp > 0.0) & (seasons >= 2018)
+        pp_m = np.where(has_m, pp, 0.0)
+
+        for c in m_rate_cols:
+            w_arr = np.zeros(n, dtype=np.float64)
+            if hit.any():
+                w_arr[hit] = mdf[f"{c}_w"].to_numpy(np.float64)[src[hit]]
+            w_arr = np.where(has_m, w_arr, 0.0)
+            lg = _causal_expanding_league_rate(days, w_arr, pp_m, 0.0, prior_den=15_000.0)
+            ln, ld = _ewma_post_game(
+                pids, pp_m, w_arr, pp_m, half=3500.0, is_days=False, day_ord=days
+            )
+            sn, sd = _ewma_post_game(
+                pids, pp_m, w_arr, pp_m, half=900.0, is_days=False, day_ord=days
+            )
+            l_val = np.where(
+                (seasons >= 2018) & (ld > 0.0), (ln + 600.0 * lg) / (ld + 600.0), np.nan
+            )
+            s_val = np.where(
+                (seasons >= 2018) & (sd > 0.0), (sn + 300.0 * lg) / (sd + 300.0), np.nan
+            )
+            raw_cols.append(l_val)
+            names.append(f"mu_{c}_4k")
+            raw_cols.append(s_val - l_val)
+            names.append(f"mu_{c}_d1k")
+
+        # Defended FG% allowed
+        fgm_a = np.zeros(n, dtype=np.float64)
+        fga_a = np.zeros(n, dtype=np.float64)
+        if hit.any():
+            fgm_a[hit] = mdf["fgm_s"].to_numpy(np.float64)[src[hit]]
+            fga_a[hit] = mdf["fga_s"].to_numpy(np.float64)[src[hit]]
+        fgm_a = np.where(has_m, fgm_a, 0.0)
+        fga_a = np.where(has_m, fga_a, 0.0)
+        lg_fg = _causal_expanding_league_rate(days, fgm_a, fga_a, 0.46, prior_den=5_000.0)
+        ln, ld = _ewma_post_game(
+            pids, fga_a, fgm_a, fga_a, half=1500.0, is_days=False, day_ord=days
+        )
+        raw_cols.append(
+            np.where((seasons >= 2018) & (ld > 0.0), (ln + 150.0 * lg_fg) / (ld + 150.0), np.nan)
+        )
+        names.append("mu_def_fg_pct")
+
+    # Part 2: stats-mirror-936-v3/defense.parquet (extends through 2026-27!)
+    if d_path.exists():
+        # Join game_date from logs via game_id -> map onto (player_id, day_ord)
+        # Note: we join against logs_2027 in DuckDB using game_id
+        with duckdb.connect(config={"threads": 4}) as db:
+            ddf = db.execute(
+                f"""
+                WITH gdates AS (
+                    SELECT DISTINCT game_id::BIGINT AS gid, game_date::DATE AS gd
+                    FROM read_parquet(?)
+                    WHERE season_end <= ?
+                )
+                SELECT d.player_id::BIGINT AS player_id,
+                       (date_diff('day', DATE '1970-01-01', g.gd) + {EPOCH_ORD})::INT AS day_ord,
+                       sum(coalesce(d.partial_possessions::DOUBLE, 0.0)) AS pp,
+                       sum(coalesce(d.player_points::DOUBLE, 0.0)) AS pts_alw,
+                       sum(coalesce(d.switches_on::DOUBLE, 0.0)) AS sw_on,
+                       sum(coalesce(d.matchup_assists::DOUBLE, 0.0)) AS m_ast,
+                       sum(coalesce(d.matchup_turnovers::DOUBLE, 0.0)) AS m_tov,
+                       sum(coalesce(d.matchup_field_goals_made::DOUBLE, 0.0)) AS m_fgm,
+                       sum(coalesce(d.matchup_field_goals_attempted::DOUBLE, 0.0)) AS m_fga,
+                       sum(coalesce(d.matchup_three_pointers_attempted::DOUBLE, 0.0)) AS m_3pa
+                FROM read_parquet(?) d
+                JOIN gdates g ON d.game_id::BIGINT = g.gid
+                WHERE d.season_end <= ? AND d.partial_possessions > 0
+                GROUP BY 1, 2
+                """,
+                [str(logs_path), cfg.max_season_end, str(d_path), cfg.max_season_end],
+            ).df()
+
+        dk = ddf["player_id"].to_numpy(np.int64) * 1_000_000 + ddf["day_ord"].to_numpy(np.int64)
+        ord_d = np.argsort(dk, kind="stable")
+        dk_s = dk[ord_d]
+        at = np.searchsorted(dk_s, game_key)
+        hit = (at < len(dk_s)) & (dk_s[np.minimum(at, len(dk_s) - 1)] == game_key)
+        src = np.where(hit, ord_d[np.minimum(at, len(dk_s) - 1)], -1)
+
+        d_pp = np.zeros(n, dtype=np.float64)
+        if hit.any():
+            d_pp[hit] = ddf["pp"].to_numpy(np.float64)[src[hit]]
+        has_d = hit & (d_pp > 0.0) & (seasons >= 2018)
+        d_pp_m = np.where(has_d, d_pp, 0.0)
+
+        for c_src, cname, pr in (
+            ("pts_alw", "md_pts_pp", 0.21),
+            ("sw_on", "md_switches_pp", 0.30),
+            ("m_ast", "md_ast_pp", 0.05),
+            ("m_tov", "md_tov_pp", 0.025),
+            ("m_fga", "md_fga_pp", 0.17),
+            ("m_3pa", "md_3pa_pp", 0.07),
+        ):
+            arr = np.zeros(n, dtype=np.float64)
+            if hit.any():
+                arr[hit] = ddf[c_src].to_numpy(np.float64)[src[hit]]
+            arr = np.where(has_d, arr, 0.0)
+            lg = _causal_expanding_league_rate(days, arr, d_pp_m, pr, prior_den=15_000.0)
+            ln, ld = _ewma_post_game(
+                pids, d_pp_m, arr, d_pp_m, half=3000.0, is_days=False, day_ord=days
+            )
+            sn, sd = _ewma_post_game(
+                pids, d_pp_m, arr, d_pp_m, half=800.0, is_days=False, day_ord=days
+            )
+            l_val = np.where(
+                (seasons >= 2018) & (ld > 0.0), (ln + 500.0 * lg) / (ld + 500.0), np.nan
+            )
+            s_val = np.where(
+                (seasons >= 2018) & (sd > 0.0), (sn + 250.0 * lg) / (sd + 250.0), np.nan
+            )
+            raw_cols.append(l_val)
+            names.append(f"{cname}_3k")
+            raw_cols.append(s_val - l_val)
+            names.append(f"{cname}_d800")
+
+    if not raw_cols:
+        return np.empty((n, 0), dtype=np.float32), [], np.empty(0, dtype=np.int8)
+
+    z = _causal_standardize_per_season(
+        np.column_stack(raw_cols), valid_from, seasons, clip=cfg.feature_clip, min_obs=200
+    )
+    return z, names, np.full(len(names), 3, dtype=np.int8)
 
 
 def _apply_enrich_era_masks(
@@ -428,12 +963,6 @@ def _apply_enrich_era_masks(
     prior_s = (
         edf["prior_seasons"].to_numpy(np.float64) if "prior_seasons" in edf.columns else np.ones(n)
     )
-    trk_g = (
-        edf["tracked_games"].to_numpy(np.float64) if "tracked_games" in edf.columns else np.zeros(n)
-    )
-    hus_g = (
-        edf["hustle_games"].to_numpy(np.float64) if "hustle_games" in edf.columns else np.zeros(n)
-    )
     xpt_g = edf["xpts_games"].to_numpy(np.float64) if "xpts_games" in edf.columns else np.zeros(n)
     comb_f = (
         edf["combine_flag"].to_numpy(np.float64) if "combine_flag" in edf.columns else np.zeros(n)
@@ -445,8 +974,6 @@ def _apply_enrich_era_masks(
     shot_set = set(SHOT_LOC_COLS)
     ann_trk_set = set(ANNUAL_TRACKING_COLS)
     syn_set = set(SYNERGY_COLS)
-    r_trk_set = set(ROLLING_TRACKING_COLS)
-    r_hus_set = set(ROLLING_HUSTLE_COLS)
     r_xpt_set = set(ROLLING_XPTS_COLS)
     eu_set = set(EU_ROOKIE_COLS)
     gl_set = set(GL_ROOKIE_COLS)
@@ -460,10 +987,6 @@ def _apply_enrich_era_masks(
             valid = (s_end >= 2015) & (prior_s > 0)
         elif c in syn_set:
             valid = (s_end >= 2017) & (prior_s > 0)
-        elif c in r_trk_set:
-            valid = (s_end >= 2014) & (trk_g > 0)
-        elif c in r_hus_set:
-            valid = (s_end >= 2016) & (hus_g > 0)
         elif c in r_xpt_set:
             valid = (s_end >= 2005) & (xpt_g > 0)
         elif c in eu_set:
@@ -520,10 +1043,11 @@ def build_causal_features(
     repo_root: Path,
     cfg: PrismConfig,
 ) -> CausalFeatureTable:
-    """Build strictly causal as-of player feature store across ``first_season_end .. max_season_end``."""
+    """Build strictly causal PRISM v2 feature store across ``first_season_end .. max_season_end``."""
     require_admissible_season(cfg.max_season_end, phase=cfg.phase)
     logs_path = upstream_dir / "logs_2027.parquet"
     enrich_path = upstream_dir / "enrich_v2_2027.parquet"
+    panels_dir = upstream_dir / "panels"
 
     with duckdb.connect(config={"threads": 4}) as db:
         df = db.execute(
@@ -583,45 +1107,53 @@ def build_causal_features(
     days = df["day_ord"].to_numpy(np.int32)
     seasons = df["season_end"].to_numpy(np.int32)
     mins = df["m"].to_numpy(np.float64)
+    game_key = pids * 1_000_000 + days.astype(np.int64)
+    valid_from = (days + 1).astype(np.int32)
+
+    # Exact per-game offensive & defensive possessions from PBP panels (fallback to m * 2.05)
+    off_poss, def_poss = _compute_panel_player_possessions(
+        panels_dir, game_key, cfg.first_season_end, cfg.max_season_end
+    )
+    fallback_p = np.maximum(mins * 2.05, 1.0)
+    off_poss = np.where(off_poss > 0.5, off_poss, fallback_p)
+    def_poss = np.where(def_poss > 0.5, def_poss, fallback_p)
+
     fg2a = np.maximum(df["fga"].to_numpy(np.float64) - df["fg3a"].to_numpy(np.float64), 0.0)
     fg2m = np.maximum(df["fgm"].to_numpy(np.float64) - df["fg3m"].to_numpy(np.float64), 0.0)
     tsa = df["fga"].to_numpy(np.float64) + 0.44 * df["fta"].to_numpy(np.float64)
     usg_num = tsa + df["tov"].to_numpy(np.float64)
 
+    # True per-100-possession skills (offense / defense possession denominators!)
     stat_pairs: dict[str, tuple[np.ndarray, np.ndarray, float, float]] = {
         "ft_pct": (df["ftm"].to_numpy(np.float64), df["fta"].to_numpy(np.float64), 1.0, 0.76),
         "fg3_pct": (df["fg3m"].to_numpy(np.float64), df["fg3a"].to_numpy(np.float64), 1.0, 0.355),
         "fg2_pct": (fg2m, fg2a, 1.0, 0.50),
         "ts_pct": (0.5 * df["pts"].to_numpy(np.float64), tsa, 1.0, 0.55),
-        "fg2a_36": (fg2a, mins, 36.0, 8.5 / 36.0),
-        "fg3a_36": (df["fg3a"].to_numpy(np.float64), mins, 36.0, 4.0 / 36.0),
-        "fta_36": (df["fta"].to_numpy(np.float64), mins, 36.0, 3.6 / 36.0),
-        "pts_36": (df["pts"].to_numpy(np.float64), mins, 36.0, 15.0 / 36.0),
-        "usg_36": (usg_num, mins, 36.0, 16.5 / 36.0),
-        "orb_36": (df["oreb"].to_numpy(np.float64), mins, 36.0, 1.7 / 36.0),
-        "drb_36": (df["dreb"].to_numpy(np.float64), mins, 36.0, 5.2 / 36.0),
-        "ast_36": (df["ast"].to_numpy(np.float64), mins, 36.0, 3.5 / 36.0),
-        "tov_36": (df["tov"].to_numpy(np.float64), mins, 36.0, 2.1 / 36.0),
-        "stl_36": (df["stl"].to_numpy(np.float64), mins, 36.0, 1.15 / 36.0),
-        "blk_36": (df["blk"].to_numpy(np.float64), mins, 36.0, 0.75 / 36.0),
-        "pf_36": (df["pf"].to_numpy(np.float64), mins, 36.0, 3.2 / 36.0),
+        "fg2a_100": (fg2a, off_poss, 100.0, 0.115),
+        "fg3a_100": (df["fg3a"].to_numpy(np.float64), off_poss, 100.0, 0.055),
+        "fta_100": (df["fta"].to_numpy(np.float64), off_poss, 100.0, 0.048),
+        "pts_100": (df["pts"].to_numpy(np.float64), off_poss, 100.0, 0.210),
+        "usg": (usg_num, off_poss, 1.0, 0.20),
+        "orb_100": (df["oreb"].to_numpy(np.float64), off_poss, 100.0, 0.023),
+        "drb_100": (df["dreb"].to_numpy(np.float64), def_poss, 100.0, 0.072),
+        "ast_100": (df["ast"].to_numpy(np.float64), off_poss, 100.0, 0.048),
+        "tov_100": (df["tov"].to_numpy(np.float64), off_poss, 100.0, 0.029),
+        "stl_100": (df["stl"].to_numpy(np.float64), def_poss, 100.0, 0.016),
+        "blk_100": (df["blk"].to_numpy(np.float64), def_poss, 100.0, 0.010),
+        "pf_100": (df["pf"].to_numpy(np.float64), def_poss, 100.0, 0.044),
     }
 
-    # Build post-game states on every completed game day d_k, indexed by valid_from_day = d_k + 1
-    valid_from = (days + 1).astype(np.int32)
     skills_raw: dict[str, np.ndarray] = {}
     skill_cols: list[np.ndarray] = []
     skill_names: list[str] = []
-
     days_f = days.astype(np.float64)
+
     for name, (long_h, pad, short_h, is_days) in SKILL_CLOCKS.items():
         num_arr, den_arr, scale, prior_r = stat_pairs[name]
-        clk = days_f if is_days else mins
+        clk = days_f if is_days else den_arr
         lg_rate = _causal_expanding_league_rate(days, num_arr, den_arr, prior_r)
-
         l_num, l_den = _ewma_post_game(pids, clk, num_arr, den_arr, long_h, is_days, days)
         s_num, s_den = _ewma_post_game(pids, clk, num_arr, den_arr, short_h, is_days, days)
-
         long_val = ((l_num + pad * lg_rate) / (l_den + pad)) * scale
         short_val = ((s_num + pad * lg_rate) / (s_den + pad)) * scale
         skills_raw[name] = (0.7 * long_val + 0.3 * short_val).astype(np.float32)
@@ -630,9 +1162,25 @@ def build_causal_features(
         skill_cols.append(short_val - long_val)
         skill_names.append(f"sk_{name}_delta")
 
+    raw_lineup_skills = np.column_stack(
+        [skills_raw["usg"], skills_raw["tov_100"], skills_raw["fg3a_100"]]
+    ).astype(np.float32)
+
+    # Career minutes/possessions + causal role/minutes per game (fixes backup-center bias!)
     career_min = _ewma_post_game(pids, mins, mins, np.ones_like(mins), 1e9, False, days)[0]
+    avg_poss = 0.5 * (off_poss + def_poss)
+    career_poss = _ewma_post_game(pids, avg_poss, avg_poss, np.ones_like(mins), 1e9, False, days)[0]
     rookie_decay = (1.0 / (1.0 + career_min / cfg.rookie_decay_min)).astype(np.float32)
-    log_career = np.log1p(career_min)
+
+    ones = np.ones_like(mins)
+    mpg_s_n, mpg_s_d = _ewma_post_game(
+        pids, ones, mins, ones, half=12.0, is_days=False, day_ord=days
+    )
+    mpg_l_n, mpg_l_d = _ewma_post_game(
+        pids, ones, mins, ones, half=60.0, is_days=False, day_ord=days
+    )
+    mpg_short = (mpg_s_n + 4.0 * 16.0) / (mpg_s_d + 4.0)
+    mpg_long = (mpg_l_n + 10.0 * 16.0) / (mpg_l_d + 10.0)
 
     first_season = df.groupby("player_id")["season_end"].min()
     demo = _load_demographics(repo_root, pids, first_season)
@@ -650,45 +1198,119 @@ def build_causal_features(
         ("demo_young2", young2),
         ("demo_old2", old2),
         ("demo_height", height_in),
+        ("demo_height2", (height_in - 79.0) ** 2),
         ("demo_guard", guard),
         ("demo_center", center),
-        ("demo_log_career_min", log_career),
+        ("demo_log_career_poss", np.log1p(career_poss)),
         ("demo_rookie_decay", rookie_decay.astype(np.float64)),
     ):
         skill_cols.append(arr)
         skill_names.append(cname)
 
-    if cfg.use_interactions:
-        ts_c = skills_raw["ts_pct"].astype(np.float64) - 0.55
-        pts_c = skills_raw["pts_36"].astype(np.float64) - 15.0
-        ast_c = skills_raw["ast_36"].astype(np.float64) - 3.5
-        tov_c = skills_raw["tov_36"].astype(np.float64) - 2.1
-        orb_c = skills_raw["orb_36"].astype(np.float64) - 1.7
-        drb_c = skills_raw["drb_36"].astype(np.float64) - 5.2
-        stl_c = skills_raw["stl_36"].astype(np.float64) - 1.15
-        blk_c = skills_raw["blk_36"].astype(np.float64) - 0.75
+    if cfg.use_role_minutes:
         for cname, arr in (
-            ("ix_ts_pts", ts_c * pts_c),
-            ("ix_ts_ast", ts_c * ast_c),
-            ("ix_ast_tov", ast_c / np.maximum(skills_raw["tov_36"].astype(np.float64), 0.5)),
-            ("ix_orb_drb", orb_c * drb_c),
-            ("ix_stl_blk", stl_c * blk_c),
-            ("ix_pts_tov", pts_c * tov_c),
+            ("role_mpg_short", mpg_short),
+            ("role_mpg_long", mpg_long),
+            ("role_mpg_delta", mpg_short - mpg_long),
+            ("role_log_mpg", np.log1p(mpg_long)),
+            ("role_seen_100", career_poss / (career_poss + 200.0)),
+            ("role_new_1000", 2000.0 / (career_poss + 2000.0)),
+            ("role_new_5000", 10000.0 / (career_poss + 10000.0)),
         ):
             skill_cols.append(arr)
             skill_names.append(cname)
 
-    # Standardize strictly causally per season using valid_from (state visible strictly before day d)
-    z_skills = _causal_standardize_per_season(
-        np.column_stack(skill_cols),
-        valid_from,
-        seasons,
-        clip=cfg.feature_clip,
-        min_obs=300,
-    )
-    skills_group_id = np.zeros(z_skills.shape[1], dtype=np.int8)
+    if cfg.use_interactions:
+        ts_c = skills_raw["ts_pct"].astype(np.float64) - 0.55
+        pts_c = skills_raw["pts_100"].astype(np.float64) - 21.0
+        ast_c = skills_raw["ast_100"].astype(np.float64) - 4.8
+        tov_c = skills_raw["tov_100"].astype(np.float64) - 2.9
+        orb_c = skills_raw["orb_100"].astype(np.float64) - 2.3
+        drb_c = skills_raw["drb_100"].astype(np.float64) - 7.2
+        stl_c = skills_raw["stl_100"].astype(np.float64) - 1.6
+        blk_c = skills_raw["blk_100"].astype(np.float64) - 1.0
+        fta_c = skills_raw["fta_100"].astype(np.float64) - 4.8
+        fg2a_c = skills_raw["fg2a_100"].astype(np.float64) - 11.5
+        fg3a_c = skills_raw["fg3a_100"].astype(np.float64) - 5.5
+        fg2p_c = skills_raw["fg2_pct"].astype(np.float64) - 0.50
+        age_c = age - 27.0
+        mpg_c = mpg_long - 22.0
+        ht_c = height_in - 79.0
+        for cname, arr in (
+            ("ix_ts_pts", ts_c * pts_c),
+            ("ix_ts_ast", ts_c * ast_c),
+            ("ix_ts_fta", ts_c * fta_c),
+            ("ix_ts_2a", ts_c * fg2a_c),
+            ("ix_ast_tov", ast_c / np.maximum(skills_raw["tov_100"].astype(np.float64), 0.5)),
+            ("ix_orb_drb", orb_c * drb_c),
+            ("ix_orb_stl", orb_c * stl_c),
+            ("ix_stl_blk", stl_c * blk_c),
+            ("ix_blk_2a", blk_c * fg2a_c),
+            ("ix_pts_tov", pts_c * tov_c),
+            ("ix_pts2", pts_c * pts_c),
+            ("ix_2p2", fg2p_c * fg2p_c),
+            ("ix_age_2a", age_c * fg2a_c),
+            ("ix_age_3a", age_c * fg3a_c),
+            # Role x Defense interactions (distinguish 34-mpg anchors from 14-mpg backups!)
+            ("ix_blk_mpg", blk_c * mpg_c),
+            ("ix_drb_mpg", drb_c * mpg_c),
+            ("ix_ht_mpg", ht_c * mpg_c),
+            ("ix_stl_mpg", stl_c * mpg_c),
+        ):
+            skill_cols.append(arr)
+            skill_names.append(cname)
 
-    # Load enrichment + rookie table on its own pre-game roster-date timeline
+    z_core = _causal_standardize_per_season(
+        np.column_stack(skill_cols), valid_from, seasons, clip=cfg.feature_clip, min_obs=300
+    )
+
+    # Nonlinear tail hinges on core standardized skills (from EPM wide curves)
+    z_blocks = [z_core]
+    all_skill_names = list(skill_names)
+    all_skill_gids = [np.zeros(z_core.shape[1], dtype=np.int8)]
+
+    if cfg.use_curves:
+        name_to_j = {nm: j for j, nm in enumerate(skill_names)}
+        c_arrs: list[np.ndarray] = []
+        c_names: list[str] = []
+        for sk in CURVE_SKILLS:
+            j = name_to_j.get(f"sk_{sk}_long")
+            if j is not None:
+                zj = z_core[:, j]
+                c_arrs.append(np.maximum(zj - 1.0, 0.0))
+                c_names.append(f"cv_{sk}_hi")
+                c_arrs.append(np.maximum(-1.0 - zj, 0.0))
+                c_names.append(f"cv_{sk}_lo")
+        if c_arrs:
+            z_cv = np.column_stack(c_arrs).astype(np.float32)
+            z_blocks.append(z_cv)
+            all_skill_names.extend(c_names)
+            all_skill_gids.append(np.zeros(z_cv.shape[1], dtype=np.int8))
+
+    # Live game-by-game tracking & hustle (2013-14 .. 2026-27)
+    if cfg.use_game_tracking:
+        z_gt, gt_names, gt_gids = _build_game_tracking_hustle_block(
+            repo_root, pids, days, seasons, valid_from, off_poss, def_poss, game_key, cfg
+        )
+        if z_gt.shape[1] > 0:
+            z_blocks.append(z_gt)
+            all_skill_names.extend(gt_names)
+            all_skill_gids.append(gt_gids)
+
+    # Live game-by-game defensive matchups (2017-18 .. 2026-27)
+    if cfg.use_matchups:
+        z_mu, mu_names, mu_gids = _build_game_matchups_block(
+            repo_root, logs_path, pids, days, seasons, valid_from, game_key, cfg
+        )
+        if z_mu.shape[1] > 0:
+            z_blocks.append(z_mu)
+            all_skill_names.extend(mu_names)
+            all_skill_gids.append(mu_gids)
+
+    z_skills = np.hstack(z_blocks).astype(np.float32)
+    skills_group_id = np.concatenate(all_skill_gids)
+
+    # Annual lagged enrichment (Synergy, shots, drives) + Pre-NBA rookie timeline from enrich_v2
     enrich_pid = np.empty(0, dtype=np.int64)
     enrich_day = np.empty(0, dtype=np.int32)
     enrich_key = np.empty(0, dtype=np.int64)
@@ -742,7 +1364,6 @@ def build_causal_features(
 
     enrich_group_id = np.concatenate(enrich_gids) if enrich_gids else np.empty(0, dtype=np.int8)
     key = pids * 1_000_000 + valid_from.astype(np.int64)
-    game_key = pids * 1_000_000 + days.astype(np.int64)
 
     return CausalFeatureTable(
         player_id=pids,
@@ -750,7 +1371,7 @@ def build_causal_features(
         key=key,
         z_skills=z_skills,
         rookie_decay=rookie_decay,
-        skills_names=tuple(skill_names),
+        skills_names=tuple(all_skill_names),
         skills_group_id=skills_group_id,
         enrich_pid=enrich_pid,
         enrich_day=enrich_day,
@@ -762,6 +1383,7 @@ def build_causal_features(
         game_day=days,
         game_season=seasons,
         game_key=game_key,
+        raw_lineup_skills=raw_lineup_skills,
     )
 
 
@@ -771,11 +1393,10 @@ def attach_causal_company_kept(
     pass1_ratings: pd.DataFrame,
     cfg: PrismConfig,
 ) -> CausalFeatureTable:
-    """Append strictly causal 'company kept' (opponent & teammate strength) features.
+    """Append strictly causal company-kept opponent/teammate features (group_id = 4).
 
-    Uses Pass-1 pre-game player ratings ``(off, def)`` on every possession strictly BEFORE
-    query date ``d`` (indexed by ``valid_from_day = d_k + 1``) so lookup on day ``d`` is
-    invariant to whether the player plays on day ``d``.
+    Tracks opponent/teammate offense & defense quality at 1,000 and 4,000 possession
+    memories, indexed strictly by ``valid_from_day = d_k + 1``.
     """
     require_admissible_season(cfg.max_season_end, phase=cfg.phase)
     r = pass1_ratings[["day_ord", "player_id", "off", "def"]].copy()
@@ -874,7 +1495,7 @@ def attach_causal_company_kept(
 
     ck_cols: list[np.ndarray] = []
     ck_names: list[str] = []
-    for half_p, tag in ((1000.0, "1k"), (4000.0, "4k")):
+    for half_p, pad_p, tag in ((1000.0, 600.0, "1k"), (4000.0, 1200.0, "4k")):
         for cname, num_a, den_a in (
             (f"ck_opp_def_{tag}", day_opp_def, day_off_poss),
             (f"ck_tm_off_{tag}", day_tm_off, day_off_poss),
@@ -890,7 +1511,7 @@ def attach_causal_company_kept(
                 is_days=False,
                 day_ord=features.game_day,
             )
-            ck_cols.append(cn / (cd + 1000.0))
+            ck_cols.append(cn / (cd + pad_p))
             ck_names.append(cname)
 
     z_ck = _causal_standardize_per_season(
@@ -908,7 +1529,7 @@ def attach_causal_company_kept(
         rookie_decay=features.rookie_decay,
         skills_names=(*features.skills_names, *ck_names),
         skills_group_id=np.concatenate(
-            [features.skills_group_id, np.zeros(len(ck_names), dtype=np.int8)]
+            [features.skills_group_id, np.full(len(ck_names), 4, dtype=np.int8)]
         ),
         enrich_pid=features.enrich_pid,
         enrich_day=features.enrich_day,
@@ -920,4 +1541,5 @@ def attach_causal_company_kept(
         game_day=features.game_day,
         game_season=features.game_season,
         game_key=features.game_key,
+        raw_lineup_skills=features.raw_lineup_skills,
     )

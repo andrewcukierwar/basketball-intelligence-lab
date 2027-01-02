@@ -147,11 +147,11 @@ def test_lookup_invariant_to_same_day_participation() -> None:
 def test_missing_era_enrichment_stays_neutral_and_does_not_pollute_tracking_era() -> None:
     """Pre-tracking zeros must be masked to NaN before per-season causal z-scoring."""
     rng = np.random.default_rng(12)
-    n_pre = 600  # 2012 (pre-tracking, all zeros from upstream coalesce)
-    n_trk = 600  # 2015 (tracking available, touches ~ 50 +/- 15)
+    n_pre = 600  # 2012 (pre-annual-tracking, all zeros from upstream coalesce)
+    n_trk = 600  # 2016 (annual tracking available, drives_creation ~ 12 +/- 4)
     edf = pd.DataFrame(
         {
-            "season_end": np.r_[np.full(n_pre, 2012), np.full(n_trk, 2015)],
+            "season_end": np.r_[np.full(n_pre, 2012), np.full(n_trk, 2016)],
             "day_ord": np.r_[
                 np.repeat(np.arange(1, 7), 100),
                 np.repeat(np.arange(1001, 1007), 100),
@@ -164,10 +164,10 @@ def test_missing_era_enrichment_stays_neutral_and_does_not_pollute_tracking_era(
             "eu_min": np.zeros(n_pre + n_trk),
             "gl_min": np.zeros(n_pre + n_trk),
             "college_min": np.zeros(n_pre + n_trk),
-            "touches36": np.r_[np.zeros(n_pre), rng.normal(50.0, 15.0, size=n_trk)],
+            "drives_creation": np.r_[np.zeros(n_pre), rng.normal(12.0, 4.0, size=n_trk)],
         }
     )
-    masked = _apply_enrich_era_masks(edf, ("touches36",))
+    masked = _apply_enrich_era_masks(edf, ("drives_creation",))
     assert np.isnan(masked[:n_pre, 0]).all()
     assert np.isfinite(masked[n_pre:, 0]).all()
 
@@ -289,21 +289,31 @@ def test_solver_decomposition_company_kept_and_no_future_leakage(tmp_path: Path)
     res1 = solve_daily_prism(panels_dir, feats, cfg, emit_seasons=(2022,))
     r1 = res1.ratings
     assert len(r1) > 0
-    # Exact linear decomposition including centering term
+    # Exact linear decomposition including centering term and all 5 feature blocks
     np.testing.assert_allclose(r1["off"], r1["off_prior"] + r1["off_rapm"], atol=1e-5)
     np.testing.assert_allclose(r1["def"], r1["def_prior"] + r1["def_rapm"], atol=1e-5)
     np.testing.assert_allclose(
         r1["off_prior"],
-        r1["off_skills"] + r1["off_enrich"] + r1["off_rookie"] - r1["off_center"],
+        r1["off_skills"]
+        + r1["off_enrich"]
+        + r1["off_rookie"]
+        + r1["off_matchup"]
+        + r1["off_company"]
+        - r1["off_center"],
         atol=1e-5,
     )
     np.testing.assert_allclose(
         r1["def_prior"],
-        r1["def_skills"] + r1["def_enrich"] + r1["def_rookie"] - r1["def_center"],
+        r1["def_skills"]
+        + r1["def_enrich"]
+        + r1["def_rookie"]
+        + r1["def_matchup"]
+        + r1["def_company"]
+        - r1["def_center"],
         atol=1e-5,
     )
 
-    # Company-kept attachment and perturbation on final day
+    # Company-kept attachment (adds 8 columns: opp/tm off/def at 1k/4k)
     ck1 = attach_causal_company_kept(feats, panels_dir, r1, cfg)
     assert ck1.n_features == feats.n_features + 8
 
@@ -319,3 +329,91 @@ def test_solver_decomposition_company_kept_and_no_future_leakage(tmp_path: Path)
     np.testing.assert_allclose(r1["off"].to_numpy(), r2["off"].to_numpy(), atol=0.0)
     np.testing.assert_allclose(r1["def"].to_numpy(), r2["def"].to_numpy(), atol=0.0)
     assert MAX_DEV_SEASON_END == 2024
+
+
+def test_build_causal_features_end_to_end_same_day_and_future_invariance(tmp_path: Path) -> None:
+    """End-to-end build_causal_features test: corrupting/dropping games >= d never alters day d."""
+    rng = np.random.default_rng(99)
+    n_players = 20
+    pids = np.arange(1001, 1001 + n_players, dtype=np.int64)
+
+    # Create minimal synthetic repo + upstream files
+    up_a = tmp_path / "up_a"
+    up_b = tmp_path / "up_b"
+    repo_root = tmp_path / "repo"
+    (up_a / "panels").mkdir(parents=True)
+    (up_b / "panels").mkdir(parents=True)
+    (repo_root / "data/processed/nba-enrich-v2").mkdir(parents=True)
+    (repo_root / "data/processed/player-age-v2-2026-11-29").mkdir(parents=True)
+
+    pd.DataFrame(
+        {"player_id": pids, "height_in": np.full(n_players, 79.0), "position": ["G"] * n_players}
+    ).to_parquet(repo_root / "data/processed/nba-enrich-v2/player_index.parquet", index=False)
+    pd.DataFrame({"player_id": pids, "birth_date": ["1996-05-01"] * n_players}).to_parquet(
+        repo_root / "data/processed/player-age-v2-2026-11-29/player_age.parquet", index=False
+    )
+
+    dates = [dt.date(2022, 11, 1) + dt.timedelta(days=2 * i) for i in range(25)]
+    rows = []
+    gid = 22200001
+    for d in dates:
+        for p in pids:
+            rows.append(
+                {
+                    "season_end": 2023,
+                    "game_date": d,
+                    "game_id": gid,
+                    "team_id": 1610612738,
+                    "player_id": int(p),
+                    "home": 1,
+                    "is_playoffs": 0,
+                    "m": float(rng.uniform(18.0, 36.0)),
+                    "pts": float(rng.integers(5, 30)),
+                    "fg3a": float(rng.integers(0, 10)),
+                    "fg3m": float(rng.integers(0, 4)),
+                    "fga": float(rng.integers(6, 22)),
+                    "fgm": float(rng.integers(3, 12)),
+                    "ftm": float(rng.integers(0, 8)),
+                    "fta": float(rng.integers(0, 10)),
+                    "oreb": float(rng.integers(0, 4)),
+                    "dreb": float(rng.integers(1, 9)),
+                    "tov": float(rng.integers(0, 5)),
+                    "ast": float(rng.integers(0, 9)),
+                    "stl": float(rng.integers(0, 4)),
+                    "blk": float(rng.integers(0, 3)),
+                    "pf": float(rng.integers(0, 5)),
+                }
+            )
+        gid += 1
+    logs_a = pd.DataFrame(rows)
+    logs_a.to_parquet(up_a / "logs_2027.parquet", index=False)
+
+    # Scenario B: drop half of players on cutoff_date AND heavily corrupt all games >= cutoff_date
+    cutoff_date = dates[20]
+    logs_b = logs_a.copy()
+    drop_mask = (logs_b["game_date"] == cutoff_date) & (logs_b["player_id"].isin(pids[:10]))
+    logs_b = logs_b[~drop_mask].copy()
+    logs_b.loc[logs_b["game_date"] >= cutoff_date, "pts"] = 999.0
+    logs_b.to_parquet(up_b / "logs_2027.parquet", index=False)
+
+    cfg = PrismConfig(
+        phase="dev",
+        first_season_end=2023,
+        max_season_end=2023,
+        use_enrich=False,
+        use_game_tracking=False,
+        use_matchups=False,
+        use_rookie=False,
+    )
+    fa = build_causal_features(up_a, repo_root, cfg)
+    fb = build_causal_features(up_b, repo_root, cfg)
+
+    cutoff_ord = cutoff_date.toordinal()
+    za = fa.lookup_at_day(pids, cutoff_ord)
+    zb = fb.lookup_at_day(pids, cutoff_ord)
+    # Every player — including the 10 dropped on cutoff_date — must have identical features!
+    np.testing.assert_array_equal(za, zb)
+    # Later day MUST differ so corruption took effect
+    za_later = fa.lookup_at_day(pids, cutoff_ord + 2)
+    zb_later = fb.lookup_at_day(pids, cutoff_ord + 2)
+    assert not np.allclose(za_later, zb_later)
