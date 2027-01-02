@@ -440,7 +440,7 @@ def prepare_eval_context(
 
         if cache_path is not None and cache_path.exists():
             mins_scored = pd.read_parquet(cache_path)
-            if int(mins_scored["season_end"].max()) <= max_season_end:
+            if int(mins_scored["season_end"].max()) == max_season_end:
                 t0_sum = {
                     "newly_downgraded": int(mins_scored["t0_newly_downgraded"].sum()),
                     "newly_upgraded": int(mins_scored["t0_newly_upgraded"].sum()),

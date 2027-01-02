@@ -1,19 +1,22 @@
-"""Stage 2 of PRISM v3 (#1067): Multi-season causal block prior + fast daily pulled-prior RAPM.
+"""Stage 2 of PRISM v3 (#1067): Multi-season causal block prior + daily pulled-prior RAPM.
 
-Two cleanly coupled stages, trained 100% on real NBA possession outcomes (zero EPM, zero Vegas):
+Two cleanly coupled stages, with all weights trained exclusively on NBA possession outcomes
+(zero EPM ratings or Vegas lines used as labels or features):
 
-- **Stage 2A (Multi-Season Causal Block GLS Prior):** Splits each historical season ``y < eval_s``
-  into ``K`` chronological blocks. Within each block ``m``, evaluates each player's prior features
-  ``Z_m`` strictly BEFORE the block's opening day (zero same-block leakage; includes true pre-debut
-  rookies on Opening Day!) and forms the exact Schur-complement / GLS marginal-likelihood normal
-  equations integrating out unobserved player talent ``delta ~ N(0, sigma_d^2)``. Summing across
-  all seasons ``y < eval_s`` yields exact structural prior weights ``(b_off, b_def)`` across 5
-  interpretable blocks (skills/curves/bio, tracking/hustle/PBP, matchups, pre-NBA/prior enrichment,
-  and Pass-2 causal company-kept).
-- **Stage 2B (Fast Daily Pulled-Prior RAPM):** Directly reuses ``bil.models.epm_daily.walk`` and
-  ``bil.models.epm_daily.ratings`` on the cleaned ``extra5/panels`` (pure raw offense ``Y[:, 0]``,
-  luck-adjusted defense ``Y[:, 1]``, ``half = 220d``) to produce daily causal ratings + exact
-  5-block linear attribution for every active player AND every rostered pre-debut rookie.
+- **Stage 2A (Multi-Season Coupled Schur-Complement Block Prior):** Splits each historical
+  season ``y < eval_s`` into ``K`` chronological blocks. Within each block ``m``, evaluates each
+  player's prior features ``Z_m`` strictly BEFORE the block's opening day (zero same-block
+  leakage; includes true pre-debut rookies on Opening Day!) and forms coupled Schur-complement
+  block normal equations (asymmetric raw offense ``Y[:, 0]`` and shot-quality defense ``Y[:, 2]``)
+  integrating out unobserved player talent ``delta ~ N(0, sigma_d^2)``. Summing across all
+  seasons ``y < eval_s`` yields structural prior weights ``(b_off, b_def)`` across 5 interpretable
+  blocks (skills/curves/bio, tracking/hustle/PBP, matchups, pre-NBA/prior enrichment, and Pass-2
+  causal company-kept).
+- **Stage 2B (Daily Pulled-Prior RAPM):** Directly reuses ``bil.models.epm_daily.walk`` and
+  ``bil.models.epm_daily.ratings`` on ``extra5/panels`` (raw offense ``Y[:, 0]``, shot-quality
+  defense ``Y[:, 2]``, ``use_leverage=True``, default ``half = 450d``, ``pull = (0.065, 0.070)``)
+  to produce daily causal ratings + exact 5-block linear attribution for every active player AND
+  every rostered pre-debut rookie.
 """
 
 from __future__ import annotations
@@ -56,7 +59,8 @@ SKILL_STD_SCALES: dict[str, float] = {
     "p_tspct": 0.04,
 }
 
-# Proven basketball interaction products (on standardized centered skills / age / height)
+# Basketball interaction products (structurally informed by EPM architecture under ADR-0148;
+# all coefficients fit exclusively on NBA possession outcomes)
 PRODUCT_PAIRS: tuple[tuple[str, str], ...] = (
     ("p_tspct", "p_pts_100"),
     ("p_tspct", "p_ast_100"),
@@ -88,7 +92,7 @@ class PriorDesignSpec:
 
 @dataclass
 class BlockEquations:
-    """Exact GLS / Schur-complement normal equations accumulated for one season."""
+    """Coupled Schur-complement block normal equations accumulated for one season."""
 
     season_end: int
     h_oo: Floats

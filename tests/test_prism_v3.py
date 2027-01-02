@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
 from bil.models import epm_daily as ed
@@ -271,6 +272,32 @@ def _make_synthetic_store_and_panels(
     rows_p = tmp_path / "rows.npz"
     np.savez(rows_p, **npz_dict)
 
+    # Create synthetic enrich_v2_2027.parquet to test enrichment causality (no backdating leak!)
+    enrich_rows: list[dict[str, object]] = []
+    from bil.models.prism.v3_inputs import ENRICH_PRENBA_COLS, ENRICH_PRIOR_TRACKING_COLS
+
+    enr_cols = [*ENRICH_PRENBA_COLS, *(c for c, _ in ENRICH_PRIOR_TRACKING_COLS)]
+    for s_idx, season_end in enumerate((2019, 2020, 2021)):
+        base_day = 10_500 + s_idx * 365
+        for p_i in range(n_players):
+            pid = int(pids[p_i])
+            # Player 27 is a late call-up in 2021 whose first enrich row appears ON/AFTER d_cut!
+            if season_end == 2021 and p_i == 27:
+                e_day = int(corrupt_from_day) if corrupt_from_day is not None else (base_day + 20)
+            else:
+                e_day = base_day
+            is_corrupt_e = corrupt_from_day is not None and e_day >= corrupt_from_day
+            val_scale = 50.0 if is_corrupt_e else 1.0
+            row_e: dict[str, object] = {
+                "season_end": season_end,
+                "player_id": pid,
+                "game_date": pd.Timestamp("1990-01-01") + pd.Timedelta(days=e_day),
+            }
+            for ci, cname in enumerate(enr_cols):
+                row_e[cname] = float(val_scale * (0.5 + ((p_i + ci) % 7) * 0.2))
+            enrich_rows.append(row_e)
+    pd.DataFrame(enrich_rows).to_parquet(tmp_path / "enrich_v2_2027.parquet", index=False)
+
     missing = tmp_path / "nonexistent"
     sources = PrismV3Sources(
         rows_path=rows_p,
@@ -280,14 +307,14 @@ def _make_synthetic_store_and_panels(
         hustle_path=missing,
         late_tracking_dir=missing,
         contracts_path=missing,
-        upstream_dir=missing,
+        upstream_dir=tmp_path,
     )
     cfg = PrismV3Config(
         phase="dev",
         first_season_end=2019,
         max_season_end=2021,
         use_company_kept=True,
-        use_enrich_block=False,
+        use_enrich_block=True,
         daily_stride_pass1=2,
         daily_stride_pass2=1,
     )

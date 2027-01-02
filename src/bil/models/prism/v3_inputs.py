@@ -1,17 +1,24 @@
 """Strictly causal unified input store for PRISM v3 (#1067).
 
-Directly reuses the EPM-free data infrastructure from ``bil.models.epm_daily`` and
-``bil.data.player_games`` (cleaned ``rows.npz``, ``plays.npy``, ``pairs.npz``, live tracking/hustle,
+Directly reuses the EPM-free data tables from ``bil.models.epm_daily`` and
+``bil.data.player_games`` (``rows.npz``, ``plays.npy``, ``pairs.npz``, live tracking/hustle,
 and ``contract-ledger-939-v2``) with TWO strict upgrades:
 
-1. Hard holdout season cutoff on load (``require_admissible_season``): zero rows from
-   ``season > max_season_end`` ever enter memory.
-2. Strictly causal cross-season feed unit scaling (``_causal_unit_scale``): fixes NBA feed
+1. Hard holdout season cutoff on load (``require_admissible_season``): raw arrays are filtered
+   strictly to ``first_season_end <= season <= max_season_end`` upon loading.
+2. Strictly causal cross-season feed unit scaling (``causal_unit_scale``): fixes NBA feed
    definition shifts across seasons using ONLY games strictly before day ``d`` (shrunk to the
    prior completed season), eliminating retrospective full-season scaling leakage.
 
-Zero EPM exports, EPM replica ratings, or market/Vegas columns are read anywhere here
-(ADR-0084, ADR-0148, ADR-0149).
+Notes on methodology & historical anchors:
+- Zero EPM export ratings, EPM replica outputs, or market/Vegas lines are read in training
+  (ADR-0084, ADR-0148, ADR-0149). Structural design choices (skill clock neighborhoods,
+  interaction pairs, and ``extra5/panels`` possession parsing) were informed by prior EPM
+  architecture research under ADR-0148, while all model weights are fit exclusively on NBA
+  box-score and possession outcomes.
+- Fixed centering/opportunity scale constants (``league_base``, ``shot_base``, ``game_medians``
+  from 2015-19 ``STEADY_SEASONS``, and ``_hidden_per`` from each feed's earliest 3 active seasons)
+  do not affect 2022-24 DEV or 2024-27 scoring, and are disclosed for pre-2020 historical runs.
 """
 
 from __future__ import annotations
@@ -303,7 +310,7 @@ def causal_unit_scale(
         if target_ratio is not None and prev_ratio is not None:
             est = (cum_v + prior_games_den * prev_ratio) / np.maximum(cum_d + prior_games_den, 1e-9)
             scale_d = np.where(est > 1e-12, target_ratio / est, 1.0)
-            scale_d = np.clip(scale_d, 0.5, 2.0)
+            scale_d = np.clip(scale_d, 0.1, 10.0)
             pos = np.searchsorted(uniq_d, days_s)
             out[idx] = vs * scale_d[pos]
 
@@ -1144,17 +1151,13 @@ class PrismV3Store:
             ).df()
         if df.empty:
             return
-        # Keep only one row per (player_id, season_end) — specifically the EARLIEST day in each
-        # season (since enrich_v2 pre-NBA & prior-season tracking columns are constant or strictly
-        # pre-game within season; using the earliest game day of season_end guarantees 100%
-        # DNP-invariance and zero same-day participation leak!).
+        # Keep only one row per (player_id, season_end): the earliest recorded day of that
+        # season, gated to become visible strictly on the NEXT day (valid_day = day + 1).
+        # Because undrafted/call-up players may receive their first enrich_v2 row only on the
+        # day they first play, setting valid_day = day + 1 prevents both backdating future
+        # participation to opening day and any same-day participation leakage.
         s_first = df.groupby(["player_id", "season_end"], as_index=False).first()
-        # Assign valid_from_day = season opening day (strictly pre-season!) so pre-debut rookies
-        # and DNP players all see their season_end pre-NBA/prior-season row on Day 1!
-        open_map = {int(k): int(v) for k, v in self.opening.items()}
-        s_first["valid_day"] = (
-            s_first["season_end"].map(open_map).fillna(s_first["day"]).astype(np.int64)
-        )
+        s_first["valid_day"] = s_first["day"].astype(np.int64) + 1
         s_first = s_first.sort_values(["player_id", "valid_day"]).reset_index(drop=True)
 
         # Era-gate prior-season tracking columns (zero before feed era!)
